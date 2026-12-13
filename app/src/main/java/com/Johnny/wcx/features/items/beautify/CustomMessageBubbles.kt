@@ -9,6 +9,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.NinePatchDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.View
@@ -126,7 +127,7 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         CUSTOM("custom", "自定义图片和颜色", 0, 0, 0f, 0f),
         LIQUID_GLASS("liquid_glass", "液态玻璃", 0xFFC6E0F1.toInt(), 0xFF24374B.toInt(), 11f, 0.55f),
         SOFT_ROUND("soft_round", "柔和圆角", 0xFFD0EAAE.toInt(), 0xFF365747.toInt(), 21f, 0.08f),
-        GLASS_GRADIENT("glass_gradient", "渐变玻璃", 0xFF8BDABF.toInt(), 0xFF245A55.toInt(), 17f, 0.43f),
+        GLASS_GRADIENT("glass_gradient", "渐变玻璃", 0xFF8BDABF.toInt(), 0xFF205D52.toInt(), 17f, 0f),
         MINT("mint", "薄荷绿", 0xFFB9ECD4.toInt(), 0xFF2B5E4C.toInt(), 15f, 0.19f),
         WARM_SAND("warm_sand", "暖砂圆角", 0xFFE8D2B4.toInt(), 0xFF634B39.toInt(), 16f, 0f),
         CLEAR_SKY("clear_sky", "海盐蓝", 0xFFB5DDE8.toInt(), 0xFF245568.toInt(), 14f, 0.20f),
@@ -159,6 +160,15 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
 
     private fun presetColors(preset: BubblePreset, self: Boolean, dark: Boolean): PresetColors {
         val base = if (dark) preset.dark else preset.light
+        if (preset == BubblePreset.GLASS_GRADIENT) {
+            val ink = if (dark) Color.WHITE else 0xFF17212B.toInt()
+            return when {
+                dark && self -> PresetColors(0xFF26684D.toInt(), base, ink)
+                dark -> PresetColors(0xFF373F48.toInt(), 0xFF252C33.toInt(), ink)
+                self -> PresetColors(0xFFC7EEAF.toInt(), base, ink)
+                else -> PresetColors(0xFFFCFDFD.toInt(), 0xFFE4EEF3.toInt(), ink)
+            }
+        }
         val neutral = if (dark) 0xFF22272E.toInt() else 0xFFF7F8FA.toInt()
         val bottom = if (self) base else ColorUtils.blendARGB(neutral, base, 0.24f)
         val highlight = if (dark) preset.gradient * 0.4f else preset.gradient
@@ -181,15 +191,50 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         density: Float,
     ): Drawable {
         val isGlass = preset == BubblePreset.LIQUID_GLASS
+        val isGradientGlass = preset == BubblePreset.GLASS_GRADIENT
         val radius = preset.radiusDp * density
         val smallCorner = if (preset == BubblePreset.CAPSULE || isGlass) radius else radius * 0.42f
         val leftBottom = if (self) radius else smallCorner
         val rightBottom = if (self) smallCorner else radius
+        val corners = floatArrayOf(
+            radius, radius, radius, radius, rightBottom, rightBottom, leftBottom, leftBottom,
+        )
+        val strokeWidth = density.roundToInt().coerceAtLeast(1)
 
-        fun shape(pressed: Boolean): GradientDrawable {
+        fun shape(pressed: Boolean): Drawable {
             val dim = if (pressed) 0.12f else 0f
             val top = ColorUtils.blendARGB(colors.top, Color.BLACK, dim)
             val bottom = ColorUtils.blendARGB(colors.bottom, Color.BLACK, dim)
+            if (isGradientGlass) {
+                val dark = colors.foreground == Color.WHITE
+                val rim = when {
+                    dark -> ColorUtils.setAlphaComponent(Color.WHITE, 62)
+                    self -> ColorUtils.setAlphaComponent(Color.WHITE, 160)
+                    else -> ColorUtils.setAlphaComponent(0xFF506F86.toInt(), 54)
+                }
+                val body = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR, intArrayOf(top, bottom),
+                ).apply {
+                    cornerRadii = corners
+                    setStroke(strokeWidth, rim)
+                }
+                // 高光集中在气泡上半部，底部保留自身的渐变色。
+                val sheen = GradientDrawable().apply {
+                    orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                    cornerRadii = corners
+                    setColors(
+                        intArrayOf(
+                            ColorUtils.setAlphaComponent(Color.WHITE, if (dark) 32 else 112),
+                            0x00FFFFFF,
+                            0x00FFFFFF,
+                        ),
+                        floatArrayOf(0f, 0.48f, 1f),
+                    )
+                }
+                return LayerDrawable(arrayOf(body, sheen)).apply {
+                    setPaddingMode(LayerDrawable.PADDING_MODE_STACK)
+                }
+            }
             val gradient = if (isGlass) {
                 // 顶部高光、半透明主体和薄亮边共用气泡轮廓，长消息按实际高度绘制。
                 intArrayOf(
@@ -206,10 +251,8 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
                 ColorUtils.setAlphaComponent(colors.foreground, 32)
             }
             return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, gradient).apply {
-                cornerRadii = floatArrayOf(
-                    radius, radius, radius, radius, rightBottom, rightBottom, leftBottom, leftBottom
-                )
-                setStroke(density.roundToInt().coerceAtLeast(1), stroke)
+                cornerRadii = corners
+                setStroke(strokeWidth, stroke)
             }
         }
 
