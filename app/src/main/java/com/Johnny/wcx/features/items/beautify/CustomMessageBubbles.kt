@@ -145,10 +145,7 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
                 FROST, GLASS_GRADIENT, CAPSULE,
             )
 
-            fun fromKey(key: String): BubblePreset {
-                // 旧测试版的首位选项由液态玻璃接替。
-                return if (key == "wechat") LIQUID_GLASS else entries.firstOrNull { it.key == key } ?: CUSTOM
-            }
+            fun fromKey(key: String) = entries.firstOrNull { it.key == key } ?: CUSTOM
         }
     }
 
