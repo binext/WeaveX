@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
@@ -123,7 +124,7 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         val gradient: Float,
     ) {
         CUSTOM("custom", "自定义图片和颜色", 0, 0, 0f, 0f),
-        WECHAT("wechat", "微信原生", 0xFF95EC69.toInt(), 0xFF3EB575.toInt(), 7f, 0f),
+        LIQUID_GLASS("liquid_glass", "液态玻璃", 0xFFC6E0F1.toInt(), 0xFF24374B.toInt(), 22f, 0.55f),
         SOFT_ROUND("soft_round", "柔和圆角", 0xFFD0EAAE.toInt(), 0xFF365747.toInt(), 21f, 0.08f),
         GLASS_GRADIENT("glass_gradient", "渐变玻璃", 0xFF8BDABF.toInt(), 0xFF245A55.toInt(), 17f, 0.43f),
         MINT("mint", "薄荷绿", 0xFFB9ECD4.toInt(), 0xFF2B5E4C.toInt(), 15f, 0.19f),
@@ -138,13 +139,16 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
 
         companion object {
             val builtIn = listOf(
-                WECHAT, WARM_SAND, SOFT_ROUND,
+                LIQUID_GLASS, WARM_SAND, SOFT_ROUND,
                 CLEAR_SKY, TEA, MINT,
                 ROSE, TWILIGHT, GRAPHITE,
                 FROST, GLASS_GRADIENT, CAPSULE,
             )
 
-            fun fromKey(key: String) = entries.firstOrNull { it.key == key } ?: CUSTOM
+            fun fromKey(key: String): BubblePreset {
+                // 旧测试版的首位选项由液态玻璃接替。
+                return if (key == "wechat") LIQUID_GLASS else entries.firstOrNull { it.key == key } ?: CUSTOM
+            }
         }
     }
 
@@ -153,19 +157,10 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
     private var presetKey by prefOption("custom_bubbles_preset", BubblePreset.CUSTOM.key)
     private val activePreset get() = BubblePreset.fromKey(presetKey)
 
-    // 选择内置样式时，由这里决定是否绘制气泡，主题商店不再覆盖微信原生背景。
+    // 内置样式由自定义消息气泡统一绘制，避免主题商店再次替换背景。
     internal val overridesThemeBubbles get() = isEnabled && activePreset != BubblePreset.CUSTOM
 
     private fun presetColors(preset: BubblePreset, self: Boolean, dark: Boolean): PresetColors {
-        // 原生卡片只示意左右配色，聊天中的原生气泡和文字由微信绘制。
-        if (preset == BubblePreset.WECHAT) {
-            val fill = if (self) {
-                if (dark) preset.dark else preset.light
-            } else {
-                if (dark) 0xFF353535.toInt() else Color.WHITE
-            }
-            return PresetColors(fill, fill, if (dark && !self) Color.WHITE else Color.BLACK)
-        }
         val base = if (dark) preset.dark else preset.light
         val neutral = if (dark) 0xFF22272E.toInt() else 0xFFF7F8FA.toInt()
         val bottom = if (self) base else ColorUtils.blendARGB(neutral, base, 0.24f)
@@ -188,8 +183,9 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         self: Boolean,
         density: Float,
     ): Drawable {
+        val isGlass = preset == BubblePreset.LIQUID_GLASS
         val radius = preset.radiusDp * density
-        val smallCorner = if (preset == BubblePreset.CAPSULE) radius else radius * 0.42f
+        val smallCorner = if (preset == BubblePreset.CAPSULE || isGlass) radius else radius * 0.42f
         val leftBottom = if (self) radius else smallCorner
         val rightBottom = if (self) smallCorner else radius
 
@@ -197,11 +193,26 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
             val dim = if (pressed) 0.12f else 0f
             val top = ColorUtils.blendARGB(colors.top, Color.BLACK, dim)
             val bottom = ColorUtils.blendARGB(colors.bottom, Color.BLACK, dim)
-            return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
+            val gradient = if (isGlass) {
+                // 顶部高光、半透明主体和薄亮边共用气泡轮廓，长消息按实际高度绘制。
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(top, 247),
+                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(top, bottom, 0.72f), 224),
+                    ColorUtils.setAlphaComponent(bottom, 216),
+                )
+            } else {
+                intArrayOf(top, bottom)
+            }
+            val stroke = if (isGlass) {
+                ColorUtils.setAlphaComponent(Color.WHITE, 148)
+            } else {
+                ColorUtils.setAlphaComponent(colors.foreground, 32)
+            }
+            return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, gradient).apply {
                 cornerRadii = floatArrayOf(
                     radius, radius, radius, radius, rightBottom, rightBottom, leftBottom, leftBottom
                 )
-                setStroke(density.roundToInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(colors.foreground, 32))
+                setStroke(density.roundToInt().coerceAtLeast(1), stroke)
             }
         }
 
@@ -307,7 +318,6 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
                 && view.tag?.javaClass?.name?.startsWith("com.tencent.mm.ui.chatting.viewitems") == true
 
     override fun onCreateView(param: XC_MethodHook.MethodHookParam, view: View) {
-        if (activePreset == BubblePreset.WECHAT) return
         val msgInfo = WeChatMessageViewApi.getMsgInfoFromParam(param)
 
         @Suppress("DEPRECATION")
@@ -771,6 +781,14 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         val fill = if (selected) palette.primaryContainer else palette.surfaceContainerHigh
         val ink = if (selected) palette.onPrimaryContainer else palette.onSurface
         val density = LocalDensity.current.density
+        val previewShape = RoundedCornerShape(7.dp)
+        val previewColor = if (dark) ComposeColor(0xFF20252B) else ComposeColor(0xFFE9EDF2)
+        val previewBackground = if (preset == BubblePreset.LIQUID_GLASS) {
+            val accent = if (dark) ComposeColor(0xFF435578) else ComposeColor(0xFFC4D8EE)
+            Modifier.background(Brush.linearGradient(listOf(accent, previewColor, accent)), previewShape)
+        } else {
+            Modifier.background(previewColor, previewShape)
+        }
         val swatches = remember(preset, dark, density) {
             BubbleSide.entries.map { side ->
                 val self = side == BubbleSide.SELF
@@ -789,10 +807,7 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Canvas(
-                Modifier.fillMaxWidth().height(37.dp).background(
-                    if (dark) ComposeColor(0xFF20252B) else ComposeColor(0xFFE9EDF2),
-                    RoundedCornerShape(7.dp),
-                ),
+                Modifier.fillMaxWidth().height(37.dp).then(previewBackground),
             ) {
                 val sampleWidth = minOf(44.dp.toPx(), size.width * 0.62f).roundToInt()
                 val shift = minOf(6.dp.toPx(), size.width * 0.10f)
@@ -821,7 +836,7 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
             val savedPreset = remember { activePreset }
             var showPresets by remember { mutableStateOf(savedPreset != BubblePreset.CUSTOM) }
             var selectedPreset by remember {
-                mutableStateOf(if (savedPreset == BubblePreset.CUSTOM) BubblePreset.WECHAT else savedPreset)
+                mutableStateOf(if (savedPreset == BubblePreset.CUSTOM) BubblePreset.builtIn.first() else savedPreset)
             }
             var previewDark by remember { mutableStateOf(context.isDarkMode) }
             var selectedSide by remember { mutableStateOf(BubbleSide.OTHER) }
