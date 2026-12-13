@@ -138,12 +138,15 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         val base = if (dark) preset.dark else preset.light
         val neutral = if (dark) 0xFF22272E.toInt() else 0xFFF7F8FA.toInt()
         val bottom = if (self) base else ColorUtils.blendARGB(neutral, base, 0.24f)
-        val top = ColorUtils.blendARGB(bottom, Color.WHITE, preset.gradient)
+        val highlight = if (dark) preset.gradient * 0.4f else preset.gradient
+        val top = ColorUtils.blendARGB(bottom, Color.WHITE, highlight)
         val pressedBottom = ColorUtils.blendARGB(bottom, Color.BLACK, 0.12f)
         val darkText = 0xFF17212B.toInt()
         val darkContrast = ColorUtils.calculateContrast(darkText, top)
             .coerceAtMost(ColorUtils.calculateContrast(darkText, pressedBottom))
+        val pressedTop = ColorUtils.blendARGB(top, Color.BLACK, 0.12f)
         val whiteContrast = ColorUtils.calculateContrast(Color.WHITE, top)
+            .coerceAtMost(ColorUtils.calculateContrast(Color.WHITE, pressedTop))
         val foreground = if (darkContrast >= whiteContrast) darkText else Color.WHITE
         return PresetColors(top, bottom, foreground)
     }
