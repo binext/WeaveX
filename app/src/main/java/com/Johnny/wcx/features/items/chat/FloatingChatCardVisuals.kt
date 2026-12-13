@@ -77,6 +77,52 @@ internal object FloatingChatCardVisuals {
     }
 }
 
+/** 保存接管过的宿主底图，归还时保留宿主后来设置的 Drawable。 */
+internal class FloatingChatNativeSurface {
+    private data class Background(val original: Drawable?, val replacement: Drawable?)
+    private val backgrounds = WeakHashMap<View, Background>()
+    private val foregrounds = WeakHashMap<View, Drawable>()
+
+    fun updateBackground(view: View, appearance: Drawable?) {
+        val current = view.background
+        val previous = backgrounds[view]
+        if (current === appearance) return
+        val original = if (previous?.replacement === current && previous != null) previous.original else current
+        backgrounds[view] = Background(original, appearance)
+        setBackgroundWithPadding(view, appearance)
+    }
+
+    fun clearForeground(view: View) {
+        val foreground = view.foreground ?: return
+        foregrounds[view] = foreground
+        view.foreground = null
+    }
+
+    fun restore() {
+        backgrounds.forEach { (view, state) ->
+            if (view.background === state.replacement) setBackgroundWithPadding(view, state.original)
+        }
+        backgrounds.clear()
+        foregrounds.forEach { (view, foreground) ->
+            if (view.foreground == null) view.foreground = foreground
+        }
+        foregrounds.clear()
+    }
+
+    private fun setBackgroundWithPadding(view: View, background: Drawable?) {
+        val start = view.paddingStart
+        val top = view.paddingTop
+        val end = view.paddingEnd
+        val bottom = view.paddingBottom
+        view.background = background
+        if (start != view.paddingStart || top != view.paddingTop ||
+            end != view.paddingEnd || bottom != view.paddingBottom
+        ) {
+            view.setPaddingRelative(start, top, end, bottom)
+        }
+    }
+}
+
 /** 只记录标题栏背后的一条区域，一体式和三段式共用采样结果。 */
 @RequiresApi(31)
 internal class FloatingChatGlass(private val host: View, val source: View) {
@@ -87,8 +133,9 @@ internal class FloatingChatGlass(private val host: View, val source: View) {
     private val sourcePosition = IntArray(2)
     private val capturedOffset = Point()
     private val density = host.resources.displayMetrics.density
-    private val padding = (14 * density).roundToInt()
-    private val blur = RenderEffect.createBlurEffect(5 * density, 5 * density, Shader.TileMode.CLAMP)
+    private val padding = (20 * density).roundToInt()
+    private val blur = (if (Build.VERSION.SDK_INT >= 33) 2.4f else 5f) * density
+    private val blurEffect = RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
     private var pieceIndex = 0
     private var hasSample = false
     private var captureAttempted = false
@@ -144,9 +191,9 @@ internal class FloatingChatGlass(private val host: View, val source: View) {
             node.setPosition(0, 0, width, height)
             node.setRenderEffect(
                 if (Build.VERSION.SDK_INT >= 33) {
-                    GlassRefraction.effect(width, height, radius, padding, density, blur)
+                    GlassRefraction.effect(width, height, radius, padding, density, blurEffect)
                 } else {
-                    blur
+                    blurEffect
                 }
             )
             piece.width = width
@@ -184,15 +231,15 @@ internal class FloatingChatGlass(private val host: View, val source: View) {
             shader.setFloatUniform("size", width.toFloat(), height.toFloat())
             shader.setFloatUniform("corner", radius)
             shader.setFloatUniform("padding", padding.toFloat())
-            shader.setFloatUniform("depth", 8 * density)
-            shader.setFloatUniform("strength", 5 * density)
+            shader.setFloatUniform("depth", 11 * density)
+            shader.setFloatUniform("strength", 15 * density)
             return RenderEffect.createChainEffect(
                 RenderEffect.createRuntimeShaderEffect(shader, "content"),
                 blur,
             )
         }
 
-        // 中央保留清晰的磨砂底，胶囊边缘越近，向中心的采样偏移越明显。
+        // 中央轻度模糊，弧形折射和轻微色散集中在边缘，保留背景轮廓。
         private const val SHADER = """
             uniform shader content;
             uniform float2 size;
@@ -205,13 +252,22 @@ internal class FloatingChatGlass(private val host: View, val source: View) {
                 float2 centered = position - size * 0.5;
                 float2 inset = abs(centered) - (size * 0.5 - padding - corner);
                 float edgeDistance = length(max(inset, 0.0)) + min(max(inset.x, inset.y), 0.0) - corner;
-                float amount = smoothstep(-depth, 0.0, edgeDistance);
+                float rim = clamp(1.0 + edgeDistance / depth, 0.0, 1.0);
+                if (rim <= 0.0) {
+                    return content.eval(position);
+                }
+                float bend = 1.0 - sqrt(max(0.0, 1.0 - rim * rim));
                 float2 normal = max(inset, 0.0);
                 if (length(normal) < 0.0001) {
                     normal = inset.x > inset.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
                 }
-                float2 offset = normalize(normal) * sign(centered) * amount * strength;
-                return content.eval(position - offset);
+                float2 offset = normalize(normal) * sign(centered) * bend * strength;
+                float2 refracted = position - offset;
+                half4 middle = content.eval(refracted);
+                float2 spread = offset * (0.11 * rim);
+                half4 red = content.eval(refracted + spread);
+                half4 blue = content.eval(refracted - spread);
+                return half4(min(half3(red.r, middle.g, blue.b), half3(middle.a)), middle.a);
             }
         """
     }

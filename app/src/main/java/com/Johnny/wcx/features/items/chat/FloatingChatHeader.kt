@@ -7,11 +7,14 @@ import android.content.ContextWrapper
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -34,9 +37,17 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,9 +73,6 @@ import com.Johnny.wcx.preferences.WePrefs.Companion.prefOption
 import com.Johnny.wcx.ui.content.AlertDialogContent
 import com.Johnny.wcx.ui.content.TextButton
 import com.Johnny.wcx.ui.content.m3.BaseItemContainer
-import com.Johnny.wcx.ui.content.m3.DropDownMenuWidget
-import com.Johnny.wcx.ui.content.m3.DropdownOption
-import com.Johnny.wcx.ui.content.m3.BaseWidget
 import com.Johnny.wcx.ui.content.m3.IntNumberPickerWidget
 import com.Johnny.wcx.ui.content.m3.SegmentedColumn
 import com.Johnny.wcx.ui.content.m3.SwitchWidget
@@ -457,7 +465,11 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
      * 天然等于标题栏自身，子控件坐标直接可用，也不需要改任何布局。
      */
     private class HeaderBackground(private val host: View) : Drawable() {
-        private val cleared = WeakHashMap<View, Drawable>()
+        private val cleared = FloatingChatNativeSurface()
+        private val dividers = WeakHashMap<LinearLayout, Drawable>()
+        private val separatorImages = WeakHashMap<ImageView, Drawable>()
+        private data class WindowDivider(val field: Field, var original: Drawable? = null)
+        private val windowDividers = WeakHashMap<View, WindowDivider?>()
         private var glass: FloatingChatGlass? = null
         private var observer: ViewTreeObserver? = null
         private var preDraw: ViewTreeObserver.OnPreDrawListener? = null
@@ -495,18 +507,58 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             glass = null
         }
 
-        fun clearBackground(view: View) {
-            val background = view.background ?: return
-            cleared[view] = background
-            view.background = null
+        fun clearDecoration(view: View, clearBackground: Boolean = true) {
+            if (clearBackground) cleared.updateBackground(view, null)
+            cleared.clearForeground(view)
+            if (view is LinearLayout && view.orientation == LinearLayout.VERTICAL) {
+                view.dividerDrawable?.let {
+                    dividers[view] = it
+                    view.dividerDrawable = null
+                }
+            }
+        }
+
+        fun clearSeparatorImage(view: ImageView) {
+            view.drawable?.let {
+                separatorImages[view] = it
+                view.setImageDrawable(null)
+            }
+        }
+
+        fun clearWindowDivider(view: View) {
+            if (!windowDividers.containsKey(view)) {
+                // AppCompat 在 draw 中单独画窗口分隔线，清空普通背景和前景影响不到这一层。
+                val fields = view.javaClass.declaredFields.filter {
+                    it.type == Drawable::class.java && !java.lang.reflect.Modifier.isStatic(it.modifiers)
+                }
+                val field = fields.firstOrNull { it.name == "mWindowContentOverlay" } ?: fields.singleOrNull()
+                windowDividers[view] = field?.let { WindowDivider(it.apply { isAccessible = true }) }
+            }
+            val divider = windowDividers[view] ?: return
+            val drawable = divider.field.get(view) as? Drawable ?: return
+            divider.original = drawable
+            divider.field.set(view, null)
+            view.invalidate()
         }
 
         fun restore() {
             stopSampling()
-            cleared.forEach { (view, original) ->
-                if (view.background == null) view.background = original
+            cleared.restore()
+            windowDividers.forEach { (view, divider) ->
+                if (divider != null && divider.original != null && divider.field.get(view) == null) {
+                    divider.field.set(view, divider.original)
+                    view.invalidate()
+                }
             }
-            cleared.clear()
+            windowDividers.clear()
+            dividers.forEach { (view, original) ->
+                if (view.dividerDrawable == null) view.dividerDrawable = original
+            }
+            dividers.clear()
+            separatorImages.forEach { (view, original) ->
+                if (view.drawable == null) view.setImageDrawable(original)
+            }
+            separatorImages.clear()
             if (host.background === this) host.background = originalBackground
         }
 
@@ -519,6 +571,13 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
+        private val rimMatrix = Matrix()
+        private val rim = LinearGradient(
+            0f, 0f, 1f, 1f,
+            intArrayOf(0xD9FFFFFF.toInt(), 0x33FFFFFF, 0x66FFFFFF),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP,
+        )
 
         override fun setAlpha(alpha: Int) {
             paint.alpha = alpha
@@ -716,16 +775,18 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             paint.style = Paint.Style.FILL
             paint.color = fill
             canvas.drawRoundRect(rect, radius, radius, paint)
-            val edge = if (glassDrawn) {
-                if (host.context.isDarkMode) 0x56FFFFFF else 0x9AFFFFFF.toInt()
-            } else {
-                stroke
-            }
-            if (edge != Color.TRANSPARENT) {
+            if (glassDrawn || stroke != Color.TRANSPARENT) {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = host.resources.displayMetrics.density
-                paint.color = edge
+                paint.color = if (glassDrawn) Color.WHITE else stroke
+                if (glassDrawn) {
+                    rimMatrix.setScale(rect.width(), rect.height())
+                    rimMatrix.postTranslate(rect.left, rect.top)
+                    rim.setLocalMatrix(rimMatrix)
+                    paint.shader = rim
+                }
                 canvas.drawRoundRect(rect, radius, radius, paint)
+                paint.shader = null
             }
         }
     }
@@ -1378,21 +1439,32 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         headerBackgrounds.remove(header)?.restore()
     }
 
-    // 卡片自身负责绘制底色，去掉宿主标题容器覆盖在上方的底图。
+    // 半透明会露出原生标题栏的前景和分隔层，需要和底图一起接管。
     private fun clearBarBackgrounds(header: View, backdrop: HeaderBackground) {
-        val overlay = header.parent as? ViewGroup
-        if (overlay != null && overlay.javaClass.name.contains("ActionBarOverlayLayout")) {
-            backdrop.clearBackground(overlay)
+        val overlay = windowBarOverlays[header]?.parent ?: header.parent as? View
+        if (overlay != null && overlay.javaClass.name == "androidx.appcompat.widget.ActionBarOverlayLayout") {
+            backdrop.clearDecoration(overlay)
+            backdrop.clearWindowDivider(overlay)
         }
-        val group = header as? ViewGroup ?: return
-        for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i) as? ViewGroup ?: continue
-            backdrop.clearBackground(child)
-            for (j in 0 until child.childCount) {
-                val grand = child.getChildAt(j)
-                if (grand is ViewGroup) backdrop.clearBackground(grand)
+        backdrop.clearDecoration(header, clearBackground = false)
+        val maxLineHeight = 12 * header.resources.displayMetrics.density
+        fun clearChildren(group: ViewGroup) {
+            for (index in 0 until group.childCount) {
+                val child = group.getChildAt(index)
+                if (child is ViewGroup) {
+                    backdrop.clearDecoration(child)
+                    clearChildren(child)
+                } else if (!child.isClickable && !child.isFocusable) {
+                    val isLine = child.height > 0 && child.height <= maxLineHeight &&
+                        child.width > 0 && child.width >= header.width * 0.6f
+                    if (child.javaClass == View::class.java || isLine) backdrop.clearDecoration(child)
+                    if (isLine && child is ImageView && child.contentDescription.isNullOrEmpty()) {
+                        backdrop.clearSeparatorImage(child)
+                    }
+                }
             }
         }
+        (header as? ViewGroup)?.let(::clearChildren)
     }
 
     /**
@@ -2685,6 +2757,33 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         convBoxHeaderMargins.clear()
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun AppearanceChoice(
+        title: String,
+        first: String,
+        second: String,
+        secondSelected: Boolean,
+        secondEnabled: Boolean = true,
+        onSelect: (Boolean) -> Unit,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                listOf(first, second).forEachIndexed { index, label ->
+                    val isSecond = index == 1
+                    SegmentedButton(
+                        selected = isSecond == secondSelected,
+                        onClick = { if (isSecond != secondSelected) onSelect(isSecond) },
+                        enabled = !isSecond || secondEnabled,
+                        shape = SegmentedButtonDefaults.itemShape(index, 2),
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
+    }
+
     override fun onClick(context: ComponentActivity) {
         showComposeDialog(context) {
             var corner by remember { mutableIntStateOf(cornerRadiusDp) }
@@ -2694,7 +2793,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             var elevation by remember { mutableIntStateOf(elevationDp) }
             var capsuleLength by remember { mutableIntStateOf(capsuleLengthDp) }
             var transparency by remember { mutableIntStateOf(surfaceTransparency) }
-            var glassSelected by remember { mutableStateOf(liquidGlass) }
+            var glassSelected by remember { mutableStateOf(liquidGlass && Build.VERSION.SDK_INT >= 31) }
+            var segmentedSelected by remember { mutableStateOf(segmentedHeader) }
 
             AlertDialogContent(
                 title = { Text("悬浮标题栏") },
@@ -2702,60 +2802,26 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         SegmentedColumn(contentPadding = PaddingValues(0.dp)) {
                             item {
-                                BaseWidget(
-                                    iconPlaceholder = false,
-                                    title = "改动在重新进入聊天后生效",
-                                    description = "标题栏及标题下方的置顶消息等卡片均以悬浮卡片显示",
-                                )
-                            }
-                            item {
                                 BaseItemContainer {
-                                    DropDownMenuWidget(
-                                        title = "标题栏布局",
-                                        description = "一体式：整块悬浮卡片；分段式：返回 / 标题 / 更多分成三段独立胶囊",
-                                        value = if (segmentedHeader) HEADER_STYLE_SEPARATED else HEADER_STYLE_INTEGRATED,
-                                        options = listOf(
-                                            DropdownOption(HEADER_STYLE_INTEGRATED, "一体式"),
-                                            DropdownOption(HEADER_STYLE_SEPARATED, "分段式"),
-                                        ),
-                                        onValueChange = { value ->
-                                            setHeaderLayoutStyle(value)
-                                            headerBackgrounds.keys.toList().forEach { view -> view.invalidate() }
-                                            scheduleAllLayouts(RECONCILE_LAYOUT)
-                                        },
-                                    )
+                                    AppearanceChoice("标题栏布局", "一体式", "分段式", segmentedSelected) { second ->
+                                        segmentedSelected = second
+                                        setHeaderLayoutStyle(if (second) HEADER_STYLE_SEPARATED else HEADER_STYLE_INTEGRATED)
+                                        headerBackgrounds.keys.toList().forEach { it.invalidate() }
+                                        scheduleAllLayouts(RECONCILE_LAYOUT)
+                                    }
                                 }
                             }
                             item {
                                 BaseItemContainer {
-                                    IntNumberPickerWidget(
-                                        title = "中间胶囊长度（0 为自动）",
-                                        value = capsuleLength,
-                                        startInt = 0,
-                                        endInt = 320,
-                                        stepSize = 4,
-                                        valueSuffix = "dp",
-                                        onValueChange = {
-                                            capsuleLength = it
-                                            capsuleLengthDp = it
-                                            headerBackgrounds.keys.toList().forEach { view -> view.invalidate() }
-                                        },
-                                    )
-                                }
-                            }
-                            item {
-                                BaseItemContainer {
-                                    DropDownMenuWidget(
+                                    AppearanceChoice(
                                         title = "背景效果",
-                                        description = "液态玻璃随聊天画面变化，支持一体式和分段式",
-                                        value = if (glassSelected) "glass" else "plain",
-                                        options = listOf(
-                                            DropdownOption("plain", "普通"),
-                                            DropdownOption("glass", "液态玻璃"),
-                                        ),
-                                        onValueChange = { value ->
-                                            liquidGlass = value == "glass"
-                                            glassSelected = liquidGlass
+                                        first = "透明",
+                                        second = if (Build.VERSION.SDK_INT >= 33) "液态玻璃" else "磨砂玻璃",
+                                        secondSelected = glassSelected,
+                                        secondEnabled = Build.VERSION.SDK_INT >= 31,
+                                        onSelect = { second ->
+                                            glassSelected = second
+                                            liquidGlass = second
                                             transparency = surfaceTransparency
                                             headerBackgrounds.keys.toList().forEach { it.invalidate() }
                                             scheduleAllLayouts(RECONCILE_LAYOUT)
@@ -2779,6 +2845,25 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                             scheduleAllLayouts(RECONCILE_LAYOUT)
                                         },
                                     )
+                                }
+                            }
+                            if (segmentedSelected) {
+                                item {
+                                    BaseItemContainer {
+                                        IntNumberPickerWidget(
+                                            title = "中间胶囊长度（0 为自动）",
+                                            value = capsuleLength,
+                                            startInt = 0,
+                                            endInt = 320,
+                                            stepSize = 4,
+                                            valueSuffix = "dp",
+                                            onValueChange = {
+                                                capsuleLength = it
+                                                capsuleLengthDp = it
+                                                headerBackgrounds.keys.toList().forEach { view -> view.invalidate() }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                             item {

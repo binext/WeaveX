@@ -2,7 +2,7 @@ package com.Johnny.wcx.features.items.chat
 
 import android.app.Activity
 import android.graphics.Outline
-import android.graphics.drawable.Drawable
+import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -35,6 +35,7 @@ import com.Johnny.wcx.ui.utils.showComposeDialog
 import com.Johnny.wcx.utils.WeLogger
 import com.Johnny.wcx.utils.HostInfo
 import com.Johnny.wcx.utils.android.getTopMostActivity
+import com.Johnny.wcx.utils.android.isDarkMode
 import com.Johnny.wcx.utils.android.runOnUiThread
 import kotlin.math.roundToInt
 
@@ -190,55 +191,76 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
     }
 
     private class FooterBackground {
-        private data class Original(val drawable: Drawable, val alpha: Int, var applied: Int)
-        private val backgrounds = mutableMapOf<View, Original>()
+        private val nativeSurface = FloatingChatNativeSurface()
+        private val fill = ColorDrawable()
         private var editor: EditText? = null
+        private var applied = false
 
         fun apply(footer: ChatFooter, transparency: Int) {
             if (transparency == 0) {
                 restore()
                 return
             }
-            val text = editor?.takeIf { it.isAttachedToWindow } ?: findEditor(footer).also { editor = it }
-            // 只处理输入框及其外层容器的底图。按钮、加号面板和输入法保持原有绘制。
-            var view: View? = text ?: footer
-            while (view != null) {
-                applyAlpha(view, transparency)
-                if (view === footer) break
-                view = view.parent as? View
+            val text = editor?.takeIf { it.isAttachedToWindow && footer.contains(it) }
+                ?: findEditor(footer).also { editor = it }
+            val opacity = (100 - transparency) * 255 / 100
+            val color = (opacity shl 24) or (if (footer.context.isDarkMode) 0x242424 else 0xFFFFFF)
+            if (fill.color != color) fill.color = color
+            nativeSurface.updateBackground(footer, fill)
+            nativeSurface.clearForeground(footer)
+
+            // 输入文字区和外框共用一层底色，清除原生编辑框、容器前景与背后的装饰底图。
+            var child: View? = text
+            while (child != null && child !== footer) {
+                val parent = child.parent as? ViewGroup ?: break
+                nativeSurface.updateBackground(child, null)
+                nativeSurface.clearForeground(child)
+                clearEditorBackplates(parent, child)
+                child = parent
             }
+            applied = true
         }
 
-        private fun applyAlpha(view: View, transparency: Int) {
-            val drawable = view.background ?: return
-            val previous = backgrounds[view]
-            val original = if (previous?.drawable === drawable) {
-                previous
-            } else {
-                Original(drawable.mutate(), drawable.alpha, drawable.alpha).also { backgrounds[view] = it }
+        private fun clearEditorBackplates(parent: ViewGroup, editorPart: View) {
+            if (editorPart.width <= 0 || editorPart.height <= 0) return
+            for (index in 0 until parent.indexOfChild(editorPart)) {
+                val layer = parent.getChildAt(index)
+                if (layer.javaClass != View::class.java || layer.isClickable || layer.isFocusable) continue
+                if (layer.left <= editorPart.left && layer.right >= editorPart.right &&
+                    layer.top <= editorPart.top && layer.bottom >= editorPart.bottom
+                ) {
+                    nativeSurface.updateBackground(layer, null)
+                    nativeSurface.clearForeground(layer)
+                }
             }
-            val alpha = original.alpha * (100 - transparency) / 100
-            if (drawable.alpha != alpha) drawable.alpha = alpha
-            original.applied = alpha
         }
 
         fun restore() {
-            backgrounds.forEach { (view, original) ->
-                if (view.background === original.drawable && original.drawable.alpha == original.applied) {
-                    original.drawable.alpha = original.alpha
-                }
-            }
-            backgrounds.clear()
+            if (!applied) return
+            nativeSurface.restore()
+            applied = false
             editor = null
         }
 
-        private fun findEditor(view: View): EditText? {
-            if (view is EditText) return view
-            val group = view as? ViewGroup ?: return null
-            for (index in 0 until group.childCount) {
-                findEditor(group.getChildAt(index))?.let { return it }
+        private fun ViewGroup.contains(child: View): Boolean {
+            var parent = child.parent
+            while (parent is View) {
+                if (parent === this) return true
+                parent = parent.parent
             }
-            return null
+            return false
+        }
+
+        private fun findEditor(view: View): EditText? {
+            if (view is EditText) return view.takeIf { it.isShown }
+            val group = view as? ViewGroup ?: return null
+            if (!group.isShown || group.javaClass.name.endsWith(".AppPanel")) return null
+            var editor: EditText? = null
+            for (index in 0 until group.childCount) {
+                val candidate = findEditor(group.getChildAt(index)) ?: continue
+                if (editor == null || candidate.width > editor.width) editor = candidate
+            }
+            return editor
         }
     }
 
