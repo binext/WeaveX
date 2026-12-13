@@ -54,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
@@ -124,9 +123,9 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         val gradient: Float,
     ) {
         CUSTOM("custom", "自定义图片和颜色", 0, 0, 0f, 0f),
-        LIQUID_GLASS("liquid_glass", "液态玻璃", 0xFFC6E0F1.toInt(), 0xFF24374B.toInt(), 22f, 0.55f),
+        LIQUID_GLASS("liquid_glass", "液态玻璃", 0xFFA8CDF9.toInt(), 0xFF204679.toInt(), 10f, 0f),
         SOFT_ROUND("soft_round", "柔和圆角", 0xFFD0EAAE.toInt(), 0xFF365747.toInt(), 21f, 0.08f),
-        GLASS_GRADIENT("glass_gradient", "渐变玻璃", 0xFF8BDABF.toInt(), 0xFF245A55.toInt(), 17f, 0.43f),
+        GLASS_GRADIENT("glass_gradient", "渐变玻璃", 0xFF97DBBF.toInt(), 0xFF20544B.toInt(), 11f, 0f),
         MINT("mint", "薄荷绿", 0xFFB9ECD4.toInt(), 0xFF2B5E4C.toInt(), 15f, 0.19f),
         WARM_SAND("warm_sand", "暖砂圆角", 0xFFE8D2B4.toInt(), 0xFF634B39.toInt(), 16f, 0f),
         CLEAR_SKY("clear_sky", "海盐蓝", 0xFFB5DDE8.toInt(), 0xFF245568.toInt(), 14f, 0.20f),
@@ -136,6 +135,12 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         GRAPHITE("graphite", "石墨灰", 0xFF424B57.toInt(), 0xFF252F3E.toInt(), 11f, 0f),
         FROST("frost", "冰雾渐变", 0xFFB7DCD9.toInt(), 0xFF2E5464.toInt(), 18f, 0.36f),
         CAPSULE("capsule", "清透胶囊", 0xFFD2E4F7.toInt(), 0xFF3A5476.toInt(), 28f, 0.12f);
+
+        val glassStyle get() = when (this) {
+            LIQUID_GLASS -> ChatBubbleGlass.Style.LIQUID
+            GLASS_GRADIENT -> ChatBubbleGlass.Style.FROSTED
+            else -> null
+        }
 
         companion object {
             val builtIn = listOf(
@@ -159,6 +164,15 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
 
     private fun presetColors(preset: BubblePreset, self: Boolean, dark: Boolean): PresetColors {
         val base = if (dark) preset.dark else preset.light
+        val glassStyle = preset.glassStyle
+        if (glassStyle != null) {
+            val received = when (glassStyle) {
+                ChatBubbleGlass.Style.LIQUID -> if (dark) 0xFF333E4B.toInt() else 0xFFE9EEF5.toInt()
+                ChatBubbleGlass.Style.FROSTED -> if (dark) 0xFF364944.toInt() else 0xFFDCEDE8.toInt()
+            }
+            val tint = if (self) base else received
+            return PresetColors(tint, tint, if (dark) Color.WHITE else 0xFF17212B.toInt())
+        }
         val neutral = if (dark) 0xFF22272E.toInt() else 0xFFF7F8FA.toInt()
         val bottom = if (self) base else ColorUtils.blendARGB(neutral, base, 0.24f)
         val highlight = if (dark) preset.gradient * 0.4f else preset.gradient
@@ -179,10 +193,14 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         colors: PresetColors,
         self: Boolean,
         density: Float,
+        dark: Boolean,
+        target: View? = null,
+        preview: ChatBubbleGlass.Preview? = null,
     ): Drawable {
-        val isGlass = preset == BubblePreset.LIQUID_GLASS
         val radius = preset.radiusDp * density
-        val smallCorner = if (preset == BubblePreset.CAPSULE || isGlass) radius else radius * 0.42f
+        preset.glassStyle?.let { return ChatBubbleGlass(it, colors.bottom, dark, radius, density, target, preview) }
+
+        val smallCorner = if (preset == BubblePreset.CAPSULE) radius else radius * 0.42f
         val leftBottom = if (self) radius else smallCorner
         val rightBottom = if (self) smallCorner else radius
 
@@ -190,25 +208,11 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
             val dim = if (pressed) 0.12f else 0f
             val top = ColorUtils.blendARGB(colors.top, Color.BLACK, dim)
             val bottom = ColorUtils.blendARGB(colors.bottom, Color.BLACK, dim)
-            val gradient = if (isGlass) {
-                // 顶部高光、半透明主体和薄亮边共用气泡轮廓，长消息按实际高度绘制。
-                intArrayOf(
-                    ColorUtils.setAlphaComponent(top, 247),
-                    ColorUtils.setAlphaComponent(ColorUtils.blendARGB(top, bottom, 0.72f), 224),
-                    ColorUtils.setAlphaComponent(bottom, 216),
-                )
-            } else {
-                intArrayOf(top, bottom)
-            }
-            val stroke = if (isGlass) {
-                ColorUtils.setAlphaComponent(Color.WHITE, 148)
-            } else {
-                ColorUtils.setAlphaComponent(colors.foreground, 32)
-            }
-            return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, gradient).apply {
+            return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
                 cornerRadii = floatArrayOf(
                     radius, radius, radius, radius, rightBottom, rightBottom, leftBottom, leftBottom
                 )
+                val stroke = ColorUtils.setAlphaComponent(colors.foreground, 32)
                 setStroke(density.roundToInt().coerceAtLeast(1), stroke)
             }
         }
@@ -382,10 +386,13 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         val context = bubbleView.context
         val preset = activePreset
         if (preset != BubblePreset.CUSTOM) {
-            val colors = presetColors(preset, isSelfSender, context.isDarkMode)
+            val dark = context.isDarkMode
+            val colors = presetColors(preset, isSelfSender, dark)
             setBubbleBackground(
                 bubbleView,
-                presetBackground(preset, colors, isSelfSender, context.resources.displayMetrics.density),
+                presetBackground(
+                    preset, colors, isSelfSender, context.resources.displayMetrics.density, dark, target = bubbleView,
+                ),
             )
             return
         }
@@ -780,16 +787,13 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         val density = LocalDensity.current.density
         val previewShape = RoundedCornerShape(7.dp)
         val previewColor = if (dark) ComposeColor(0xFF20252B) else ComposeColor(0xFFE9EDF2)
-        val previewBackground = if (preset == BubblePreset.LIQUID_GLASS) {
-            val accent = if (dark) ComposeColor(0xFF435578) else ComposeColor(0xFFC4D8EE)
-            Modifier.background(Brush.linearGradient(listOf(accent, previewColor, accent)), previewShape)
-        } else {
-            Modifier.background(previewColor, previewShape)
+        val preview = remember(preset, dark) {
+            preset.glassStyle?.let { ChatBubbleGlass.Preview(dark) }
         }
-        val swatches = remember(preset, dark, density) {
+        val swatches = remember(preset, dark, density, preview) {
             BubbleSide.entries.map { side ->
                 val self = side == BubbleSide.SELF
-                presetBackground(preset, presetColors(preset, self, dark), self, density)
+                presetBackground(preset, presetColors(preset, self, dark), self, density, dark, preview = preview)
             }
         }
 
@@ -804,13 +808,18 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Canvas(
-                Modifier.fillMaxWidth().height(37.dp).then(previewBackground),
+                Modifier.fillMaxWidth().height(37.dp).background(previewColor, previewShape).clip(previewShape),
             ) {
                 val sampleWidth = minOf(44.dp.toPx(), size.width * 0.62f).roundToInt()
                 val shift = minOf(6.dp.toPx(), size.width * 0.10f)
                 val sampleHeight = 12.dp.toPx().roundToInt()
                 val start = ((size.width - sampleWidth) / 2f).roundToInt()
                 drawIntoCanvas { canvas ->
+                    preview?.apply {
+                        width = size.width.roundToInt()
+                        height = size.height.roundToInt()
+                        draw(canvas.nativeCanvas)
+                    }
                     swatches.forEachIndexed { index, drawable ->
                         val left = start + if (index == 0) -shift.roundToInt() else shift.roundToInt()
                         val top = (if (index == 0) 5.dp else 20.dp).roundToPx()
