@@ -455,7 +455,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
     /** 消息列表原始的 clipToPadding, 关闭特性时还原。 */
     private val chatListClipToPaddings = WeakHashMap<ViewGroup, Boolean>()
 
-    private data class HeaderStyle(val cornerRadiusDp: Int, val elevationDp: Int)
+    private data class HeaderStyle(val cornerRadiusDp: Int, val elevationDp: Int, val transparent: Boolean = false)
 
     /**
      * 一体式绘制整块卡片，分段式沿用返回、标题和更多的独立胶囊。
@@ -470,19 +470,21 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         private val separatorImages = WeakHashMap<ImageView, Drawable>()
         private data class WindowDivider(val field: Field, var original: Drawable? = null)
         private val windowDividers = WeakHashMap<View, WindowDivider?>()
-        private var glass: FloatingChatGlass? = null
+        private var glass: FloatingChatBackdrop? = null
         private var observer: ViewTreeObserver? = null
         private var preDraw: ViewTreeObserver.OnPreDrawListener? = null
         var appliedTransparency = -1
 
         fun updateSource(source: View?) {
-            if (Build.VERSION.SDK_INT < 31 || glass?.source === source) return
+            if (Build.VERSION.SDK_INT < 31) return
+            val wallpaper = source?.let(FloatingChatBackdrop::findWallpaper)
+            if (glass?.source === source && glass?.wallpaper === wallpaper) return
             stopSampling()
             if (source == null || !source.isAttachedToWindow || !host.isHardwareAccelerated ||
                 host.isDescendantOf(source)
             ) return
             val tree = source.viewTreeObserver.takeIf { it.isAlive } ?: return
-            val backdrop = FloatingChatGlass(host, source)
+            val backdrop = FloatingChatBackdrop(host, source, wallpaper)
             glass = backdrop
             val listener = ViewTreeObserver.OnPreDrawListener {
                 if (host.background !== this || !host.isAttachedToWindow || !source.isAttachedToWindow) {
@@ -571,6 +573,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
+        private val leftSegment = RectF()
+        private val rightSegment = RectF()
         private val rimMatrix = Matrix()
         private val rim = LinearGradient(
             0f, 0f, 1f, 1f,
@@ -612,28 +616,19 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             val titles = ArrayList<TextView>(3)
             for (i in 0 until group.childCount) collect(group.getChildAt(i), icons, titles, 0)
 
-            // 回到左/右三分之一区域的就是返回和更多；标题取中间最宽的那条文本
             val width = bounds.width().toFloat()
-            val leftIcon = icons
-                .filter { centerXInHost(it) < width * 0.35f }
-                .minByOrNull { centerXInHost(it) }
-            val rightIcon = icons
-                .filter { centerXInHost(it) > width * 0.65f }
-                .maxByOrNull { centerXInHost(it) }
-            // 两侧环各自以自己的图标为垂直圆心（共用半径保证大小一致）；
-            // 之前共用一条参考中线，左右图标高度差就会让一侧内容不居中。
-            val commonRadius = minOf(
-                22 * density,
-                bounds.height() / 2f - density,
-                bounds.width() / 2f - density,
-            ).coerceAtLeast(0f)
-            leftIcon?.let { drawIconRing(canvas, it, fill, stroke, density, commonRadius) }
-            rightIcon?.let { drawIconRing(canvas, it, fill, stroke, density, commonRadius) }
+            measureIconSegment(icons.filter { centerXInHost(it) < width * 0.30f }, leftSegment, density)
+            measureIconSegment(icons.filter { centerXInHost(it) > width * 0.70f }, rightSegment, density)
+            for (segment in listOf(leftSegment, rightSegment)) {
+                if (segment.isEmpty) continue
+                rect.set(segment)
+                drawSurface(canvas, minOf(rect.height(), rect.width()) / 2f, fill, stroke)
+            }
 
             titles
-                .filter { it.width > 0 && !it.text.isNullOrBlank() }
+                .filter { it.width > 0 && !it.text.isNullOrBlank() && centerXInHost(it) in width * 0.3f..width * 0.7f }
                 .maxByOrNull { it.width.toLong() * it.height }
-                ?.let { drawTitlePill(canvas, it, fill, stroke, density, icons, rightIcon, commonRadius) }
+                ?.let { drawTitlePill(canvas, it, fill, stroke, density, icons) }
         }
 
         private fun collect(
@@ -642,7 +637,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             titles: MutableList<TextView>,
             depth: Int,
         ) {
-            if (depth > 6 || view.visibility != View.VISIBLE) return
+            if (depth > 6 || view.visibility != View.VISIBLE || view.alpha == 0f || view.width <= 0 || view.height <= 0) return
             if (view is ImageView && view.drawable != null) icons += view
             if (view is TextView && !view.text.isNullOrBlank()) titles += view
             if (view is ViewGroup) {
@@ -670,30 +665,27 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         private fun centerXInHost(view: View): Float =
             offsetInHost(view, true) + view.width / 2f
 
-        /** [centerXInHost] 的简写，胶囊右边界计算用。 */
-        private fun cx(view: View): Float = centerXInHost(view)
-
-        private fun drawIconRing(
-            canvas: Canvas,
-            icon: View,
-            fill: Int,
-            stroke: Int,
-            density: Float,
-            radius: Float,
-        ) {
-            if (radius == 0f) return
-            // 圆心落在图标自身中心（钳进标题栏内，避免被裁剪）。
-            val cx = centerXInHost(icon).coerceIn(
-                bounds.left + radius + density,
-                bounds.right - radius - density,
-            )
-            val rawCy = offsetInHost(icon, false) + icon.height / 2f
-            val cy = rawCy.coerceIn(
-                bounds.top + radius + density,
-                bounds.bottom - radius - density,
-            )
-            rect.set(cx - radius, cy - radius, cx + radius, cy + radius)
-            drawSurface(canvas, radius, fill, stroke)
+        // 按每侧实际可见的图标范围确定底板，适配返回键旁有额外按钮的会话。
+        private fun measureIconSegment(icons: List<View>, result: RectF, density: Float) {
+            result.setEmpty()
+            for (icon in icons) {
+                val x = centerXInHost(icon)
+                val y = offsetInHost(icon, false) + icon.height * 0.5f
+                val drawable = (icon as? ImageView)?.drawable
+                val w = (drawable?.intrinsicWidth ?: 0).takeIf { it > 0 } ?: icon.width
+                val h = (drawable?.intrinsicHeight ?: 0).takeIf { it > 0 } ?: icon.height
+                val halfWidth = minOf(w.toFloat(), icon.width.toFloat(), 28 * density) * 0.5f
+                val halfHeight = minOf(h.toFloat(), icon.height.toFloat(), 28 * density) * 0.5f
+                result.union(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight)
+            }
+            if (result.isEmpty) return
+            val halfHeight = maxOf(20 * density, result.height() * 0.5f)
+                .coerceAtMost(bounds.height() * 0.5f)
+            val halfWidth = maxOf(halfHeight, result.width() * 0.5f + 8 * density)
+                .coerceAtMost(bounds.width() * 0.5f)
+            val x = result.centerX().coerceIn(bounds.left + halfWidth, bounds.right - halfWidth)
+            val y = result.centerY().coerceIn(bounds.top + halfHeight, bounds.bottom - halfHeight)
+            result.set(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight)
         }
 
         private fun drawTitlePill(
@@ -703,8 +695,6 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             stroke: Int,
             density: Float,
             icons: List<View>,
-            rightIcon: View?,
-            ringRadius: Float,
         ) {
             val cy = offsetInHost(title, false) + title.height / 2f
             val halfHeight = minOf(
@@ -718,12 +708,18 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             // 原先只看 title.parent 的直接子节点，但 8.0.79+ 的标题与铃铛不在同一个
             // 父容器里，于是铃铛落在胶囊外（用户反馈）。这里改为在整栏图标里找：
             // 垂直居中对齐 + 水平紧邻标题（≤12dp），避免把返回/更多按钮也算进来。
-            var contentLeft = offsetInHost(title, true)
-            var contentRight = offsetInHost(title, true) + title.width
+            val titlePosition = offsetInHost(title, true)
+            val line = title.layout
+            val textStart = titlePosition + title.totalPaddingLeft + (line?.getLineLeft(0) ?: 0f)
+            val textEnd = titlePosition + title.totalPaddingLeft +
+                (line?.getLineRight(0) ?: (title.width - title.totalPaddingLeft).toFloat())
+            var contentLeft = textStart
+            var contentRight = textEnd
             val titleMidY = offsetInHost(title, false) + title.height / 2f
             val neighbourGap = 12 * density
             icons.forEach { sib ->
-                if (sib === title || sib.visibility != View.VISIBLE) return@forEach
+                val iconX = centerXInHost(sib)
+                if (iconX < bounds.width() * 0.30f || iconX > bounds.width() * 0.70f) return@forEach
                 val sibCy = offsetInHost(sib, false) + sib.height / 2f
                 if (Math.abs(sibCy - titleMidY) > minOf(sib.height, title.height) / 2f) return@forEach
                 val l = offsetInHost(sib, true)
@@ -741,13 +737,9 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             // 之前用「以中心 cx 对称收缩半宽」：群名很长时 cx 被推到右边，
             // safeRight-cx 变小 → 半宽被砍 → 左端够不到 contentLeft，铃铛被漏在胶囊外，
             // 而且整段看起来不居中。改为不对称后，长标题只会被右侧截断，左侧始终覆盖内容。
-            val gap = 8 * density
-            val safeLeft = bounds.left + 46 * density + gap
-            // 右边界不再固定留 46dp：按「更多」按钮实际圆环的左边缘算。
-            // 否则长群名 + 免打扰铃铛时，铃铛会被这个固定安全区挤到胶囊外面。
-            val safeRight = rightIcon
-                ?.let { cx(it) - ringRadius - gap }
-                ?: (bounds.right - gap)
+            val gap = 6 * density
+            val safeLeft = (if (leftSegment.isEmpty) bounds.left.toFloat() else leftSegment.right) + gap
+            val safeRight = (if (rightSegment.isEmpty) bounds.right.toFloat() else rightSegment.left) - gap
             if (safeRight <= safeLeft) return
 
             var pillLeft: Float
@@ -771,7 +763,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         }
 
         private fun drawSurface(canvas: Canvas, radius: Float, fill: Int, stroke: Int) {
-            val glassDrawn = Build.VERSION.SDK_INT >= 31 && glass?.draw(canvas, rect, radius) == true
+            val backdropDrawn = Build.VERSION.SDK_INT >= 31 && glass?.draw(canvas, rect, radius, liquidGlass) == true
+            val glassDrawn = liquidGlass && backdropDrawn
             paint.style = Paint.Style.FILL
             paint.color = fill
             canvas.drawRoundRect(rect, radius, radius, paint)
@@ -1047,7 +1040,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                 header.background = it
             }
         }
-        backdrop.updateSource(source.takeIf { liquidGlass })
+        backdrop.updateSource(source.takeIf { liquidGlass || surfaceTransparency > 0 })
         clearBarBackgrounds(header, backdrop)
         if (backdrop.appliedTransparency != surfaceTransparency) {
             backdrop.appliedTransparency = surfaceTransparency
@@ -1211,7 +1204,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             if (reparentBlocked[layout] == true || header.parent !== layout) applyConvBoxHeader(header)
             return 0
         }
-        val source = if (liquidGlass) chatContent(layout) ?: layout.chatRecycler() else null
+        val source = if (liquidGlass || surfaceTransparency > 0) chatContent(layout) ?: layout.chatRecycler() else null
         applyHeaderStyle(header, source)
         if (segmentedHeader) {
             if (windowBarHeaders[layout] != true) applyHeaderScrim(layout, header)
@@ -1410,7 +1403,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
 
     /** 圆角 / 裁剪 / 阴影 / 暗色浮层, 与悬浮输入框同一套绘制属性; 标题栏和标题区挂件共用。 */
     private fun applyCardStyle(view: View, applySurface: Boolean = true) {
-        val style = HeaderStyle(cornerRadiusDp, elevationDp)
+        val transparent = !applySurface && (liquidGlass || surfaceTransparency > 0)
+        val style = HeaderStyle(cornerRadiusDp, elevationDp, transparent)
         val density = view.resources.displayMetrics.density
         val expectedElevation = elevationDp * density
         if (applySurface) FloatingChatCardVisuals.applyDarkSurface(view, cornerRadiusDp)
@@ -1427,6 +1421,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                 val r = view.resources.displayMetrics.density * cornerRadiusDp
                 // 高度为 0 时取 1, 避免空 outline 把整卡裁没
                 outline.setRoundRect(0, 0, view.width, view.height.coerceAtLeast(1), r)
+                // 保留悬浮层的绘制顺序，透明卡片背后不再杂入宿主投影。
+                if (transparent) outline.alpha = 0f
             }
         }
         view.clipToOutline = true

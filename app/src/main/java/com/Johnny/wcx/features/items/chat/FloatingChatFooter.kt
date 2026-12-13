@@ -1,13 +1,20 @@
 package com.Johnny.wcx.features.items.chat
 
 import android.app.Activity
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import android.widget.EditText
+import android.widget.ImageView
+import android.widget.TextView
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.ListItem
@@ -161,6 +168,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                 val height = view.height.coerceAtLeast(1)
                 val bottom = (watchedGap[footer]?.outlineBottom ?: height).coerceIn(1, height)
                 outline.setRoundRect(0, 0, view.width.coerceAtLeast(1), bottom, radiusPx)
+                if (watchedGap[footer]?.background?.isTranslucent == true) outline.alpha = 0f
             }
         }
         footer.clipToOutline = true
@@ -193,74 +201,119 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
     private class FooterBackground {
         private val nativeSurface = FloatingChatNativeSurface()
         private val fill = ColorDrawable()
-        private var editor: EditText? = null
-        private var applied = false
+        private val pressFeedback = java.util.WeakHashMap<View, RippleDrawable>()
+        private val panelBackgroundImages = java.util.WeakHashMap<ImageView, Drawable>()
+        var isTranslucent = false
+            private set
 
-        fun apply(footer: ChatFooter, transparency: Int) {
+        fun apply(footer: ChatFooter, transparency: Int, appPanel: View?) {
             if (transparency == 0) {
-                restore()
+                restore(footer)
                 return
             }
-            val text = editor?.takeIf { it.isAttachedToWindow && footer.contains(it) }
-                ?: findEditor(footer).also { editor = it }
+            val dark = footer.context.isDarkMode
+            val density = footer.resources.displayMetrics.density
             val opacity = (100 - transparency) * 255 / 100
-            val color = (opacity shl 24) or (if (footer.context.isDarkMode) 0x242424 else 0xFFFFFF)
+            val color = (opacity shl 24) or (if (dark) 0x242424 else 0xFFFFFF)
             if (fill.color != color) fill.color = color
             nativeSurface.updateBackground(footer, fill)
             nativeSurface.clearForeground(footer)
-
-            // 输入文字区和外框共用一层底色，清除原生编辑框、容器前景与背后的装饰底图。
-            var child: View? = text
-            while (child != null && child !== footer) {
-                val parent = child.parent as? ViewGroup ?: break
-                nativeSurface.updateBackground(child, null)
-                nativeSurface.clearForeground(child)
-                clearEditorBackplates(parent, child)
-                child = parent
+            if (!isTranslucent) {
+                isTranslucent = true
+                footer.invalidateOutline()
             }
-            applied = true
+            // 输入区、按住说话和展开面板都透出同一层底色。
+            val panelTop = appPanel?.takeIf { it.isShown && it.height > 0 }
+                ?.let { findPanelTop(footer, it) }
+            val toolbarHeight = panelTop ?: (84 * density).roundToInt()
+            updateChildren(footer, footer, 0, toolbarHeight, appPanel, inPanel = false, dark = dark)
         }
 
-        private fun clearEditorBackplates(parent: ViewGroup, editorPart: View) {
-            if (editorPart.width <= 0 || editorPart.height <= 0) return
-            for (index in 0 until parent.indexOfChild(editorPart)) {
-                val layer = parent.getChildAt(index)
-                if (layer.javaClass != View::class.java || layer.isClickable || layer.isFocusable) continue
-                if (layer.left <= editorPart.left && layer.right >= editorPart.right &&
-                    layer.top <= editorPart.top && layer.bottom >= editorPart.bottom
-                ) {
-                    nativeSurface.updateBackground(layer, null)
-                    nativeSurface.clearForeground(layer)
+        private fun updateChildren(
+            footer: ChatFooter,
+            group: ViewGroup,
+            parentTop: Int,
+            toolbarHeight: Int,
+            appPanel: View?,
+            inPanel: Boolean,
+            dark: Boolean,
+        ) {
+            for (index in 0 until group.childCount) {
+                val view = group.getChildAt(index)
+                if (view.visibility != View.VISIBLE || view.width == 0 || view.height == 0) continue
+                val top = parentTop + view.top - group.scrollY
+                val name = view.javaClass.simpleName
+                val wide = view.width >= footer.width * 0.55f
+                val knownPanel = view === appPanel ||
+                    (wide && (name.contains("SmileyPanel") || name.contains("EmojiPanel")))
+                val panel = inPanel || knownPanel ||
+                    (view is ViewGroup && wide && top >= toolbarHeight * 0.58f &&
+                        view.height >= toolbarHeight)
+                if (panel) {
+                    // 面板只接管底板和贯穿整行的容器，保留表情位、分页及功能图标的交互。
+                    if (wide || view === appPanel) {
+                        nativeSurface.updateBackground(view, null)
+                        nativeSurface.clearForeground(view)
+                        if (index == 0 && view is ImageView && !view.isClickable && !view.isFocusable &&
+                            view.contentDescription.isNullOrEmpty() &&
+                            view.width >= group.width && view.height >= group.height
+                        ) {
+                            view.drawable?.let { original ->
+                                panelBackgroundImages[view] = original
+                                view.setImageDrawable(null)
+                            }
+                        }
+                        if (view is ViewGroup) {
+                            updateChildren(footer, view, top, toolbarHeight, appPanel, true, dark)
+                        }
+                    }
+                } else if (top < toolbarHeight) {
+                    val control = view is TextView || view is ImageView
+                    val eligible = view is ViewGroup || control || !view.isClickable
+                    if (eligible) {
+                        val ripple = if (control && view !is EditText && view.isClickable) {
+                            pressFeedback.getOrPut(view) {
+                                val pressed = ColorStateList.valueOf(if (dark) 0x26FFFFFF else 0x19000000)
+                                val mask = GradientDrawable().apply {
+                                    setColor(Color.WHITE)
+                                    cornerRadius = 10 * view.resources.displayMetrics.density
+                                }
+                                RippleDrawable(pressed, null, mask)
+                            }
+                        } else {
+                            null
+                        }
+                        nativeSurface.updateBackground(view, ripple)
+                        nativeSurface.clearForeground(view)
+                    }
+                    if (view is ViewGroup) {
+                        updateChildren(footer, view, top, toolbarHeight, appPanel, false, dark)
+                    }
                 }
             }
         }
 
-        fun restore() {
-            if (!applied) return
+        private fun findPanelTop(footer: ChatFooter, panel: View): Int? {
+            var child = panel
+            var top = 0f
+            while (child !== footer) {
+                val parent = child.parent as? View ?: return null
+                top += child.y - parent.scrollY
+                child = parent
+            }
+            return top.roundToInt().takeIf { it > 0 }
+        }
+
+        fun restore(footer: ChatFooter) {
+            if (!isTranslucent) return
             nativeSurface.restore()
-            applied = false
-            editor = null
-        }
-
-        private fun ViewGroup.contains(child: View): Boolean {
-            var parent = child.parent
-            while (parent is View) {
-                if (parent === this) return true
-                parent = parent.parent
+            panelBackgroundImages.forEach { (view, original) ->
+                if (view.drawable == null) view.setImageDrawable(original)
             }
-            return false
-        }
-
-        private fun findEditor(view: View): EditText? {
-            if (view is EditText) return view.takeIf { it.isShown }
-            val group = view as? ViewGroup ?: return null
-            if (!group.isShown || group.javaClass.name.endsWith(".AppPanel")) return null
-            var editor: EditText? = null
-            for (index in 0 until group.childCount) {
-                val candidate = findEditor(group.getChildAt(index)) ?: continue
-                if (editor == null || candidate.width > editor.width) editor = candidate
-            }
-            return editor
+            panelBackgroundImages.clear()
+            pressFeedback.clear()
+            isTranslucent = false
+            footer.invalidateOutline()
         }
     }
 
@@ -405,8 +458,8 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             if (isActive && footer.isShown) {
                 applySideMargins(footer)
                 if (!footer.clipToOutline) applyDrawingStyle(footer)
-                state.background.apply(footer, backgroundTransparency.coerceIn(0, 100))
                 val changed = updateFloatingBounds(footer, state)
+                state.background.apply(footer, backgroundTransparency.coerceIn(0, 100), state.appPanel)
                 if (state.firstDraw && state.overlap != null) {
                     state.firstDraw = false
                     if (changed) return@OnPreDrawListener false
@@ -427,7 +480,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         val state = watchedGap.remove(footer) ?: return
         if (state.observer.isAlive) state.observer.removeOnPreDrawListener(state.preDraw)
         footer.removeOnLayoutChangeListener(state.onLayout)
-        state.background.restore()
+        state.background.restore(footer)
         restoreContentOverlap(footer, state)
         if (state.gap != 0) footer.offsetTopAndBottom(state.gap)
     }
@@ -435,7 +488,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
     override fun onDisable() {
         runOnUiThread {
             watchedGap.toList().forEach { (footer, state) ->
-                state.background.restore()
+                state.background.restore(footer)
                 restoreContentOverlap(footer, state)
             }
         }
@@ -447,8 +500,8 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             if (!footer.isAttachedToWindow) return@forEach
             applyDrawingStyle(footer)
             applySideMargins(footer)
-            state.background.apply(footer, backgroundTransparency.coerceIn(0, 100))
             updateFloatingBounds(footer, state)
+            state.background.apply(footer, backgroundTransparency.coerceIn(0, 100), state.appPanel)
         }
     }
 

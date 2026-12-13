@@ -1,6 +1,8 @@
 package com.Johnny.wcx.features.items.chat
 
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Path
 import android.graphics.Point
 import android.graphics.Rect
@@ -13,6 +15,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.RequiresApi
 import com.Johnny.wcx.utils.android.isDarkMode
 import java.util.WeakHashMap
@@ -123,19 +126,29 @@ internal class FloatingChatNativeSurface {
     }
 }
 
-/** 只记录标题栏背后的一条区域，一体式和三段式共用采样结果。 */
+/** 在标题栏范围内重绘壁纸及聊天消息，一体式和分段式共用取样。 */
 @RequiresApi(31)
-internal class FloatingChatGlass(private val host: View, val source: View) {
-    private val sample = RenderNode("Floating chat title backdrop")
+internal class FloatingChatBackdrop(
+    private val host: View,
+    val source: View,
+    val wallpaper: View?,
+) {
+    private val sample = RenderNode("Chat backdrop")
     private val pieces = Array(3) { GlassPiece() }
     private val outline = Path()
     private val hostPosition = IntArray(2)
     private val sourcePosition = IntArray(2)
+    private val drawPosition = IntArray(2)
     private val capturedOffset = Point()
+    private val captureBounds = Rect()
     private val density = host.resources.displayMetrics.density
-    private val padding = (20 * density).roundToInt()
-    private val blur = (if (Build.VERSION.SDK_INT >= 33) 2.4f else 5f) * density
+    private val padding = (36 * density).roundToInt()
+    private val blur = 4f * density
     private val blurEffect = RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
+    private val glassSource = RenderEffect.createChainEffect(
+        blurEffect,
+        RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) })),
+    )
     private var pieceIndex = 0
     private var hasSample = false
     private var captureAttempted = false
@@ -147,7 +160,7 @@ internal class FloatingChatGlass(private val host: View, val source: View) {
 
     fun needsUpdate(): Boolean {
         locate()
-        return !captureAttempted || source.isDirty ||
+        return !captureAttempted || source.isDirty || wallpaper?.isDirty == true ||
             capturedOffset.x != sourcePosition[0] - hostPosition[0] ||
             capturedOffset.y != sourcePosition[1] - hostPosition[1]
     }
@@ -157,32 +170,65 @@ internal class FloatingChatGlass(private val host: View, val source: View) {
         pieceIndex = 0
         if (!canvas.isHardwareAccelerated || !source.isShown || source.width <= 0 || source.height <= 0) return
         locate()
-        val x = sourcePosition[0] - hostPosition[0]
-        val y = sourcePosition[1] - hostPosition[1]
-        capturedOffset.set(x, y)
+        capturedOffset.set(sourcePosition[0] - hostPosition[0], sourcePosition[1] - hostPosition[1])
         captureAttempted = true
-        if (x >= bounds.right || x + source.width <= bounds.left ||
-            y >= bounds.bottom || y + source.height <= bounds.top
-        ) return
-
+        captureBounds.set(bounds)
         val width = bounds.width() + 2 * padding
         val height = bounds.height() + 2 * padding
         sample.setPosition(0, 0, width, height)
         val layer = sample.beginRecording(width, height)
         try {
             layer.translate(
-                (x - bounds.left + padding - source.scrollX).toFloat(),
-                (y - bounds.top + padding - source.scrollY).toFloat(),
+                (padding - bounds.left - hostPosition[0]).toFloat(),
+                (padding - bounds.top - hostPosition[1]).toFloat(),
             )
-            source.draw(layer)
+            // 先取壁纸和祖先底色，再绘制消息。玻璃折射时边缘露出的仍是同一张壁纸。
+            val ancestors = generateSequence(source.parent as? View) { it.parent as? View }.toList()
+            ancestors.asReversed().forEach { view ->
+                val background = view.background ?: return@forEach
+                view.getLocationInWindow(drawPosition)
+                val save = layer.save()
+                layer.translate(drawPosition[0].toFloat(), drawPosition[1].toFloat())
+                background.draw(layer)
+                layer.restoreToCount(save)
+            }
+            wallpaper?.takeIf { it.isShown && it.width > 0 && it.height > 0 }?.let { drawView(layer, it) }
+            drawView(layer, source)
         } finally {
             sample.endRecording()
         }
         hasSample = true
     }
 
-    fun draw(canvas: Canvas, rect: RectF, radius: Float): Boolean {
+    private fun drawView(canvas: Canvas, view: View) {
+        view.getLocationInWindow(drawPosition)
+        val save = canvas.save()
+        try {
+            canvas.translate((drawPosition[0] - view.scrollX).toFloat(), (drawPosition[1] - view.scrollY).toFloat())
+            canvas.clipRect(view.scrollX, view.scrollY, view.scrollX + view.width, view.scrollY + view.height)
+            view.draw(canvas)
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
+    fun draw(canvas: Canvas, rect: RectF, radius: Float, glass: Boolean): Boolean {
         if (!hasSample || pieceIndex >= pieces.size) return false
+        outline.rewind()
+        outline.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        val save = canvas.save()
+        canvas.clipPath(outline)
+        if (!glass) {
+            canvas.translate((captureBounds.left - padding).toFloat(), (captureBounds.top - padding).toFloat())
+            canvas.drawRenderNode(sample)
+        } else {
+            drawGlass(canvas, rect, radius)
+        }
+        canvas.restoreToCount(save)
+        return true
+    }
+
+    private fun drawGlass(canvas: Canvas, rect: RectF, radius: Float) {
         val piece = pieces[pieceIndex++]
         val width = ceil(rect.width()).toInt() + 2 * padding
         val height = ceil(rect.height()).toInt() + 2 * padding
@@ -191,7 +237,7 @@ internal class FloatingChatGlass(private val host: View, val source: View) {
             node.setPosition(0, 0, width, height)
             node.setRenderEffect(
                 if (Build.VERSION.SDK_INT >= 33) {
-                    GlassRefraction.effect(width, height, radius, padding, density, blurEffect)
+                    GlassRefraction.effect(rect.width(), rect.height(), radius, padding, density, glassSource)
                 } else {
                     blurEffect
                 }
@@ -202,23 +248,17 @@ internal class FloatingChatGlass(private val host: View, val source: View) {
         }
         val layer = node.beginRecording(width, height)
         try {
-            layer.translate(-rect.left, -rect.top)
+            layer.translate(captureBounds.left - rect.left, captureBounds.top - rect.top)
             layer.drawRenderNode(sample)
         } finally {
             node.endRecording()
         }
-        outline.rewind()
-        outline.addRoundRect(rect, radius, radius, Path.Direction.CW)
-        val save = canvas.save()
-        canvas.clipPath(outline)
         canvas.translate(rect.left - padding, rect.top - padding)
         canvas.drawRenderNode(node)
-        canvas.restoreToCount(save)
-        return true
     }
 
     private class GlassPiece {
-        val node = RenderNode("Floating chat title glass")
+        val node = RenderNode("Refracted chat glass")
         var width = 0
         var height = 0
         var radius = -1f
@@ -226,49 +266,73 @@ internal class FloatingChatGlass(private val host: View, val source: View) {
 
     @RequiresApi(33)
     private object GlassRefraction {
-        fun effect(width: Int, height: Int, radius: Float, padding: Int, density: Float, blur: RenderEffect): RenderEffect {
+        fun effect(width: Float, height: Float, radius: Float, padding: Int, density: Float, input: RenderEffect): RenderEffect {
             val shader = RuntimeShader(SHADER)
-            shader.setFloatUniform("size", width.toFloat(), height.toFloat())
+            shader.setFloatUniform("halfSize", width * 0.5f, height * 0.5f)
             shader.setFloatUniform("corner", radius)
             shader.setFloatUniform("padding", padding.toFloat())
-            shader.setFloatUniform("depth", 11 * density)
-            shader.setFloatUniform("strength", 15 * density)
+            shader.setFloatUniform("depth", 12f * density)
+            shader.setFloatUniform("strength", 24f * density)
             return RenderEffect.createChainEffect(
-                RenderEffect.createRuntimeShaderEffect(shader, "content"),
-                blur,
+                RenderEffect.createRuntimeShaderEffect(shader, "content"), input,
             )
         }
 
-        // 中央轻度模糊，弧形折射和轻微色散集中在边缘，保留背景轮廓。
+        // 玻璃中央直透，边缘按圆弧曲线折射。色散沿边缘法线在七个采样点之间展开。
         private const val SHADER = """
             uniform shader content;
-            uniform float2 size;
+            uniform float2 halfSize;
             uniform float corner;
             uniform float padding;
             uniform float depth;
             uniform float strength;
 
             half4 main(float2 position) {
-                float2 centered = position - size * 0.5;
-                float2 inset = abs(centered) - (size * 0.5 - padding - corner);
-                float edgeDistance = length(max(inset, 0.0)) + min(max(inset.x, inset.y), 0.0) - corner;
+                float2 centered = position - halfSize - padding;
+                float2 edge = abs(centered) - (halfSize - corner);
+                float edgeDistance = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - corner;
                 float rim = clamp(1.0 + edgeDistance / depth, 0.0, 1.0);
-                if (rim <= 0.0) {
-                    return content.eval(position);
+                if (rim <= 0.0) return content.eval(position);
+                float2 normal = max(edge, 0.0);
+                if (dot(normal, normal) < 0.0001) {
+                    normal = edge.x > edge.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
                 }
                 float bend = 1.0 - sqrt(max(0.0, 1.0 - rim * rim));
-                float2 normal = max(inset, 0.0);
-                if (length(normal) < 0.0001) {
-                    normal = inset.x > inset.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
-                }
-                float2 offset = normalize(normal) * sign(centered) * bend * strength;
-                float2 refracted = position - offset;
-                half4 middle = content.eval(refracted);
-                float2 spread = offset * (0.11 * rim);
-                half4 red = content.eval(refracted + spread);
-                half4 blue = content.eval(refracted - spread);
-                return half4(min(half3(red.r, middle.g, blue.b), half3(middle.a)), middle.a);
+                float2 displacement = normalize(normal) * sign(centered) * bend * strength;
+                float2 lens = position - displacement;
+                float dispersion = clamp(centered.x * centered.y / (halfSize.x * halfSize.y), -1.0, 1.0);
+                float2 chromaticStep = displacement * dispersion / 3.0;
+                half4 samples = content.eval(lens + chromaticStep * 3.0) + content.eval(lens + chromaticStep * 2.0)
+                    + content.eval(lens + chromaticStep);
+                half4 middle = content.eval(lens);
+                half4 far = content.eval(lens - chromaticStep) + content.eval(lens - chromaticStep * 2.0)
+                    + content.eval(lens - chromaticStep * 3.0);
+                half alpha = (samples.a + middle.a + far.a) / 7.0;
+                half3 rgb = half3((samples.r + middle.r * 0.5) / 3.5,
+                    (samples.g + middle.g * 2.0 + far.g) / 8.0,
+                    (far.b + middle.b * 0.5) / 3.5);
+                return half4(min(rgb, half3(alpha)), alpha);
             }
         """
+    }
+
+    companion object {
+        fun findWallpaper(source: View): View? {
+            var branch = source
+            while (true) {
+                val parent = branch.parent as? ViewGroup ?: return null
+                for (i in 0 until parent.indexOfChild(branch)) {
+                    val candidate = parent.getChildAt(i)
+                    if (candidate.javaClass.name == "com.tencent.mm.ui.chatting.ChattingImageBGView") return candidate
+                    if (candidate is ViewGroup) {
+                        for (k in 0 until candidate.childCount) {
+                            val child = candidate.getChildAt(k)
+                            if (child.javaClass.name == "com.tencent.mm.ui.chatting.ChattingImageBGView") return child
+                        }
+                    }
+                }
+                branch = parent
+            }
+        }
     }
 }
