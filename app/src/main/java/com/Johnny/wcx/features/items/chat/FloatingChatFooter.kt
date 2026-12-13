@@ -2,10 +2,12 @@ package com.Johnny.wcx.features.items.chat
 
 import android.app.Activity
 import android.graphics.Outline
+import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
+import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.ListItem
@@ -64,6 +66,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
     private var cornerRadiusDp by prefOption("floating_chat_footer_corner_radius", DEFAULT_CORNER_RADIUS)
     private var sideMarginDp by prefOption("floating_chat_footer_side_margin", DEFAULT_SIDE_MARGIN)
     private var bottomGapDp by prefOption("floating_chat_footer_bottom_gap", DEFAULT_BOTTOM_GAP)
+    private var backgroundTransparency by prefOption("floating_chat_footer_background_transparency", 0)
     private var elevationDp by prefOption("floating_chat_footer_elevation", DEFAULT_ELEVATION)
 
     // 使用微信保留的 getter，避免绑定 8.0.80 的混淆字段名或资源 ID。
@@ -186,7 +189,61 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         footer.requestLayout()
     }
 
+    private class FooterBackground {
+        private data class Original(val drawable: Drawable, val alpha: Int, var applied: Int)
+        private val backgrounds = mutableMapOf<View, Original>()
+        private var editor: EditText? = null
+
+        fun apply(footer: ChatFooter, transparency: Int) {
+            if (transparency == 0) {
+                restore()
+                return
+            }
+            val text = editor?.takeIf { it.isAttachedToWindow } ?: findEditor(footer).also { editor = it }
+            // 只处理输入框及其外层容器的底图。按钮、加号面板和输入法保持原有绘制。
+            var view: View? = text ?: footer
+            while (view != null) {
+                applyAlpha(view, transparency)
+                if (view === footer) break
+                view = view.parent as? View
+            }
+        }
+
+        private fun applyAlpha(view: View, transparency: Int) {
+            val drawable = view.background ?: return
+            val previous = backgrounds[view]
+            val original = if (previous?.drawable === drawable) {
+                previous
+            } else {
+                Original(drawable.mutate(), drawable.alpha, drawable.alpha).also { backgrounds[view] = it }
+            }
+            val alpha = original.alpha * (100 - transparency) / 100
+            if (drawable.alpha != alpha) drawable.alpha = alpha
+            original.applied = alpha
+        }
+
+        fun restore() {
+            backgrounds.forEach { (view, original) ->
+                if (view.background === original.drawable && original.drawable.alpha == original.applied) {
+                    original.drawable.alpha = original.alpha
+                }
+            }
+            backgrounds.clear()
+            editor = null
+        }
+
+        private fun findEditor(view: View): EditText? {
+            if (view is EditText) return view
+            val group = view as? ViewGroup ?: return null
+            for (index in 0 until group.childCount) {
+                findEditor(group.getChildAt(index))?.let { return it }
+            }
+            return null
+        }
+    }
+
     private class WatchedGap(val observer: ViewTreeObserver) {
+        val background = FooterBackground()
         lateinit var preDraw: ViewTreeObserver.OnPreDrawListener
         lateinit var onLayout: View.OnLayoutChangeListener
         var gap = 0
@@ -326,6 +383,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             if (isActive && footer.isShown) {
                 applySideMargins(footer)
                 if (!footer.clipToOutline) applyDrawingStyle(footer)
+                state.background.apply(footer, backgroundTransparency.coerceIn(0, 100))
                 val changed = updateFloatingBounds(footer, state)
                 if (state.firstDraw && state.overlap != null) {
                     state.firstDraw = false
@@ -347,13 +405,17 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         val state = watchedGap.remove(footer) ?: return
         if (state.observer.isAlive) state.observer.removeOnPreDrawListener(state.preDraw)
         footer.removeOnLayoutChangeListener(state.onLayout)
+        state.background.restore()
         restoreContentOverlap(footer, state)
         if (state.gap != 0) footer.offsetTopAndBottom(state.gap)
     }
 
     override fun onDisable() {
         runOnUiThread {
-            watchedGap.toList().forEach { (footer, state) -> restoreContentOverlap(footer, state) }
+            watchedGap.toList().forEach { (footer, state) ->
+                state.background.restore()
+                restoreContentOverlap(footer, state)
+            }
         }
     }
 
@@ -363,6 +425,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             if (!footer.isAttachedToWindow) return@forEach
             applyDrawingStyle(footer)
             applySideMargins(footer)
+            state.background.apply(footer, backgroundTransparency.coerceIn(0, 100))
             updateFloatingBounds(footer, state)
         }
     }
@@ -390,11 +453,25 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             var sideInput by remember { mutableFloatStateOf(sideMarginDp.toFloat()) }
             var gapInput by remember { mutableFloatStateOf(bottomGapDp.toFloat()) }
             var elevInput by remember { mutableFloatStateOf(elevationDp.toFloat()) }
+            var transparencyInput by remember {
+                mutableFloatStateOf(backgroundTransparency.coerceIn(0, 100).toFloat())
+            }
 
             AlertDialogContent(
                 title = { Text("悬浮输入框") },
                 text = {
-                    DefaultColumn {
+                    DefaultColumn(scrollable = true) {
+                        ListItem(
+                            headlineContent = { Text("背景透明度 · ${transparencyInput.roundToInt()}%") },
+                            supportingContent = {
+                                Slider(
+                                    value = transparencyInput,
+                                    onValueChange = { transparencyInput = it },
+                                    valueRange = 0f..100f,
+                                    steps = 99,
+                                )
+                            }
+                        )
                         ListItem(
                             headlineContent = { Text("圆角半径: ${cornerInput.roundToInt()} dp") },
                             supportingContent = {
@@ -448,6 +525,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                         sideMarginDp = sideInput.roundToInt()
                         bottomGapDp = gapInput.roundToInt()
                         elevationDp = elevInput.roundToInt()
+                        backgroundTransparency = transparencyInput.roundToInt()
                         reapplyToLiveFooters()
                         onDismiss()
                     }) { Text("确定") }

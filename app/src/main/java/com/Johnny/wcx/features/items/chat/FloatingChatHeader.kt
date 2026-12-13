@@ -15,6 +15,7 @@ import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -38,6 +39,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -220,7 +222,11 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
     private var extraGapDp by prefOption("floating_chat_header_extra_gap", DEFAULT_EXTRA_GAP)
     private var elevationDp by prefOption("floating_chat_header_elevation", DEFAULT_ELEVATION)
     private var capsuleLengthDp by prefOption("floating_chat_header_capsule_length", 0)
+    private var liquidGlass by prefOption("floating_chat_header_liquid_glass", false)
     private var backgroundTransparency by prefOption("floating_chat_header_background_transparency", 5)
+    private var glassTransparency by prefOption("floating_chat_header_glass_transparency", 50)
+    private val surfaceTransparency: Int
+        get() = (if (liquidGlass) glassTransparency else backgroundTransparency).coerceIn(0, 100)
     /**
      * 标题栏布局：一体式（整块悬浮卡片）/ 分段式（返回、标题、更多三段独立胶囊 + 顶部渐变遮罩）。
      * 空字符串表示还没选过，沿用旧键 [legacySegmentedHeader] 的值。
@@ -431,7 +437,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
     private val headerStyles = WeakHashMap<View, HeaderStyle>()
 
     /** 三段式标题栏底图（背景 Drawable）, 以及它接管前的原背景。 */
-    private val segmentedHeaders = WeakHashMap<View, SegmentedHeaderDrawable>()
+    private val headerBackgrounds = WeakHashMap<View, HeaderBackground>()
 
     /** 标题栏上方/背后的渐变遮罩, 让消息从栏后透出来。 */
     private val headerScrims = WeakHashMap<View, View>()
@@ -444,13 +450,69 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
     private data class HeaderStyle(val cornerRadiusDp: Int, val elevationDp: Int)
 
     /**
-     * 三段式标题栏底图：返回/更多各一个圆环，中间标题一个胶囊，其余区域透明。
+     * 一体式绘制整块卡片，分段式沿用返回、标题和更多的独立胶囊。
      *
      * 画在背景 Drawable 里而不是额外加一个装饰子 View：ActionBarContainer 的 onMeasure
      * 只测量它认识的那几个子控件，塞进去的 View 会被量成 0×0；背景 Drawable 的 bounds
      * 天然等于标题栏自身，子控件坐标直接可用，也不需要改任何布局。
      */
-    private class SegmentedHeaderDrawable(private val host: View) : Drawable() {
+    private class HeaderBackground(private val host: View) : Drawable() {
+        private val cleared = WeakHashMap<View, Drawable>()
+        private var glass: FloatingChatGlass? = null
+        private var observer: ViewTreeObserver? = null
+        private var preDraw: ViewTreeObserver.OnPreDrawListener? = null
+        var appliedTransparency = -1
+
+        fun updateSource(source: View?) {
+            if (Build.VERSION.SDK_INT < 31 || glass?.source === source) return
+            stopSampling()
+            if (source == null || !source.isAttachedToWindow || !host.isHardwareAccelerated ||
+                host.isDescendantOf(source)
+            ) return
+            val tree = source.viewTreeObserver.takeIf { it.isAlive } ?: return
+            val backdrop = FloatingChatGlass(host, source)
+            glass = backdrop
+            val listener = ViewTreeObserver.OnPreDrawListener {
+                if (host.background !== this || !host.isAttachedToWindow || !source.isAttachedToWindow) {
+                    stopSampling()
+                } else if (host.isShown && backdrop.needsUpdate()) {
+                    host.invalidate()
+                }
+                true
+            }
+            observer = tree
+            preDraw = listener
+            tree.addOnPreDrawListener(listener)
+        }
+
+        private fun stopSampling() {
+            preDraw?.let { listener ->
+                val tree = observer?.takeIf { it.isAlive } ?: host.viewTreeObserver
+                if (tree.isAlive) tree.removeOnPreDrawListener(listener)
+            }
+            observer = null
+            preDraw = null
+            glass = null
+        }
+
+        fun clearBackground(view: View) {
+            val background = view.background ?: return
+            cleared[view] = background
+            view.background = null
+        }
+
+        fun restore() {
+            stopSampling()
+            cleared.forEach { (view, original) ->
+                if (view.background == null) view.background = original
+            }
+            cleared.clear()
+            if (host.background === this) host.background = originalBackground
+        }
+
+        override fun getPadding(padding: Rect): Boolean =
+            originalBackground?.getPadding(padding) ?: super.getPadding(padding)
+
 
         /** 接管前的原背景, 关闭特性时还原。 */
         val originalBackground: Drawable? = host.background
@@ -471,14 +533,22 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
 
         override fun draw(canvas: Canvas) {
             if (bounds.width() <= 0 || bounds.height() <= 0) return
-            val group = host as? ViewGroup ?: return
             val density = host.resources.displayMetrics.density
             val dark = host.context.isDarkMode
-            val opacity = (100 - backgroundTransparency.coerceIn(0, 100)) * 255 / 100
+            val opacity = (100 - surfaceTransparency) * 255 / 100
             val fill = (opacity shl 24) or (if (dark) 0x242424 else 0xFFFFFF)
             val stroke = ((opacity * (if (dark) 36 else 31) / 255) shl 24) or
                 (if (dark) 0xFFFFFF else 0x000000)
 
+            if (Build.VERSION.SDK_INT >= 31) glass?.record(canvas, bounds)
+            if (!segmentedHeader) {
+                rect.set(bounds)
+                val radius = (cornerRadiusDp * density).coerceAtMost(minOf(rect.width(), rect.height()) / 2f)
+                drawSurface(canvas, radius, fill, if (dark) stroke else Color.TRANSPARENT)
+                return
+            }
+
+            val group = host as? ViewGroup ?: return
             val icons = ArrayList<View>(6)
             val titles = ArrayList<TextView>(3)
             for (i in 0 until group.childCount) collect(group.getChildAt(i), icons, titles, 0)
@@ -563,13 +633,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                 bounds.top + radius + density,
                 bounds.bottom - radius - density,
             )
-            paint.style = Paint.Style.FILL
-            paint.color = fill
-            canvas.drawCircle(cx, cy, radius, paint)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = density
-            paint.color = stroke
-            canvas.drawCircle(cx, cy, radius, paint)
+            rect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+            drawSurface(canvas, radius, fill, stroke)
         }
 
         private fun drawTitlePill(
@@ -643,14 +708,25 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
 
             val desiredHeight = 2 * halfHeight
             rect.set(pillLeft, cy - desiredHeight / 2f, pillRight, cy + desiredHeight / 2f)
-            val radius = rect.height() / 2f
+            drawSurface(canvas, rect.height() / 2f, fill, stroke)
+        }
+
+        private fun drawSurface(canvas: Canvas, radius: Float, fill: Int, stroke: Int) {
+            val glassDrawn = Build.VERSION.SDK_INT >= 31 && glass?.draw(canvas, rect, radius) == true
             paint.style = Paint.Style.FILL
             paint.color = fill
             canvas.drawRoundRect(rect, radius, radius, paint)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = density
-            paint.color = stroke
-            canvas.drawRoundRect(rect, radius, radius, paint)
+            val edge = if (glassDrawn) {
+                if (host.context.isDarkMode) 0x56FFFFFF else 0x9AFFFFFF.toInt()
+            } else {
+                stroke
+            }
+            if (edge != Color.TRANSPARENT) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = host.resources.displayMetrics.density
+                paint.color = edge
+                canvas.drawRoundRect(rect, radius, radius, paint)
+            }
         }
     }
 
@@ -898,12 +974,31 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         }
     }
 
-    private fun applyHeaderStyle(header: View) {
-        if (segmentedHeader) {
-            applySegmentedHeader(header)
+    private fun applyHeaderStyle(header: View, source: View? = null) {
+        val current = headerBackgrounds[header]
+        val backdrop = if (current != null && header.background === current) {
+            current
         } else {
-            restoreSegmentedHeader(header)
-            applyCardStyle(header)
+            current?.restore()
+            FloatingChatCardVisuals.restoreOriginalBackground(header)
+            HeaderBackground(header).also {
+                headerBackgrounds[header] = it
+                header.background = it
+            }
+        }
+        backdrop.updateSource(source.takeIf { liquidGlass })
+        clearBarBackgrounds(header, backdrop)
+        if (backdrop.appliedTransparency != surfaceTransparency) {
+            backdrop.appliedTransparency = surfaceTransparency
+            header.invalidate()
+        }
+        if (segmentedHeader) {
+            if (header.elevation != 0f) header.elevation = 0f
+            if (header.clipToOutline) header.clipToOutline = false
+            if (header.outlineProvider != null) header.outlineProvider = null
+            headerStyles.remove(header)
+        } else {
+            applyCardStyle(header, applySurface = false)
         }
     }
 
@@ -1055,7 +1150,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             if (reparentBlocked[layout] == true || header.parent !== layout) applyConvBoxHeader(header)
             return 0
         }
-        applyHeaderStyle(header)
+        val source = if (liquidGlass) chatContent(layout) ?: layout.chatRecycler() else null
+        applyHeaderStyle(header, source)
         if (segmentedHeader) {
             if (windowBarHeaders[layout] != true) applyHeaderScrim(layout, header)
         } else {
@@ -1252,11 +1348,11 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
     }
 
     /** 圆角 / 裁剪 / 阴影 / 暗色浮层, 与悬浮输入框同一套绘制属性; 标题栏和标题区挂件共用。 */
-    private fun applyCardStyle(view: View) {
+    private fun applyCardStyle(view: View, applySurface: Boolean = true) {
         val style = HeaderStyle(cornerRadiusDp, elevationDp)
         val density = view.resources.displayMetrics.density
         val expectedElevation = elevationDp * density
-        FloatingChatCardVisuals.applyDarkSurface(view, cornerRadiusDp)
+        if (applySurface) FloatingChatCardVisuals.applyDarkSurface(view, cornerRadiusDp)
         // 半屏路径微信会在展开动画结束时清掉 ActionBarContainer 的 outline (m.a()),
         // 只按样式缓存判断会漏掉这次恢复, 所以 outline/elevation 被微信改掉时也要重刷。
         if (headerStyles[view] == style &&
@@ -1278,51 +1374,23 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         WeLogger.d(TAG, "applied drawing style: corner=${cornerRadiusDp}dp elev=${elevationDp}dp")
     }
 
-    /**
-     * 三段式悬浮：标题栏不再是一整块卡片，底图改成返回/标题/更多三个独立形状，
-     * 其余透明；消息从段与段之间的缝隙（以及上方的遮罩层）透出来。
-     */
-    /** 关闭三段式时把标题栏底图还原成接管前的样子，交给 applyCardStyle 重新上卡片样式。 */
-    private fun restoreSegmentedHeader(header: View) {
-        val backdrop = segmentedHeaders.remove(header) ?: return
-        if (header.background === backdrop) header.background = backdrop.originalBackground
+    private fun restoreHeaderBackground(header: View) {
+        headerBackgrounds.remove(header)?.restore()
     }
 
-    private fun applySegmentedHeader(header: View) {
-        var backdrop = segmentedHeaders[header]
-        if (backdrop == null || header.background !== backdrop) {
-            backdrop = SegmentedHeaderDrawable(header)
-            segmentedHeaders[header] = backdrop
-            header.background = backdrop
-            headerStyles.remove(header)
-            WeLogger.d(TAG, "applied segmented header backdrop")
-        }
-        // 整块卡片的裁剪/阴影必须去掉, 否则透明区域也会被裁成一块
-        if (header.elevation != 0f) header.elevation = 0f
-        if (header.clipToOutline) header.clipToOutline = false
-        if (header.outlineProvider != null) header.outlineProvider = null
-        clearBarBackgrounds(header)
-    }
-
-    /** 标题栏内部承载背景的容器（ActionBarView 等）也要透明，否则会盖住三段底图。 */
-    private fun clearBarBackgrounds(header: View) {
-        // 标题栏外面的 ActionBarOverlayLayout 同样带着主题灰底：三段卡片的缝隙和
-        // 卡片上方的留白会把它露出来（返回转场时那条灰带）。它只包住标题栏，
-        // 清掉后透出页面底色，不会影响列表区域。
+    // 卡片自身负责绘制底色，去掉宿主标题容器覆盖在上方的底图。
+    private fun clearBarBackgrounds(header: View, backdrop: HeaderBackground) {
         val overlay = header.parent as? ViewGroup
-        if (overlay != null && overlay.javaClass.name.contains("ActionBarOverlayLayout") &&
-            overlay.background != null
-        ) {
-            overlay.background = null
+        if (overlay != null && overlay.javaClass.name.contains("ActionBarOverlayLayout")) {
+            backdrop.clearBackground(overlay)
         }
         val group = header as? ViewGroup ?: return
         for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i)
-            if (child !is ViewGroup || child.background == null) continue
-            child.background = null
+            val child = group.getChildAt(i) as? ViewGroup ?: continue
+            backdrop.clearBackground(child)
             for (j in 0 until child.childCount) {
                 val grand = child.getChildAt(j)
-                if (grand is ViewGroup && grand.background != null) grand.background = null
+                if (grand is ViewGroup) backdrop.clearBackground(grand)
             }
         }
     }
@@ -2432,6 +2500,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         tracker.reparentRunnable = null
 
         val header = headerViews.remove(layout)
+        header?.let(::restoreHeaderBackground)
         val embeddedPosition = embeddedHeaderPositions.remove(layout)
         if (header != null && embeddedPosition != null && layout is ViewGroup &&
             header.parent === layout.parent && header.parent != null
@@ -2441,7 +2510,6 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             Handler(Looper.getMainLooper()).post {
                 if (header.parent !== parent) return@post
                 parent.removeView(header)
-                restoreSegmentedHeader(header)
                 layout.addView(header, embeddedPosition.index.coerceAtMost(layout.childCount), embeddedPosition.params)
                 scheduleReconcile(layout, RECONCILE_LAYOUT)
             }
@@ -2607,10 +2675,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         chatListClipToPaddings.clear()
         headerScrims.values.toList().forEach { (it.parent as? ViewGroup)?.removeView(it) }
         headerScrims.clear()
-        segmentedHeaders.forEach { (header, drawable) ->
-            if (header.background === drawable) header.background = drawable.originalBackground
-        }
-        segmentedHeaders.clear()
+        headerBackgrounds.keys.toList().forEach(::restoreHeaderBackground)
         scrimGradient = null
         scrimGradientDark = null
         reparentBlocked.clear()
@@ -2628,7 +2693,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             var extraGap by remember { mutableIntStateOf(extraGapDp) }
             var elevation by remember { mutableIntStateOf(elevationDp) }
             var capsuleLength by remember { mutableIntStateOf(capsuleLengthDp) }
-            var transparency by remember { mutableIntStateOf(backgroundTransparency) }
+            var transparency by remember { mutableIntStateOf(surfaceTransparency) }
+            var glassSelected by remember { mutableStateOf(liquidGlass) }
 
             AlertDialogContent(
                 title = { Text("悬浮标题栏") },
@@ -2654,7 +2720,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                         ),
                                         onValueChange = { value ->
                                             setHeaderLayoutStyle(value)
-                                            segmentedHeaders.keys.toList().forEach { view -> view.invalidate() }
+                                            headerBackgrounds.keys.toList().forEach { view -> view.invalidate() }
                                             scheduleAllLayouts(RECONCILE_LAYOUT)
                                         },
                                     )
@@ -2672,7 +2738,27 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                         onValueChange = {
                                             capsuleLength = it
                                             capsuleLengthDp = it
-                                            segmentedHeaders.keys.toList().forEach { view -> view.invalidate() }
+                                            headerBackgrounds.keys.toList().forEach { view -> view.invalidate() }
+                                        },
+                                    )
+                                }
+                            }
+                            item {
+                                BaseItemContainer {
+                                    DropDownMenuWidget(
+                                        title = "背景效果",
+                                        description = "液态玻璃随聊天画面变化，支持一体式和分段式",
+                                        value = if (glassSelected) "glass" else "plain",
+                                        options = listOf(
+                                            DropdownOption("plain", "普通"),
+                                            DropdownOption("glass", "液态玻璃"),
+                                        ),
+                                        onValueChange = { value ->
+                                            liquidGlass = value == "glass"
+                                            glassSelected = liquidGlass
+                                            transparency = surfaceTransparency
+                                            headerBackgrounds.keys.toList().forEach { it.invalidate() }
+                                            scheduleAllLayouts(RECONCILE_LAYOUT)
                                         },
                                     )
                                 }
@@ -2680,7 +2766,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                             item {
                                 BaseItemContainer {
                                     IntNumberPickerWidget(
-                                        title = "三段式背景透明度",
+                                        title = "背景透明度",
                                         value = transparency,
                                         startInt = 0,
                                         endInt = 100,
@@ -2688,8 +2774,9 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                         valueSuffix = "%",
                                         onValueChange = {
                                             transparency = it
-                                            backgroundTransparency = it
-                                            segmentedHeaders.keys.toList().forEach { view -> view.invalidate() }
+                                            if (glassSelected) glassTransparency = it else backgroundTransparency = it
+                                            headerBackgrounds.keys.toList().forEach { view -> view.invalidate() }
+                                            scheduleAllLayouts(RECONCILE_LAYOUT)
                                         },
                                     )
                                 }
