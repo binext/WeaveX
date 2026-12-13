@@ -600,7 +600,7 @@ object ThemeStore : ClickableFeature(), WeChatMessageViewApi.ICreateViewListener
     // 气泡直接应用：聊天消息视图创建时按主题气泡替换背景（9-patch）
     // ══════════════════════════════════════════════════════════
     override fun onCreateView(param: de.robv.android.xposed.XC_MethodHook.MethodHookParam, view: View) {
-        if (activeThemeId.isEmpty() || CustomMessageBubbles.hasActivePreset) return
+        if (activeThemeId.isEmpty() || CustomMessageBubbles.overridesThemeBubbles) return
         try {
             val msgInfo = WeChatMessageViewApi.getMsgInfoFromParam(param)
             @Suppress("DEPRECATION")
