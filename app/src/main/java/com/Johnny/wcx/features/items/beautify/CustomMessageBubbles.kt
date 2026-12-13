@@ -137,7 +137,12 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         CAPSULE("capsule", "清透胶囊", 0xFFD2E4F7.toInt(), 0xFF3A5476.toInt(), 28f, 0.12f);
 
         companion object {
-            val builtIn = entries.filter { it != CUSTOM }
+            val builtIn = listOf(
+                WECHAT, WARM_SAND, SOFT_ROUND,
+                CLEAR_SKY, TEA, MINT,
+                ROSE, TWILIGHT, GRAPHITE,
+                FROST, GLASS_GRADIENT, CAPSULE,
+            )
 
             fun fromKey(key: String) = entries.firstOrNull { it.key == key } ?: CUSTOM
         }
