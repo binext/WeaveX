@@ -141,9 +141,9 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         companion object {
             val builtIn = listOf(
                 LIQUID_GLASS, FROST, GLASS_GRADIENT,
-                WARM_SAND, SOFT_ROUND, TWILIGHT,
-                CAPSULE, CLEAR_SKY, TEA,
-                MINT, ROSE, GRAPHITE,
+                CLEAR_SKY, CAPSULE, TWILIGHT,
+                SOFT_ROUND, TEA, MINT,
+                WARM_SAND, ROSE, GRAPHITE,
             )
 
             fun fromKey(key: String) = entries.firstOrNull { it.key == key } ?: CUSTOM
