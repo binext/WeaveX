@@ -126,17 +126,17 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
     ) {
         CUSTOM("custom", "自定义图片和颜色", 0, 0, 0f, 0f),
         LIQUID_GLASS("liquid_glass", "冰蓝微光", 0xFFC6E0F1.toInt(), 0xFF24374B.toInt(), 11f, 0.55f),
-        SOFT_ROUND("soft_round", "柔和圆角", 0xFFD0EAAE.toInt(), 0xFF365747.toInt(), 21f, 0.08f),
-        GLASS_GRADIENT("glass_gradient", "渐变玻璃", 0xFF8BDABF.toInt(), 0xFF205D52.toInt(), 17f, 0f),
-        MINT("mint", "薄荷绿", 0xFFB9ECD4.toInt(), 0xFF2B5E4C.toInt(), 15f, 0.19f),
-        WARM_SAND("warm_sand", "暖砂圆角", 0xFFE8D2B4.toInt(), 0xFF634B39.toInt(), 16f, 0f),
-        CLEAR_SKY("clear_sky", "海盐蓝", 0xFFB5DDE8.toInt(), 0xFF245568.toInt(), 14f, 0.20f),
-        ROSE("rose", "玫瑰雾", 0xFFF2C7D3.toInt(), 0xFF693B50.toInt(), 17f, 0.16f),
-        TEA("tea", "浅茶绿", 0xFFC8E0C0.toInt(), 0xFF365D4A.toInt(), 13f, 0f),
-        TWILIGHT("twilight", "暮色鸢尾", 0xFFD8CCF1.toInt(), 0xFF534478.toInt(), 15f, 0.21f),
-        GRAPHITE("graphite", "石墨灰", 0xFF424B57.toInt(), 0xFF252F3E.toInt(), 11f, 0f),
-        FROST("frost", "冰雾渐变", 0xFFB7DCD9.toInt(), 0xFF2E5464.toInt(), 18f, 0.36f),
-        CAPSULE("capsule", "清透胶囊", 0xFFD2E4F7.toInt(), 0xFF3A5476.toInt(), 28f, 0.12f);
+        SOFT_ROUND("soft_round", "嫩芽圆角", 0xFFD0EAAE.toInt(), 0xFF365747.toInt(), 21f, 0.08f),
+        GLASS_GRADIENT("glass_gradient", "青柚流光", 0xFF8BDABF.toInt(), 0xFF205D52.toInt(), 17f, 0f),
+        MINT("mint", "薄荷清绿", 0xFFB9ECD4.toInt(), 0xFF2B5E4C.toInt(), 15f, 0.19f),
+        WARM_SAND("warm_sand", "暖砂米棕", 0xFFE8D2B4.toInt(), 0xFF634B39.toInt(), 16f, 0f),
+        CLEAR_SKY("clear_sky", "海盐浅蓝", 0xFFB5DDE8.toInt(), 0xFF245568.toInt(), 14f, 0.20f),
+        ROSE("rose", "玫瑰薄雾", 0xFFF2C7D3.toInt(), 0xFF693B50.toInt(), 17f, 0.16f),
+        TEA("tea", "浅茶新绿", 0xFFC8E0C0.toInt(), 0xFF365D4A.toInt(), 13f, 0f),
+        TWILIGHT("twilight", "暮紫鸢尾", 0xFFD8CCF1.toInt(), 0xFF534478.toInt(), 15f, 0.21f),
+        GRAPHITE("graphite", "石墨深灰", 0xFF424B57.toInt(), 0xFF252F3E.toInt(), 11f, 0f),
+        FROST("frost", "青霜薄雾", 0xFFB7DCD9.toInt(), 0xFF2E5464.toInt(), 18f, 0.36f),
+        CAPSULE("capsule", "雾蓝胶囊", 0xFFD2E4F7.toInt(), 0xFF3A5476.toInt(), 20f, 0.12f);
 
         companion object {
             val builtIn = listOf(
