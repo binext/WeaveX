@@ -125,7 +125,7 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
         val gradient: Float,
     ) {
         CUSTOM("custom", "自定义图片和颜色", 0, 0, 0f, 0f),
-        LIQUID_GLASS("liquid_glass", "液态玻璃", 0xFFC6E0F1.toInt(), 0xFF24374B.toInt(), 11f, 0.55f),
+        LIQUID_GLASS("liquid_glass", "冰蓝微光", 0xFFC6E0F1.toInt(), 0xFF24374B.toInt(), 11f, 0.55f),
         SOFT_ROUND("soft_round", "柔和圆角", 0xFFD0EAAE.toInt(), 0xFF365747.toInt(), 21f, 0.08f),
         GLASS_GRADIENT("glass_gradient", "渐变玻璃", 0xFF8BDABF.toInt(), 0xFF205D52.toInt(), 17f, 0f),
         MINT("mint", "薄荷绿", 0xFFB9ECD4.toInt(), 0xFF2B5E4C.toInt(), 15f, 0.19f),
@@ -140,10 +140,10 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
 
         companion object {
             val builtIn = listOf(
-                LIQUID_GLASS, WARM_SAND, SOFT_ROUND,
-                CLEAR_SKY, TEA, MINT,
-                ROSE, TWILIGHT, GRAPHITE,
-                FROST, GLASS_GRADIENT, CAPSULE,
+                LIQUID_GLASS, FROST, GLASS_GRADIENT,
+                WARM_SAND, SOFT_ROUND, TWILIGHT,
+                CAPSULE, CLEAR_SKY, TEA,
+                MINT, ROSE, GRAPHITE,
             )
 
             fun fromKey(key: String) = entries.firstOrNull { it.key == key } ?: CUSTOM
