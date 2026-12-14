@@ -2,6 +2,8 @@ package com.Johnny.wcx.features.items.chat
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.PixelFormat
 import android.graphics.Paint
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -18,6 +20,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.Johnny.wcx.utils.android.isDarkMode
 import java.util.WeakHashMap
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -382,6 +386,123 @@ internal class FloatingChatBackdrop(
     }
 }
 
+
+/** 投影放在窗口叠层，绕开宿主的圆角裁剪，并挖掉卡片内部以免给玻璃背景染色。 */
+internal class FloatingChatShadow(
+    private val host: View,
+    private val isCurrent: () -> Boolean = { true },
+) : Drawable(), ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+    data class Piece(val rect: RectF, val radius: Float)
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val outline = Path()
+    private val expanded = RectF()
+    private val area = RectF()
+    private val hostPosition = IntArray(2)
+    private val rootPosition = IntArray(2)
+    private var pieces = emptyList<Piece>()
+    private var spread = 0f
+    private var strength = 0f
+    private var observer: ViewTreeObserver? = null
+    private var overlayHost: View? = null
+    private var x = 0
+    private var y = 0
+
+    fun update(shapes: List<Piece>, elevationDp: Int) {
+        if (elevationDp <= 0 || shapes.isEmpty() || !host.isAttachedToWindow) {
+            clear()
+            return
+        }
+        val pixels = elevationDp * host.resources.displayMetrics.density
+        val newSpread = pixels * 0.60f
+        val newStrength = (elevationDp / 10f).coerceAtMost(1.6f)
+        if (pieces != shapes || spread != newSpread || strength != newStrength) {
+            pieces = shapes.toList()
+            spread = newSpread
+            strength = newStrength
+            outline.rewind()
+            area.setEmpty()
+            for ((rect, radius) in pieces) {
+                outline.addRoundRect(rect, radius, radius, Path.Direction.CW)
+                area.union(rect)
+            }
+            invalidateSelf()
+        }
+        if (observer == null) {
+            observer = host.viewTreeObserver.also { it.addOnPreDrawListener(this) }
+            host.addOnAttachStateChangeListener(this)
+        }
+        syncPosition()
+    }
+
+    override fun onPreDraw(): Boolean {
+        if (isCurrent()) syncPosition() else clear()
+        return true
+    }
+
+    private fun syncPosition() {
+        val root = host.rootView
+        if (!host.isShown || area.isEmpty) {
+            overlayHost?.overlay?.remove(this)
+            overlayHost = null
+            return
+        }
+        host.getLocationInWindow(hostPosition)
+        root.getLocationInWindow(rootPosition)
+        x = hostPosition[0] - rootPosition[0]
+        y = hostPosition[1] - rootPosition[1]
+        val margin = ceil(spread * 1.4f).toInt() + 1
+        val left = floor(area.left).toInt() + x - margin
+        val top = floor(area.top).toInt() + y - margin
+        val right = ceil(area.right).toInt() + x + margin
+        val bottom = ceil(area.bottom).toInt() + y + margin
+        if (bounds.left != left || bounds.top != top || bounds.right != right || bounds.bottom != bottom) {
+            setBounds(left, top, right, bottom)
+        }
+        if (overlayHost !== root) {
+            overlayHost?.overlay?.remove(this)
+            overlayHost = root
+            root.overlay.add(this)
+        }
+    }
+
+    override fun draw(canvas: Canvas) {
+        val save = canvas.save()
+        canvas.translate(x.toFloat(), y.toFloat())
+        canvas.clipOutPath(outline)
+        for ((rect, radius) in pieces) {
+            // 外层更淡，内层逐步叠加，使投影沿圆角柔和地衰减。
+            for (layer in 12 downTo 1) {
+                val fade = layer / 12f
+                val expansion = spread * fade
+                paint.alpha = ((1f - fade) * 8f * strength).roundToInt()
+                expanded.set(rect)
+                expanded.inset(-expansion, -expansion)
+                expanded.offset(0f, spread * 0.36f)
+                canvas.drawRoundRect(expanded, radius + expansion, radius + expansion, paint)
+            }
+        }
+        canvas.restoreToCount(save)
+    }
+
+    fun clear() {
+        observer?.let { if (it.isAlive) it.removeOnPreDrawListener(this) }
+        observer = null
+        host.removeOnAttachStateChangeListener(this)
+        overlayHost?.overlay?.remove(this)
+        overlayHost = null
+        pieces = emptyList()
+        area.setEmpty()
+    }
+
+    override fun onViewAttachedToWindow(view: View) = Unit
+    override fun onViewDetachedFromWindow(view: View) = clear()
+    override fun setAlpha(alpha: Int) = Unit
+    override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
 
 /** 按轮廓法线计算对角光，高光随圆端转向，直边保持连续。 */
 internal class FloatingChatGlassRim {

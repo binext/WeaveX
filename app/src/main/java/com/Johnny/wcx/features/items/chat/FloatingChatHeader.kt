@@ -531,6 +531,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         }
 
         fun restore() {
+            shadow.clear()
             stopSampling()
             cleared.restore()
             windowDividers.forEach { (view, divider) ->
@@ -563,6 +564,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         private val leftSegment = RectF()
         private val rightSegment = RectF()
         private val glassRim = FloatingChatGlassRim()
+        private val shadow = FloatingChatShadow(host) { host.background === this }
+        private val shadowPieces = ArrayList<FloatingChatShadow.Piece>(3)
 
         override fun setAlpha(alpha: Int) {
             paint.alpha = alpha
@@ -576,6 +579,15 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 
         override fun draw(canvas: Canvas) {
+            shadowPieces.clear()
+            try {
+                drawCard(canvas)
+            } finally {
+                shadow.update(shadowPieces, elevationDp)
+            }
+        }
+
+        private fun drawCard(canvas: Canvas) {
             if (bounds.width() <= 0 || bounds.height() <= 0) return
             val density = host.resources.displayMetrics.density
             val dark = host.context.isDarkMode
@@ -744,6 +756,9 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         }
 
         private fun drawSurface(canvas: Canvas, radius: Float, fill: Int, stroke: Int) {
+            if (elevationDp > 0 && (segmentedHeader || liquidGlass || surfaceTransparency > 0)) {
+                shadowPieces += FloatingChatShadow.Piece(RectF(rect), radius)
+            }
             val backdropDrawn = Build.VERSION.SDK_INT >= 31 && glass?.draw(canvas, rect, radius, liquidGlass) == true
             val glassDrawn = liquidGlass && backdropDrawn
             paint.style = Paint.Style.FILL
@@ -2738,7 +2753,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             var extraGap by remember { mutableIntStateOf(extraGapDp) }
             var elevation by remember { mutableIntStateOf(elevationDp) }
             var capsuleLength by remember { mutableIntStateOf(capsuleLengthDp) }
-            var transparency by remember { mutableIntStateOf(surfaceTransparency) }
+            var transparentInput by remember { mutableIntStateOf(backgroundTransparency) }
+            var glassTransparencyInput by remember { mutableIntStateOf(glassTransparency) }
             var glassSelected by remember { mutableStateOf(liquidGlass && Build.VERSION.SDK_INT >= 31) }
             var segmentedSelected by remember { mutableStateOf(segmentedHeader) }
 
@@ -2751,9 +2767,6 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                 BaseItemContainer {
                                     FloatingChatAppearanceChoice("标题栏布局", "一体式", "分段式", segmentedSelected) { second ->
                                         segmentedSelected = second
-                                        setHeaderLayoutStyle(if (second) HEADER_STYLE_SEPARATED else HEADER_STYLE_INTEGRATED)
-                                        headerBackgrounds.keys.toList().forEach { it.invalidate() }
-                                        scheduleAllLayouts(RECONCILE_LAYOUT)
                                     }
                                 }
                             }
@@ -2765,13 +2778,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                         second = if (Build.VERSION.SDK_INT >= 33) "液态玻璃" else "磨砂玻璃",
                                         secondSelected = glassSelected,
                                         secondEnabled = Build.VERSION.SDK_INT >= 31,
-                                        onSelect = { second ->
-                                            glassSelected = second
-                                            liquidGlass = second
-                                            transparency = surfaceTransparency
-                                            headerBackgrounds.keys.toList().forEach { it.invalidate() }
-                                            scheduleAllLayouts(RECONCILE_LAYOUT)
-                                        },
+                                        onSelect = { glassSelected = it },
                                     )
                                 }
                             }
@@ -2780,16 +2787,13 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                     IntNumberPickerWidget(
                                         hapticFeedbackEnabled = false,
                                         title = "背景透明度",
-                                        value = transparency,
+                                        value = if (glassSelected) glassTransparencyInput else transparentInput,
                                         startInt = 0,
                                         endInt = 100,
                                         stepSize = 1,
                                         valueSuffix = "%",
                                         onValueChange = {
-                                            transparency = it
-                                            if (glassSelected) glassTransparency = it else backgroundTransparency = it
-                                            headerBackgrounds.keys.toList().forEach { view -> view.invalidate() }
-                                            scheduleAllLayouts(RECONCILE_LAYOUT)
+                                            if (glassSelected) glassTransparencyInput = it else transparentInput = it
                                         },
                                     )
                                 }
@@ -2805,11 +2809,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                             endInt = 320,
                                             stepSize = 4,
                                             valueSuffix = "dp",
-                                            onValueChange = {
-                                                capsuleLength = it
-                                                capsuleLengthDp = it
-                                                headerBackgrounds.keys.toList().forEach { view -> view.invalidate() }
-                                            },
+                                            onValueChange = { capsuleLength = it },
                                         )
                                     }
                                 }
@@ -2824,11 +2824,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                         endInt = MAX_CORNER_RADIUS,
                                         stepSize = 1,
                                         valueSuffix = "dp",
-                                        onValueChange = {
-                                            corner = it
-                                            cornerRadiusDp = it
-                                            scheduleAllLayouts(RECONCILE_LAYOUT)
-                                        },
+                                        onValueChange = { corner = it },
                                     )
                                 }
                             }
@@ -2842,11 +2838,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                         endInt = MAX_SIDE_MARGIN,
                                         stepSize = 1,
                                         valueSuffix = "dp",
-                                        onValueChange = {
-                                            side = it
-                                            sideMarginDp = it
-                                            scheduleAllLayouts(RECONCILE_LAYOUT)
-                                        },
+                                        onValueChange = { side = it },
                                     )
                                 }
                             }
@@ -2860,11 +2852,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                         endInt = MAX_TOP_GAP,
                                         stepSize = 1,
                                         valueSuffix = "dp",
-                                        onValueChange = {
-                                            topGap = it
-                                            topGapDp = it
-                                            scheduleAllLayouts(RECONCILE_LAYOUT)
-                                        },
+                                        onValueChange = { topGap = it },
                                     )
                                 }
                             }
@@ -2878,11 +2866,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                         endInt = MAX_EXTRA_GAP,
                                         stepSize = 1,
                                         valueSuffix = "dp",
-                                        onValueChange = {
-                                            extraGap = it
-                                            extraGapDp = it
-                                            scheduleAllLayouts(RECONCILE_LAYOUT)
-                                        },
+                                        onValueChange = { extraGap = it },
                                     )
                                 }
                             }
@@ -2896,18 +2880,31 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                         endInt = MAX_ELEVATION,
                                         stepSize = 1,
                                         valueSuffix = "dp",
-                                        onValueChange = {
-                                            elevation = it
-                                            elevationDp = it
-                                            scheduleAllLayouts(RECONCILE_LAYOUT)
-                                        },
+                                        onValueChange = { elevation = it },
                                     )
                                 }
                             }
                         }
                     }
                 },
-                dismissButton = { TextButton(onDismiss) { Text("关闭") } },
+                dismissButton = { TextButton(onDismiss) { Text("取消") } },
+                confirmButton = {
+                    TextButton(onClick = {
+                        setHeaderLayoutStyle(if (segmentedSelected) HEADER_STYLE_SEPARATED else HEADER_STYLE_INTEGRATED)
+                        if (Build.VERSION.SDK_INT >= 31) liquidGlass = glassSelected
+                        backgroundTransparency = transparentInput
+                        glassTransparency = glassTransparencyInput
+                        capsuleLengthDp = capsuleLength
+                        cornerRadiusDp = corner
+                        sideMarginDp = side
+                        topGapDp = topGap
+                        extraGapDp = extraGap
+                        elevationDp = elevation
+                        headerBackgrounds.keys.toList().forEach { it.invalidate() }
+                        scheduleAllLayouts(RECONCILE_LAYOUT)
+                        onDismiss()
+                    }) { Text("确定") }
+                },
             )
         }
     }

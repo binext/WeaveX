@@ -14,6 +14,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -278,10 +279,14 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
-    private class FooterBackground {
+    private class FooterBackground(footer: ChatFooter) {
+        private val shadow = FloatingChatShadow(footer)
         private val nativeSurface = FloatingChatNativeSurface()
         private val fill = ColorDrawable()
         private val glassFill = FooterGlassBackground()
+        private data class InputSurface(val dark: Boolean, val background: StateListDrawable)
+
+        private val inputSurfaces = java.util.WeakHashMap<EditText, InputSurface>()
         private val pressFeedback = java.util.WeakHashMap<View, RippleDrawable>()
         private val panelBackgroundImages = java.util.WeakHashMap<ImageView, Drawable>()
         var isTranslucent = false
@@ -299,6 +304,10 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             val opacity = (100 - transparency) * 255 / 100
             val color = (opacity shl 24) or (if (dark) 0x242424 else 0xFFFFFF)
             val visibleBottom = (outlineBottom ?: footer.height).coerceIn(0, footer.height)
+            val radius = minOf(cornerRadiusDp * density, footer.width / 2f, visibleBottom / 2f)
+            shadow.update(listOf(FloatingChatShadow.Piece(
+                RectF(0f, 0f, footer.width.toFloat(), visibleBottom.toFloat()), radius,
+            )), elevationDp)
             val panelTop = appPanel?.takeIf { it.isShown && it.height > 0 }
                 ?.let { findPanelTop(footer, it) }
                 ?: findEmojiPanelTop(footer, footer, 0f, visibleBottom, allowGeometry = appPanel?.isShown != true)
@@ -366,7 +375,9 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                     val control = view is TextView || view is ImageView
                     val eligible = view is ViewGroup || control || !view.isClickable
                     if (eligible) {
-                        val ripple = if (control && view !is EditText && view.isClickable) {
+                        val background = if (view is EditText) {
+                            inputSurface(view, dark)
+                        } else if (control && view.isClickable) {
                             pressFeedback.getOrPut(view) {
                                 val pressed = ColorStateList.valueOf(if (dark) 0x26FFFFFF else 0x19000000)
                                 val mask = GradientDrawable().apply {
@@ -378,7 +389,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                         } else {
                             null
                         }
-                        nativeSurface.updateBackground(view, ripple)
+                        nativeSurface.updateBackground(view, background)
                         nativeSurface.clearForeground(view)
                     }
                     if (view is ViewGroup) {
@@ -386,6 +397,28 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                     }
                 }
             }
+        }
+
+        private fun inputSurface(view: EditText, dark: Boolean): Drawable {
+            inputSurfaces[view]?.takeIf { it.dark == dark }?.let { return it.background }
+            val density = view.resources.displayMetrics.density
+            fun field(fill: Int, stroke: Int) = GradientDrawable().apply {
+                cornerRadius = 10f * density
+                setColor(fill)
+                setStroke(density.roundToInt().coerceAtLeast(1), stroke)
+            }
+            val background = StateListDrawable().apply {
+                addState(
+                    intArrayOf(android.R.attr.state_focused),
+                    field(if (dark) 0x1FFFFFFF else 0x0D000000, if (dark) 0x3DFFFFFF else 0x29000000),
+                )
+                addState(
+                    intArrayOf(),
+                    field(if (dark) 0x12FFFFFF else 0x08000000, if (dark) 0x24FFFFFF else 0x17000000),
+                )
+            }
+            inputSurfaces[view] = InputSurface(dark, background)
+            return background
         }
 
         private fun findEmojiPanelTop(
@@ -430,6 +463,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         }
 
         fun restore(footer: ChatFooter) {
+            shadow.clear()
             if (!isTranslucent) return
             nativeSurface.restore()
             glassFill.release()
@@ -438,13 +472,14 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             }
             panelBackgroundImages.clear()
             pressFeedback.clear()
+            inputSurfaces.clear()
             isTranslucent = false
             footer.invalidateOutline()
         }
     }
 
-    private class WatchedGap(val observer: ViewTreeObserver) {
-        val background = FooterBackground()
+    private class WatchedGap(val observer: ViewTreeObserver, footer: ChatFooter) {
+        val background = FooterBackground(footer)
         lateinit var preDraw: ViewTreeObserver.OnPreDrawListener
         lateinit var onLayout: View.OnLayoutChangeListener
         var gap = 0
@@ -578,7 +613,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         val observer = footer.viewTreeObserver
         if (!observer.isAlive) return
 
-        val state = WatchedGap(observer)
+        val state = WatchedGap(observer, footer)
         state.preDraw = ViewTreeObserver.OnPreDrawListener {
             if (!footer.isShown) restoreContentOverlap(footer, state)
             if (isActive && footer.isShown) {
