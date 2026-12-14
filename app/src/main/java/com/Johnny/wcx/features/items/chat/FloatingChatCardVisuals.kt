@@ -398,11 +398,12 @@ internal class FloatingChatGlassRim {
         val save = canvas.save()
         canvas.translate(rect.left, rect.top)
         try {
-            paint.strokeWidth = density * 0.5f
             if (Build.VERSION.SDK_INT >= 33) {
-                paint.shader = directionalLight?.shader(rect.width(), rect.height(), radius)
+                paint.style = Paint.Style.FILL
+                paint.shader = directionalLight?.shader(rect.width(), rect.height(), radius, density)
             } else {
-                paint.alpha = 99
+                paint.strokeWidth = density
+                paint.alpha = 128
             }
             canvas.drawRoundRect(0f, 0f, rect.width(), rect.height(), radius, radius, paint)
         } finally {
@@ -412,29 +413,37 @@ internal class FloatingChatGlassRim {
 
     @RequiresApi(33)
     private class DirectionalLight {
+        // 亮边沿轮廓向内衰减，背光侧的浅阴影让白底上也能辨认边缘。
         private val shader by lazy(LazyThreadSafetyMode.NONE) {
             RuntimeShader("""
                 uniform float2 halfSize;
                 uniform float radius;
+                uniform float rimWidth;
                 half4 main(float2 position) {
                     float2 p = position - halfSize;
-                    float corner = min(radius * 1.5, min(halfSize.x, halfSize.y));
+                    float corner = min(radius, min(halfSize.x, halfSize.y));
                     float2 edge = abs(p) - (halfSize - corner);
                     float2 n = max(edge, 0.0);
                     if (dot(n, n) < 0.0001) {
                         n = edge.x >= edge.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
                     }
                     float2 normal = normalize(n) * sign(p);
-                    float facing = abs(dot(normal, float2(0.70710678, 0.70710678)));
-                    float shine = 0.08 + 0.66 * pow(facing, 2.4);
-                    return half4(shine);
+                    float distance = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - corner;
+                    float falloff = 1.0 - smoothstep(0.0, rimWidth, max(0.0, -distance));
+                    float facing = dot(normal, float2(-0.6, -0.8));
+                    float light = pow(max(facing, 0.0), 1.4);
+                    float shade = pow(max(-facing, 0.0), 1.4);
+                    float white = falloff * (0.05 + 0.84 * light);
+                    float shadow = falloff * 0.24 * shade;
+                    return half4(half3(white), white + shadow);
                 }
             """.trimIndent())
         }
 
-        fun shader(width: Float, height: Float, radius: Float): Shader {
+        fun shader(width: Float, height: Float, radius: Float, density: Float): Shader {
             shader.setFloatUniform("halfSize", width * 0.5f, height * 0.5f)
             shader.setFloatUniform("radius", radius)
+            shader.setFloatUniform("rimWidth", 1.8f * density)
             return shader
         }
     }
