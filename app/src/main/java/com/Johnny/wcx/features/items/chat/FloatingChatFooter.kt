@@ -284,9 +284,9 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         private val nativeSurface = FloatingChatNativeSurface()
         private val fill = ColorDrawable()
         private val glassFill = FooterGlassBackground()
-        private data class InputSurface(val dark: Boolean, val background: StateListDrawable)
+        private data class InputSurface(val dark: Boolean, val voiceButton: Boolean, val background: StateListDrawable)
 
-        private val inputSurfaces = java.util.WeakHashMap<EditText, InputSurface>()
+        private val inputSurfaces = java.util.WeakHashMap<TextView, InputSurface>()
         private val pressFeedback = java.util.WeakHashMap<View, RippleDrawable>()
         private val panelBackgroundImages = java.util.WeakHashMap<ImageView, Drawable>()
         var isTranslucent = false
@@ -375,19 +375,20 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                     val control = view is TextView || view is ImageView
                     val eligible = view is ViewGroup || control || !view.isClickable
                     if (eligible) {
-                        val background = if (view is EditText) {
-                            inputSurface(view, dark)
-                        } else if (control && view.isClickable) {
-                            pressFeedback.getOrPut(view) {
-                                val pressed = ColorStateList.valueOf(if (dark) 0x26FFFFFF else 0x19000000)
-                                val mask = GradientDrawable().apply {
-                                    setColor(Color.WHITE)
-                                    cornerRadius = 10 * view.resources.displayMetrics.density
+                        val background = when {
+                            view is EditText -> inputSurface(view, dark, voiceButton = false)
+                            view is TextView && isVoiceRecordButton(view) -> inputSurface(view, dark, voiceButton = true)
+                            control && view.isClickable -> {
+                                pressFeedback.getOrPut(view) {
+                                    val pressed = ColorStateList.valueOf(if (dark) 0x26FFFFFF else 0x19000000)
+                                    val mask = GradientDrawable().apply {
+                                        setColor(Color.WHITE)
+                                        cornerRadius = 10 * view.resources.displayMetrics.density
+                                    }
+                                    RippleDrawable(pressed, null, mask)
                                 }
-                                RippleDrawable(pressed, null, mask)
                             }
-                        } else {
-                            null
+                            else -> null
                         }
                         nativeSurface.updateBackground(view, background)
                         nativeSurface.clearForeground(view)
@@ -399,8 +400,19 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             }
         }
 
-        private fun inputSurface(view: EditText, dark: Boolean): Drawable {
-            inputSurfaces[view]?.takeIf { it.dark == dark }?.let { return it.background }
+        private fun isVoiceRecordButton(view: TextView): Boolean {
+            // 微信会在录音时改写文案，同一控件沿用首次识别的外观。
+            if (inputSurfaces[view]?.voiceButton == true) return true
+            val label = view.text?.filterNot { it.isWhitespace() }?.toString()
+            return when (label?.lowercase()) {
+                "按住说话", "按住讲话", "按住說話", "按住講話", "holdtotalk", "holdtospeak" -> true
+                else -> false
+            }
+        }
+
+        private fun inputSurface(view: TextView, dark: Boolean, voiceButton: Boolean): Drawable {
+            inputSurfaces[view]?.takeIf { it.dark == dark && it.voiceButton == voiceButton }
+                ?.let { return it.background }
             val density = view.resources.displayMetrics.density
             fun field(fill: Int, stroke: Int) = GradientDrawable().apply {
                 cornerRadius = 10f * density
@@ -409,7 +421,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             }
             val background = StateListDrawable().apply {
                 addState(
-                    intArrayOf(android.R.attr.state_focused),
+                    intArrayOf(if (voiceButton) android.R.attr.state_pressed else android.R.attr.state_focused),
                     field(if (dark) 0x1FFFFFFF else 0x0D000000, if (dark) 0x3DFFFFFF else 0x29000000),
                 )
                 addState(
@@ -417,7 +429,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                     field(if (dark) 0x12FFFFFF else 0x08000000, if (dark) 0x24FFFFFF else 0x17000000),
                 )
             }
-            inputSurfaces[view] = InputSurface(dark, background)
+            inputSurfaces[view] = InputSurface(dark, voiceButton, background)
             return background
         }
 
