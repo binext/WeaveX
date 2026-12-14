@@ -1,6 +1,8 @@
 package com.Johnny.wcx.features.items.chat
 
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Path
@@ -17,6 +19,18 @@ import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.Johnny.wcx.utils.android.isDarkMode
 import java.util.WeakHashMap
 import kotlin.math.ceil
@@ -126,7 +140,7 @@ internal class FloatingChatNativeSurface {
     }
 }
 
-/** 在标题栏范围内重绘壁纸及聊天消息，一体式和分段式共用取样。 */
+/** 在浮层范围内重绘壁纸及聊天消息，多个玻璃片共用该帧取样。 */
 @RequiresApi(31)
 internal class FloatingChatBackdrop(
     private val host: View,
@@ -230,20 +244,22 @@ internal class FloatingChatBackdrop(
 
     private fun drawGlass(canvas: Canvas, rect: RectF, radius: Float) {
         val piece = pieces[pieceIndex++]
-        val width = ceil(rect.width()).toInt() + 2 * padding
-        val height = ceil(rect.height()).toInt() + 2 * padding
+        val w = rect.width()
+        val h = rect.height()
+        val width = ceil(w).toInt() + 2 * padding
+        val height = ceil(h).toInt() + 2 * padding
         val node = piece.node
-        if (piece.width != width || piece.height != height || piece.radius != radius) {
+        if (piece.width != w || piece.height != h || piece.radius != radius) {
             node.setPosition(0, 0, width, height)
             node.setRenderEffect(
                 if (Build.VERSION.SDK_INT >= 33) {
-                    GlassRefraction.effect(rect.width(), rect.height(), radius, padding, density, glassSource)
+                    GlassRefraction.effect(w, h, radius, padding, density, glassSource)
                 } else {
                     blurEffect
                 }
             )
-            piece.width = width
-            piece.height = height
+            piece.width = w
+            piece.height = h
             piece.radius = radius
         }
         val layer = node.beginRecording(width, height)
@@ -259,8 +275,8 @@ internal class FloatingChatBackdrop(
 
     private class GlassPiece {
         val node = RenderNode("Refracted chat glass")
-        var width = 0
-        var height = 0
+        var width = 0f
+        var height = 0f
         var radius = -1f
     }
 
@@ -293,30 +309,43 @@ internal class FloatingChatBackdrop(
                 float edgeDistance = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - corner;
                 float rim = clamp(1.0 + edgeDistance / depth, 0.0, 1.0);
                 if (rim <= 0.0) return content.eval(position);
-                float2 normal = max(edge, 0.0);
+                float normalRadius = min(corner * 1.5, min(halfSize.x, halfSize.y));
+                float2 normalEdge = abs(centered) - (halfSize - normalRadius);
+                float2 normal = max(normalEdge, 0.0);
                 if (dot(normal, normal) < 0.0001) {
-                    normal = edge.x > edge.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+                    normal = normalEdge.x > normalEdge.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
                 }
                 float bend = 1.0 - sqrt(max(0.0, 1.0 - rim * rim));
                 float2 displacement = normalize(normal) * sign(centered) * bend * strength;
                 float2 lens = position - displacement;
                 float dispersion = clamp(centered.x * centered.y / (halfSize.x * halfSize.y), -1.0, 1.0);
-                float2 chromaticStep = displacement * dispersion / 3.0;
-                half4 samples = content.eval(lens + chromaticStep * 3.0) + content.eval(lens + chromaticStep * 2.0)
-                    + content.eval(lens + chromaticStep);
-                half4 middle = content.eval(lens);
-                half4 far = content.eval(lens - chromaticStep) + content.eval(lens - chromaticStep * 2.0)
-                    + content.eval(lens - chromaticStep * 3.0);
-                half alpha = (samples.a + middle.a + far.a) / 7.0;
-                half3 rgb = half3((samples.r + middle.r * 0.5) / 3.5,
-                    (samples.g + middle.g * 2.0 + far.g) / 8.0,
-                    (far.b + middle.b * 0.5) / 3.5);
+                float2 band = displacement * dispersion / 3.0;
+                half4 r = content.eval(lens + band * 3.0);
+                half4 o = content.eval(lens + band * 2.0);
+                half4 y = content.eval(lens + band);
+                half4 g = content.eval(lens);
+                half4 c = content.eval(lens - band);
+                half4 b = content.eval(lens - band * 2.0);
+                half4 v = content.eval(lens - band * 3.0);
+                half alpha = (r.a + o.a + y.a + g.a + c.a + b.a + v.a) / 7.0;
+                half3 rgb = half3(
+                    (r.r + o.r + y.r + v.r * 0.5) / 3.5,
+                    (o.g * 0.5 + y.g + g.g + c.g) / 3.5,
+                    (c.b + b.b + v.b) / 3.0
+                );
                 return half4(min(rgb, half3(alpha)), alpha);
             }
         """
     }
 
     companion object {
+        fun canSample(host: View, source: View): Boolean {
+            // 壁纸与消息层应和浮层分开，避免录制时递归调用同一张底图。
+            return host.isHardwareAccelerated && source.isAttachedToWindow &&
+                generateSequence(host) { it.parent as? View }.none { it === source } &&
+                generateSequence(source) { it.parent as? View }.none { it === host }
+        }
+
         fun findWallpaper(source: View): View? {
             var branch = source
             while (true) {
@@ -332,6 +361,90 @@ internal class FloatingChatBackdrop(
                     }
                 }
                 branch = parent
+            }
+        }
+    }
+}
+
+
+/** 按轮廓法线计算对角光，高光随圆端转向，直边保持连续。 */
+internal class FloatingChatGlassRim {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+    }
+
+    private val directionalLight by lazy(LazyThreadSafetyMode.NONE) {
+        if (Build.VERSION.SDK_INT >= 33) DirectionalLight() else null
+    }
+
+    fun draw(canvas: Canvas, rect: RectF, radius: Float, density: Float) {
+        val save = canvas.save()
+        canvas.translate(rect.left, rect.top)
+        try {
+            paint.strokeWidth = density * 0.5f
+            if (Build.VERSION.SDK_INT >= 33) {
+                paint.shader = directionalLight?.shader(rect.width(), rect.height(), radius)
+            } else {
+                paint.alpha = 99
+            }
+            canvas.drawRoundRect(0f, 0f, rect.width(), rect.height(), radius, radius, paint)
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
+    @RequiresApi(33)
+    private class DirectionalLight {
+        private val shader by lazy(LazyThreadSafetyMode.NONE) {
+            RuntimeShader("""
+                uniform float2 halfSize;
+                uniform float radius;
+                half4 main(float2 position) {
+                    float2 p = position - halfSize;
+                    float corner = min(radius * 1.5, min(halfSize.x, halfSize.y));
+                    float2 edge = abs(p) - (halfSize - corner);
+                    float2 n = max(edge, 0.0);
+                    if (dot(n, n) < 0.0001) {
+                        n = edge.x >= edge.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+                    }
+                    float2 normal = normalize(n) * sign(p);
+                    float shine = 0.5 * abs(dot(normal, float2(0.70710678, 0.70710678)));
+                    return half4(shine);
+                }
+            """.trimIndent())
+        }
+
+        fun shader(width: Float, height: Float, radius: Float): Shader {
+            shader.setFloatUniform("halfSize", width * 0.5f, height * 0.5f)
+            shader.setFloatUniform("radius", radius)
+            return shader
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FloatingChatAppearanceChoice(
+    title: String,
+    first: String,
+    second: String,
+    secondSelected: Boolean,
+    secondEnabled: Boolean = true,
+    onSelect: (Boolean) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            listOf(first, second).forEachIndexed { index, label ->
+                val isSecond = index == 1
+                SegmentedButton(
+                    selected = isSecond == secondSelected,
+                    onClick = { if (isSecond != secondSelected) onSelect(isSecond) },
+                    enabled = !isSecond || secondEnabled,
+                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                    label = { Text(label) },
+                )
             }
         }
     }

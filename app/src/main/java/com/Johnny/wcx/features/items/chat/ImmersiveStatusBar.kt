@@ -25,7 +25,7 @@ import de.robv.android.xposed.XposedBridge
 
 @Feature(
     name = "聊天页沉浸式透明状态栏",
-    categories = ["聊天"],
+    categories = ["界面美化"],
     description = "与悬浮标题栏同时开启时，聊天内容延伸到透明状态栏后方"
 )
 @Suppress("DEPRECATION")

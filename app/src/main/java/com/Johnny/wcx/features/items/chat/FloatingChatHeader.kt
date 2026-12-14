@@ -7,14 +7,11 @@ import android.content.ContextWrapper
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
-import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -37,17 +34,9 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -92,7 +81,7 @@ import kotlin.math.roundToInt
 @Suppress("DEPRECATION")
 @Feature(
     name = "悬浮标题栏",
-    categories = ["聊天"],
+    categories = ["界面美化"],
     description = "将聊天界面顶部标题栏及标题下方挂件改为悬浮卡片形式, 带有圆角、阴影和侧边距\n"
 )
 object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
@@ -480,9 +469,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             val wallpaper = source?.let(FloatingChatBackdrop::findWallpaper)
             if (glass?.source === source && glass?.wallpaper === wallpaper) return
             stopSampling()
-            if (source == null || !source.isAttachedToWindow || !host.isHardwareAccelerated ||
-                host.isDescendantOf(source)
-            ) return
+            if (source == null || !FloatingChatBackdrop.canSample(host, source)) return
             val tree = source.viewTreeObserver.takeIf { it.isAlive } ?: return
             val backdrop = FloatingChatBackdrop(host, source, wallpaper)
             glass = backdrop
@@ -575,13 +562,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         private val rect = RectF()
         private val leftSegment = RectF()
         private val rightSegment = RectF()
-        private val rimMatrix = Matrix()
-        private val rim = LinearGradient(
-            0f, 0f, 1f, 1f,
-            intArrayOf(0xD9FFFFFF.toInt(), 0x33FFFFFF, 0x66FFFFFF),
-            floatArrayOf(0f, 0.58f, 1f),
-            Shader.TileMode.CLAMP,
-        )
+        private val glassRim = FloatingChatGlassRim()
 
         override fun setAlpha(alpha: Int) {
             paint.alpha = alpha
@@ -768,18 +749,14 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             paint.style = Paint.Style.FILL
             paint.color = fill
             canvas.drawRoundRect(rect, radius, radius, paint)
-            if (glassDrawn || stroke != Color.TRANSPARENT) {
+            val density = host.resources.displayMetrics.density
+            if (glassDrawn) {
+                glassRim.draw(canvas, rect, radius, density)
+            } else if (stroke != Color.TRANSPARENT) {
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = host.resources.displayMetrics.density
-                paint.color = if (glassDrawn) Color.WHITE else stroke
-                if (glassDrawn) {
-                    rimMatrix.setScale(rect.width(), rect.height())
-                    rimMatrix.postTranslate(rect.left, rect.top)
-                    rim.setLocalMatrix(rimMatrix)
-                    paint.shader = rim
-                }
+                paint.strokeWidth = density
+                paint.color = stroke
                 canvas.drawRoundRect(rect, radius, radius, paint)
-                paint.shader = null
             }
         }
     }
@@ -2753,33 +2730,6 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         convBoxHeaderMargins.clear()
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
-    @Composable
-    private fun AppearanceChoice(
-        title: String,
-        first: String,
-        second: String,
-        secondSelected: Boolean,
-        secondEnabled: Boolean = true,
-        onSelect: (Boolean) -> Unit,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                listOf(first, second).forEachIndexed { index, label ->
-                    val isSecond = index == 1
-                    SegmentedButton(
-                        selected = isSecond == secondSelected,
-                        onClick = { if (isSecond != secondSelected) onSelect(isSecond) },
-                        enabled = !isSecond || secondEnabled,
-                        shape = SegmentedButtonDefaults.itemShape(index, 2),
-                        label = { Text(label) },
-                    )
-                }
-            }
-        }
-    }
-
     override fun onClick(context: ComponentActivity) {
         showComposeDialog(context) {
             var corner by remember { mutableIntStateOf(cornerRadiusDp) }
@@ -2799,7 +2749,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                         SegmentedColumn(contentPadding = PaddingValues(0.dp)) {
                             item {
                                 BaseItemContainer {
-                                    AppearanceChoice("标题栏布局", "一体式", "分段式", segmentedSelected) { second ->
+                                    FloatingChatAppearanceChoice("标题栏布局", "一体式", "分段式", segmentedSelected) { second ->
                                         segmentedSelected = second
                                         setHeaderLayoutStyle(if (second) HEADER_STYLE_SEPARATED else HEADER_STYLE_INTEGRATED)
                                         headerBackgrounds.keys.toList().forEach { it.invalidate() }
@@ -2809,7 +2759,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                             }
                             item {
                                 BaseItemContainer {
-                                    AppearanceChoice(
+                                    FloatingChatAppearanceChoice(
                                         title = "背景效果",
                                         first = "透明",
                                         second = if (Build.VERSION.SDK_INT >= 33) "液态玻璃" else "磨砂玻璃",
