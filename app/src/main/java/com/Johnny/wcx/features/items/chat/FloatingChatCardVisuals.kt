@@ -303,7 +303,7 @@ internal class FloatingChatBackdrop(
             shader.setFloatUniform("halfSize", width * 0.5f, height * 0.5f)
             shader.setFloatUniform("corner", radius)
             shader.setFloatUniform("padding", padding.toFloat())
-            shader.setFloatUniform("depth", 12f * density)
+            shader.setFloatUniform("depth", 18f * density)
             shader.setFloatUniform("strength", 24f * density)
             return RenderEffect.createChainEffect(
                 RenderEffect.createRuntimeShaderEffect(shader, "content"), input,
