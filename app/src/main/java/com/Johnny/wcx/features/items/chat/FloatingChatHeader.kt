@@ -92,7 +92,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
     private const val DEFAULT_SIDE_MARGIN = 12
     private const val DEFAULT_TOP_GAP = 6
     private const val DEFAULT_EXTRA_GAP = 8
-    private const val DEFAULT_ELEVATION = 10
+    private const val DEFAULT_ELEVATION = 8
 
     private const val MIN_CORNER_RADIUS = 0
     private const val MAX_CORNER_RADIUS = 32
