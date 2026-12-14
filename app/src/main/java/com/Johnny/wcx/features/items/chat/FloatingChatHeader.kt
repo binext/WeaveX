@@ -88,11 +88,11 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
 
     private const val TAG = "FloatingChatHeader"
 
-    private const val DEFAULT_CORNER_RADIUS = 24
+    private const val DEFAULT_CORNER_RADIUS = 20
     private const val DEFAULT_SIDE_MARGIN = 12
-    private const val DEFAULT_TOP_GAP = 4
+    private const val DEFAULT_TOP_GAP = 6
     private const val DEFAULT_EXTRA_GAP = 8
-    private const val DEFAULT_ELEVATION = 4
+    private const val DEFAULT_ELEVATION = 10
 
     private const val MIN_CORNER_RADIUS = 0
     private const val MAX_CORNER_RADIUS = 32
@@ -2778,6 +2778,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                             item {
                                 BaseItemContainer {
                                     IntNumberPickerWidget(
+                                        hapticFeedbackEnabled = false,
                                         title = "背景透明度",
                                         value = transparency,
                                         startInt = 0,
@@ -2797,6 +2798,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                                 item {
                                     BaseItemContainer {
                                         IntNumberPickerWidget(
+                                            hapticFeedbackEnabled = false,
                                             title = "中间胶囊长度（0 为自动）",
                                             value = capsuleLength,
                                             startInt = 0,
@@ -2815,6 +2817,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                             item {
                                 BaseItemContainer {
                                     IntNumberPickerWidget(
+                                        hapticFeedbackEnabled = false,
                                         title = "圆角半径",
                                         value = corner,
                                         startInt = MIN_CORNER_RADIUS,
@@ -2832,6 +2835,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                             item {
                                 BaseItemContainer {
                                     IntNumberPickerWidget(
+                                        hapticFeedbackEnabled = false,
                                         title = "侧边距",
                                         value = side,
                                         startInt = MIN_SIDE_MARGIN,
@@ -2849,6 +2853,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                             item {
                                 BaseItemContainer {
                                     IntNumberPickerWidget(
+                                        hapticFeedbackEnabled = false,
                                         title = "顶部间距",
                                         value = topGap,
                                         startInt = MIN_TOP_GAP,
@@ -2866,6 +2871,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                             item {
                                 BaseItemContainer {
                                     IntNumberPickerWidget(
+                                        hapticFeedbackEnabled = false,
                                         title = "下方卡片间距",
                                         value = extraGap,
                                         startInt = MIN_EXTRA_GAP,
@@ -2883,6 +2889,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                             item {
                                 BaseItemContainer {
                                     IntNumberPickerWidget(
+                                        hapticFeedbackEnabled = false,
                                         title = "阴影强度",
                                         value = elevation,
                                         startInt = MIN_ELEVATION,

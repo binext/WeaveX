@@ -56,6 +56,7 @@ fun IntNumberPickerWidget(
     valueSuffix: String = "",
     subduedValue: Boolean = false,
     onValueClick: (() -> Unit)? = null,
+    hapticFeedbackEnabled: Boolean = true,
     onValueChange: (Int) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -117,8 +118,11 @@ fun IntNumberPickerWidget(
                 onValueChange = {
                     val intValue = it.roundToInt()
                     if (intValue != lastIntValue) {
-                        if (stepSize == 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        else haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        if (hapticFeedbackEnabled) {
+                            val feedback = if (stepSize == 0) HapticFeedbackType.TextHandleMove
+                            else HapticFeedbackType.SegmentTick
+                            haptic.performHapticFeedback(feedback)
+                        }
                         lastIntValue = intValue
                         onValueChange(intValue)
                     }

@@ -66,10 +66,10 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
     private const val CHAT_CONTENT_ID = 0x7f0a0f7a
     private const val CHAT_LIST_ID = 0x7f0a1053
 
-    private const val DEFAULT_CORNER_RADIUS = 24
+    private const val DEFAULT_CORNER_RADIUS = 20
     private const val DEFAULT_SIDE_MARGIN = 12
-    private const val DEFAULT_BOTTOM_GAP = 4
-    private const val DEFAULT_ELEVATION = 4
+    private const val DEFAULT_BOTTOM_GAP = 6
+    private const val DEFAULT_ELEVATION = 10
 
     private const val MIN_CORNER_RADIUS = 0
     private const val MAX_CORNER_RADIUS = 32
@@ -85,7 +85,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
     private var bottomGapDp by prefOption("floating_chat_footer_bottom_gap", DEFAULT_BOTTOM_GAP)
     private var backgroundTransparency by prefOption("floating_chat_footer_background_transparency", 0)
     private var liquidGlass by prefOption("floating_chat_footer_liquid_glass", false)
-    private var glassTransparency by prefOption("floating_chat_footer_glass_transparency", 65)
+    private var glassTransparency by prefOption("floating_chat_footer_glass_transparency", 50)
     private val glassEnabled: Boolean
         get() = liquidGlass && Build.VERSION.SDK_INT >= 31
     private val surfaceTransparency: Int
@@ -222,11 +222,11 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         private var sourceHost: ViewGroup? = null
         private var surfaceColor = Color.TRANSPARENT
         private var visibleBottom = 0
-        private var panelTop: Int? = null
+        private var panelExpanded = false
         private var radius = 0f
         private var density = 1f
 
-        fun update(footer: ChatFooter, color: Int, visible: Int, split: Int?) {
+        fun update(footer: ChatFooter, color: Int, visible: Int, expanded: Boolean) {
             if (Build.VERSION.SDK_INT < 31) return
             val parent = footer.parent as? ViewGroup
             val existingSource = backdrop?.source?.takeIf { sourceHost === parent && it.isAttachedToWindow }
@@ -241,10 +241,10 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
 
             val scale = footer.resources.displayMetrics.density
             val corner = cornerRadiusDp * scale
-            val updateGeometry = visibleBottom != visible || panelTop != split || radius != corner ||
+            val updateGeometry = visibleBottom != visible || panelExpanded != expanded || radius != corner ||
                 density != scale || surfaceColor != color
             visibleBottom = visible
-            panelTop = split
+            panelExpanded = expanded
             radius = corner
             density = scale
             surfaceColor = color
@@ -260,18 +260,12 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             if (Build.VERSION.SDK_INT < 31 || bounds.isEmpty) return
             val bottom = minOf(bounds.bottom, bounds.top + visibleBottom)
             if (bottom <= bounds.top) return
-            val split = panelTop?.let { bounds.top + it }?.takeIf { it in (bounds.top + 1) until bottom }
+            // 展开面板后使用同一个外轮廓，输入条与面板之间没有圆角或高光接缝。
             capture.set(bounds.left, bounds.top, bounds.right, bottom)
             backdrop?.record(canvas, capture)
-            drawSection(canvas, bounds.top, split ?: bottom)
-            if (split != null) drawSection(canvas, split, bottom)
-        }
-
-        @androidx.annotation.RequiresApi(31)
-        private fun drawSection(canvas: Canvas, top: Int, bottom: Int) {
-            section.set(bounds.left.toFloat(), top.toFloat(), bounds.right.toFloat(), bottom.toFloat())
+            section.set(capture)
             val corner = minOf(radius, section.width() / 2f, section.height() / 2f)
-            val refracted = backdrop?.draw(canvas, section, corner, glass = true) == true
+            val refracted = backdrop?.draw(canvas, section, corner, glass = true, softBlur = panelExpanded) == true
             paint.color = surfaceColor
             canvas.drawRoundRect(section, corner, corner, paint)
             if (refracted) rim.draw(canvas, section, corner, density)
@@ -309,7 +303,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                 ?.let { findPanelTop(footer, it) }
                 ?: findEmojiPanelTop(footer, footer, 0f, visibleBottom, allowGeometry = appPanel?.isShown != true)
             if (useGlass) {
-                glassFill.update(footer, color, visibleBottom, panelTop)
+                glassFill.update(footer, color, visibleBottom, panelTop != null)
                 nativeSurface.updateBackground(footer, glassFill)
             } else {
                 glassFill.release()
@@ -364,6 +358,11 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                         }
                     }
                 } else if (top < toolbarHeight) {
+                    if (ChatFooterHooks.isSendButton(view)) {
+                        // 发送按钮的原生主题底和文字成对，保留按钮底图以维持可读性。
+                        nativeSurface.restore(view)
+                        continue
+                    }
                     val control = view is TextView || view is ImageView
                     val eligible = view is ViewGroup || control || !view.isClickable
                     if (eligible) {

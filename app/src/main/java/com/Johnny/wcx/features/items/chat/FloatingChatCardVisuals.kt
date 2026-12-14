@@ -104,7 +104,7 @@ internal class FloatingChatNativeSurface {
         val current = view.background
         val previous = backgrounds[view]
         if (current === appearance) return
-        val original = if (previous?.replacement === current && previous != null) previous.original else current
+        val original = if (previous != null && previous.replacement === current) previous.original else current
         backgrounds[view] = Background(original, appearance)
         setBackgroundWithPadding(view, appearance)
     }
@@ -113,6 +113,15 @@ internal class FloatingChatNativeSurface {
         val foreground = view.foreground ?: return
         foregrounds[view] = foreground
         view.foreground = null
+    }
+
+    fun restore(view: View) {
+        backgrounds.remove(view)?.let { state ->
+            if (view.background === state.replacement) setBackgroundWithPadding(view, state.original)
+        }
+        foregrounds.remove(view)?.let { original ->
+            if (view.foreground == null) view.foreground = original
+        }
     }
 
     fun restore() {
@@ -157,12 +166,17 @@ internal class FloatingChatBackdrop(
     private val captureBounds = Rect()
     private val density = host.resources.displayMetrics.density
     private val padding = (36 * density).roundToInt()
-    private val blur = 4f * density
-    private val blurEffect = RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP)
-    private val glassSource = RenderEffect.createChainEffect(
-        blurEffect,
+    private val softBlurEffect = RenderEffect.createBlurEffect(4f * density, 4f * density, Shader.TileMode.CLAMP)
+    private val glassSource by lazy(LazyThreadSafetyMode.NONE) {
+        colorize(RenderEffect.createBlurEffect(2f * density, 2f * density, Shader.TileMode.CLAMP))
+    }
+    private val softGlassSource by lazy(LazyThreadSafetyMode.NONE) { colorize(softBlurEffect) }
+
+    private fun colorize(blur: RenderEffect): RenderEffect = RenderEffect.createChainEffect(
+        blur,
         RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) })),
     )
+
     private var pieceIndex = 0
     private var hasSample = false
     private var captureAttempted = false
@@ -226,7 +240,7 @@ internal class FloatingChatBackdrop(
         }
     }
 
-    fun draw(canvas: Canvas, rect: RectF, radius: Float, glass: Boolean): Boolean {
+    fun draw(canvas: Canvas, rect: RectF, radius: Float, glass: Boolean, softBlur: Boolean = false): Boolean {
         if (!hasSample || pieceIndex >= pieces.size) return false
         outline.rewind()
         outline.addRoundRect(rect, radius, radius, Path.Direction.CW)
@@ -236,31 +250,32 @@ internal class FloatingChatBackdrop(
             canvas.translate((captureBounds.left - padding).toFloat(), (captureBounds.top - padding).toFloat())
             canvas.drawRenderNode(sample)
         } else {
-            drawGlass(canvas, rect, radius)
+            drawGlass(canvas, rect, radius, softBlur)
         }
         canvas.restoreToCount(save)
         return true
     }
 
-    private fun drawGlass(canvas: Canvas, rect: RectF, radius: Float) {
+    private fun drawGlass(canvas: Canvas, rect: RectF, radius: Float, softBlur: Boolean) {
         val piece = pieces[pieceIndex++]
         val w = rect.width()
         val h = rect.height()
         val width = ceil(w).toInt() + 2 * padding
         val height = ceil(h).toInt() + 2 * padding
         val node = piece.node
-        if (piece.width != w || piece.height != h || piece.radius != radius) {
+        if (piece.width != w || piece.height != h || piece.radius != radius || piece.softBlur != softBlur) {
             node.setPosition(0, 0, width, height)
             node.setRenderEffect(
                 if (Build.VERSION.SDK_INT >= 33) {
-                    GlassRefraction.effect(w, h, radius, padding, density, glassSource)
+                    GlassRefraction.effect(w, h, radius, padding, density, if (softBlur) softGlassSource else glassSource)
                 } else {
-                    blurEffect
+                    softBlurEffect
                 }
             )
             piece.width = w
             piece.height = h
             piece.radius = radius
+            piece.softBlur = softBlur
         }
         val layer = node.beginRecording(width, height)
         try {
@@ -278,6 +293,7 @@ internal class FloatingChatBackdrop(
         var width = 0f
         var height = 0f
         var radius = -1f
+        var softBlur = false
     }
 
     @RequiresApi(33)
@@ -409,7 +425,8 @@ internal class FloatingChatGlassRim {
                         n = edge.x >= edge.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
                     }
                     float2 normal = normalize(n) * sign(p);
-                    float shine = 0.5 * abs(dot(normal, float2(0.70710678, 0.70710678)));
+                    float facing = abs(dot(normal, float2(0.70710678, 0.70710678)));
+                    float shine = 0.08 + 0.66 * pow(facing, 2.4);
                     return half4(shine);
                 }
             """.trimIndent())

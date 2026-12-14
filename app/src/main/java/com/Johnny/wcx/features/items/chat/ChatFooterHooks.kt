@@ -45,6 +45,14 @@ object ChatFooterHooks : ApiFeature(), IResolveDex {
         footerListeners.remove(listener)
     }
 
+    internal fun isSendButton(view: View): Boolean {
+        if (view !is AndroidButton) return false
+        return when (val text = view.text?.toString()?.trim()) {
+            "发送", "發送", "傳送" -> true
+            else -> text.equals("send", ignoreCase = true)
+        }
+    }
+
     override fun onEnable() {
         methodInitSmileyBtn.hookAfter {
             val chatFooter = thisObject as? ChatFooter ?: return@hookAfter
@@ -80,12 +88,7 @@ object ChatFooterHooks : ApiFeature(), IResolveDex {
 
             if (ChatInputBarEnhancements.isEnabled) {
                 val menuBtn = imgButtons.lastOrNull()
-                val sendBtn = searchedView.findViewWhich<AndroidButton> { view ->
-                    view.javaClass.name == "android.widget.Button" && run {
-                        val text = (view as AndroidButton).text?.toString()?.trim() ?: ""
-                        text == "发送" || text.equals("send", ignoreCase = true)
-                    }
-                }
+                val sendBtn = searchedView.findViewWhich<AndroidButton>(::isSendButton)
                 listOfNotNull(menuBtn, sendBtn).forEach { button ->
                     button.setOnLongClickListener { view ->
                         ChatInputBarEnhancements.showMenu(view.context, chatFooter)
