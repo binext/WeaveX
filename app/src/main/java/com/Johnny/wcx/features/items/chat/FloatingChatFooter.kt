@@ -86,7 +86,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
     private var bottomGapDp by prefOption("floating_chat_footer_bottom_gap", DEFAULT_BOTTOM_GAP)
     private var backgroundTransparency by prefOption("floating_chat_footer_background_transparency", 0)
     private var liquidGlass by prefOption("floating_chat_footer_liquid_glass", false)
-    private var glassTransparency by prefOption("floating_chat_footer_glass_transparency", 50)
+    private var glassTransparency by prefOption("floating_chat_footer_glass_transparency", 82)
     private val glassEnabled: Boolean
         get() = liquidGlass && Build.VERSION.SDK_INT >= 31
     private val surfaceTransparency: Int
