@@ -7,6 +7,7 @@ import android.graphics.PixelFormat
 import android.graphics.Paint
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.Point
 import android.graphics.Rect
@@ -170,11 +171,24 @@ internal class FloatingChatBackdrop(
     private val captureBounds = Rect()
     private val density = host.resources.displayMetrics.density
     private val padding = (36 * density).roundToInt()
-    private val softBlurEffect = RenderEffect.createBlurEffect(4f * density, 4f * density, Shader.TileMode.CLAMP)
-    private val glassSource by lazy(LazyThreadSafetyMode.NONE) {
-        colorize(RenderEffect.createBlurEffect(2f * density, 2f * density, Shader.TileMode.CLAMP))
+    /**
+     * 单次大半径模糊在 GPU 上开销高, 串联几次小半径可等效出更大的高斯半径
+     * (n 次 r 的合成半径约等于 r * sqrt(n))。
+     */
+    private fun blur(radiusDp: Float, passes: Int): RenderEffect {
+        var effect = RenderEffect.createBlurEffect(radiusDp * density, radiusDp * density, Shader.TileMode.CLAMP)
+        repeat(passes - 1) {
+            effect = RenderEffect.createChainEffect(
+                RenderEffect.createBlurEffect(radiusDp * density, radiusDp * density, Shader.TileMode.CLAMP),
+                effect,
+            )
+        }
+        return effect
     }
-    private val softGlassSource by lazy(LazyThreadSafetyMode.NONE) { colorize(softBlurEffect) }
+
+    // 约 14dp 的磨砂半径; 2dp 只能柔化边缘, 显不出玻璃材质。
+    private val glassSource by lazy(LazyThreadSafetyMode.NONE) { colorize(blur(8f, 3)) }
+    private val softGlassSource by lazy(LazyThreadSafetyMode.NONE) { colorize(blur(7f, 2)) }
 
     private fun colorize(blur: RenderEffect): RenderEffect = RenderEffect.createChainEffect(
         blur,
@@ -273,7 +287,7 @@ internal class FloatingChatBackdrop(
                 if (Build.VERSION.SDK_INT >= 33) {
                     GlassRefraction.effect(w, h, radius, padding, density, if (softBlur) softGlassSource else glassSource)
                 } else {
-                    softBlurEffect
+                    softGlassSource
                 }
             )
             piece.width = w
@@ -307,8 +321,8 @@ internal class FloatingChatBackdrop(
             shader.setFloatUniform("halfSize", width * 0.5f, height * 0.5f)
             shader.setFloatUniform("corner", radius)
             shader.setFloatUniform("padding", padding.toFloat())
-            shader.setFloatUniform("depth", 12f * density)
-            shader.setFloatUniform("strength", 24f * density)
+            shader.setFloatUniform("depth", 10f * density)
+            shader.setFloatUniform("strength", 9f * density)
             return RenderEffect.createChainEffect(
                 RenderEffect.createRuntimeShaderEffect(shader, "content"), input,
             )
@@ -339,7 +353,7 @@ internal class FloatingChatBackdrop(
                 float2 displacement = normalize(normal) * sign(centered) * bend * strength;
                 float2 lens = position - displacement;
                 float dispersion = clamp(centered.x * centered.y / (halfSize.x * halfSize.y), -1.0, 1.0);
-                float2 band = displacement * dispersion / 3.0;
+                float2 band = displacement * dispersion / 6.0;
                 half4 r = content.eval(lens + band * 3.0);
                 half4 o = content.eval(lens + band * 2.0);
                 half4 y = content.eval(lens + band);
@@ -414,7 +428,7 @@ internal class FloatingChatShadow(
             return
         }
         val pixels = elevationDp * host.resources.displayMetrics.density
-        val newSpread = pixels * 0.60f
+        val newSpread = pixels * 2.2f
         val newStrength = (elevationDp / 10f).coerceAtMost(1.6f)
         if (pieces != shapes || spread != newSpread || strength != newStrength) {
             pieces = shapes.toList()
@@ -475,10 +489,10 @@ internal class FloatingChatShadow(
             for (layer in 12 downTo 1) {
                 val fade = layer / 12f
                 val expansion = spread * fade
-                paint.alpha = ((1f - fade) * 8f * strength).roundToInt()
+                paint.alpha = ((1f - fade) * 6.5f * strength).roundToInt()
                 expanded.set(rect)
                 expanded.inset(-expansion, -expansion)
-                expanded.offset(0f, spread * 0.36f)
+                expanded.offset(0f, spread * 0.30f)
                 canvas.drawRoundRect(expanded, radius + expansion, radius + expansion, paint)
             }
         }
@@ -510,6 +524,8 @@ internal class FloatingChatGlassRim {
         color = Color.WHITE
         style = Paint.Style.STROKE
     }
+    private val clip = Path()
+    private val inner = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val directionalLight by lazy(LazyThreadSafetyMode.NONE) {
         if (Build.VERSION.SDK_INT >= 33) DirectionalLight() else null
@@ -530,11 +546,33 @@ internal class FloatingChatGlassRim {
         } finally {
             canvas.restoreToCount(save)
         }
+        drawThickness(canvas, rect, radius, density)
+    }
+
+    /** 上缘受光、下缘收边, 让玻璃有厚度, 而不是只贴一圈白边。 */
+    private fun drawThickness(canvas: Canvas, rect: RectF, radius: Float, density: Float) {
+        val save = canvas.save()
+        clip.rewind()
+        clip.addRoundRect(rect, radius, radius, Path.Direction.CW)
+        canvas.clipPath(clip)
+        val sheen = 3f * density
+        inner.shader = LinearGradient(
+            rect.left, rect.top, rect.left, rect.top + sheen,
+            intArrayOf(0x52FFFFFF, 0x00FFFFFF), null, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(rect.left, rect.top, rect.right, rect.top + sheen, inner)
+        val sill = 2f * density
+        inner.shader = LinearGradient(
+            rect.left, rect.bottom - sill, rect.left, rect.bottom,
+            intArrayOf(0x00000000, 0x12000000), null, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(rect.left, rect.bottom - sill, rect.right, rect.bottom, inner)
+        canvas.restoreToCount(save)
     }
 
     @RequiresApi(33)
     private class DirectionalLight {
-        // 亮边沿轮廓向内衰减，背光侧的浅阴影让白底上也能辨认边缘。
+        // 亮边沿轮廓向内衰减; 背光侧转为淡暗边, 让白底上也能辨认边缘。
         private val shader by lazy(LazyThreadSafetyMode.NONE) {
             RuntimeShader("""
                 uniform float2 halfSize;
@@ -552,11 +590,13 @@ internal class FloatingChatGlassRim {
                     float distance = length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0) - corner;
                     float falloff = 1.0 - smoothstep(0.0, rimWidth, max(0.0, -distance));
                     float facing = dot(normal, float2(-0.6, -0.8));
-                    float light = pow(max(facing, 0.0), 1.4);
+                    float light = pow(max(facing, 0.0), 1.8);
                     float shade = pow(max(-facing, 0.0), 1.4);
-                    float white = falloff * (0.05 + 0.84 * light);
-                    float shadow = falloff * 0.24 * shade;
-                    return half4(half3(white), white + shadow);
+                    float white = falloff * (0.04 + 0.90 * light);
+                    float dark = falloff * 0.26 * shade;
+                    float alpha = white + dark;
+                    half3 rgb = half3(white / max(alpha, 0.0001));
+                    return half4(rgb * alpha, alpha);
                 }
             """.trimIndent())
         }
@@ -564,7 +604,7 @@ internal class FloatingChatGlassRim {
         fun shader(width: Float, height: Float, radius: Float, density: Float): Shader {
             shader.setFloatUniform("halfSize", width * 0.5f, height * 0.5f)
             shader.setFloatUniform("radius", radius)
-            shader.setFloatUniform("rimWidth", 1.8f * density)
+            shader.setFloatUniform("rimWidth", 1.2f * density)
             return shader
         }
     }
