@@ -1,5 +1,6 @@
 package com.Johnny.wcx.features.items.chat
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -16,12 +17,14 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.widget.ImageView
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -189,11 +192,53 @@ internal class FloatingChatBackdrop(
     // 约 14dp 的磨砂半径; 2dp 只能柔化边缘, 显不出玻璃材质。
     private val glassSource by lazy(LazyThreadSafetyMode.NONE) { colorize(blur(8f, 3)) }
     private val softGlassSource by lazy(LazyThreadSafetyMode.NONE) { colorize(blur(7f, 2)) }
+    private var luminanceView: View? = null
+    private var backdropLuminance = -1f
 
     private fun colorize(blur: RenderEffect): RenderEffect = RenderEffect.createChainEffect(
         blur,
-        RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) })),
+        // 轻微提饱和能让玻璃不显灰, 但倍率过高会把透出的单一色块放大成污渍。
+        RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.15f) })),
     )
+
+    /**
+     * 壁纸过暗时把底色托到可辨亮度, 否则浅色模式的黑字会失去对比度。
+     * 返回实际生效的不透明度; 壁纸取不到亮度时沿用调用方设置。
+     */
+    fun tintAlpha(base: Float): Float {
+        val luminance = wallpaperLuminance()
+        if (luminance < 0f || luminance >= TARGET_LUMINANCE) return base
+        val needed = (TARGET_LUMINANCE - luminance) / (1f - luminance)
+        return base.coerceAtLeast(needed).coerceAtMost(MAX_TINT_ALPHA)
+    }
+
+    /** 只取一次壁纸缩略图的平均亮度, 壁纸换掉才重新计算。 */
+    private fun wallpaperLuminance(): Float {
+        val view = wallpaper ?: return -1f
+        if (view === luminanceView) return backdropLuminance
+        luminanceView = view
+        backdropLuminance = measureLuminance(view)
+        return backdropLuminance
+    }
+
+    private fun measureLuminance(view: View): Float {
+        val drawable = (view as? ImageView)?.drawable as? BitmapDrawable
+            ?: view.background as? BitmapDrawable
+            ?: return -1f
+        val bitmap = drawable.bitmap ?: return -1f
+        if (bitmap.width <= 0 || bitmap.height <= 0 || bitmap.isRecycled) return -1f
+        return runCatching {
+            val small = Bitmap.createScaledBitmap(bitmap, 8, 8, true)
+            val pixels = IntArray(64)
+            small.getPixels(pixels, 0, 8, 0, 0, 8, 8)
+            if (small !== bitmap) small.recycle()
+            var sum = 0f
+            for (pixel in pixels) {
+                sum += 0.2126f * Color.red(pixel) + 0.7152f * Color.green(pixel) + 0.0722f * Color.blue(pixel)
+            }
+            sum / (pixels.size * 255f)
+        }.getOrDefault(-1f)
+    }
 
     private var pieceIndex = 0
     private var hasSample = false
@@ -373,6 +418,12 @@ internal class FloatingChatBackdrop(
     }
 
     companion object {
+        /** 卡片底色的亮度下限, 低于它黑字会糊在玻璃上。 */
+        private const val TARGET_LUMINANCE = 0.52f
+
+        /** 提亮上限, 再高就不是玻璃而是实心板了。 */
+        private const val MAX_TINT_ALPHA = 0.62f
+
         fun canSample(host: View, source: View): Boolean {
             // 壁纸与消息层应和浮层分开，避免录制时递归调用同一张底图。
             return host.isHardwareAccelerated && source.isAttachedToWindow &&
@@ -526,6 +577,7 @@ internal class FloatingChatGlassRim {
     }
     private val clip = Path()
     private val inner = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val hairRect = RectF()
 
     private val directionalLight by lazy(LazyThreadSafetyMode.NONE) {
         if (Build.VERSION.SDK_INT >= 33) DirectionalLight() else null
@@ -555,6 +607,7 @@ internal class FloatingChatGlassRim {
         clip.rewind()
         clip.addRoundRect(rect, radius, radius, Path.Direction.CW)
         canvas.clipPath(clip)
+        inner.style = Paint.Style.FILL
         val sheen = 3f * density
         inner.shader = LinearGradient(
             rect.left, rect.top, rect.left, rect.top + sheen,
@@ -568,6 +621,15 @@ internal class FloatingChatGlassRim {
         )
         canvas.drawRect(rect.left, rect.bottom - sill, rect.right, rect.bottom, inner)
         canvas.restoreToCount(save)
+        // 浅色壁纸上亮边几乎看不见, 靠一圈极淡的暗边把轮廓立住。
+        val hairline = 0.5f * density
+        hairRect.set(rect.left + hairline * 0.5f, rect.top + hairline * 0.5f,
+            rect.right - hairline * 0.5f, rect.bottom - hairline * 0.5f)
+        inner.shader = null
+        inner.style = Paint.Style.STROKE
+        inner.strokeWidth = hairline
+        inner.color = 0x0F000000
+        canvas.drawRoundRect(hairRect, radius, radius, inner)
     }
 
     @RequiresApi(33)

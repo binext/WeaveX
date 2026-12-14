@@ -224,6 +224,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         private var surfaceColor = Color.TRANSPARENT
         private var visibleBottom = 0
         private var panelExpanded = false
+        private var lightTheme = true
         private var radius = 0f
         private var density = 1f
 
@@ -249,6 +250,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             radius = corner
             density = scale
             surfaceColor = color
+            lightTheme = !footer.context.isDarkMode
             if (updateGeometry || updateSource || backdrop?.needsUpdate() == true) invalidateSelf()
         }
 
@@ -267,7 +269,16 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             section.set(capture)
             val corner = minOf(radius, section.width() / 2f, section.height() / 2f)
             val refracted = backdrop?.draw(canvas, section, corner, glass = true, softBlur = panelExpanded) == true
-            paint.color = surfaceColor
+            // 深色壁纸下把底色托亮, 保证深色输入文字仍有足够对比度。
+            val tint = if (lightTheme) backdrop?.tintAlpha(Color.alpha(surfaceColor) / 255f) else null
+            paint.color = if (tint == null) surfaceColor else {
+                Color.argb(
+                    (tint * 255).toInt().coerceIn(0, 255),
+                    Color.red(surfaceColor),
+                    Color.green(surfaceColor),
+                    Color.blue(surfaceColor),
+                )
+            }
             canvas.drawRoundRect(section, corner, corner, paint)
             if (refracted) rim.draw(canvas, section, corner, density)
         }

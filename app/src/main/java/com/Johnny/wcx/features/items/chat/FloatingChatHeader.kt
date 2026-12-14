@@ -591,7 +591,10 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             if (bounds.width() <= 0 || bounds.height() <= 0) return
             val density = host.resources.displayMetrics.density
             val dark = host.context.isDarkMode
-            val opacity = (100 - surfaceTransparency) * 255 / 100
+            val base = (100 - surfaceTransparency) / 100f
+            // 深色壁纸下把底色托亮, 保证黑色标题仍有足够对比度。
+            val tint = if (dark) base else glass?.tintAlpha(base) ?: base
+            val opacity = (tint * 255).toInt().coerceIn(0, 255)
             val fill = (opacity shl 24) or (if (dark) 0x242424 else 0xFFFFFF)
             val stroke = ((opacity * (if (dark) 36 else 31) / 255) shl 24) or
                 (if (dark) 0xFFFFFF else 0x000000)
