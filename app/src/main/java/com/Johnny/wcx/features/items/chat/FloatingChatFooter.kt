@@ -288,6 +288,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
 
         private val inputSurfaces = java.util.WeakHashMap<TextView, InputSurface>()
         private val pressFeedback = java.util.WeakHashMap<View, RippleDrawable>()
+        private val sendSurfaces = java.util.WeakHashMap<View, FloatingChatAccentButton>()
         private val panelBackgroundImages = java.util.WeakHashMap<ImageView, Drawable>()
         var isTranslucent = false
             private set
@@ -326,6 +327,20 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             }
             val toolbarHeight = panelTop ?: (84 * density).roundToInt()
             updateChildren(footer, footer, 0, toolbarHeight, appPanel, inPanel = false, dark = dark)
+        }
+
+        /** 发送按钮沿用原生取色重绘光效, 取不到或已禁用时交回原生渲染。 */
+        private fun accentSurface(view: View): Drawable? {
+            if (!view.isEnabled) return null
+            val surface = sendSurfaces.getOrPut(view) {
+                FloatingChatAccentButton(
+                    view.background,
+                    view.width,
+                    view.height,
+                    view.resources.displayMetrics.density,
+                )
+            }
+            return surface.takeIf { it.valid }
         }
 
         private fun updateChildren(
@@ -368,8 +383,10 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                     }
                 } else if (top < toolbarHeight) {
                     if (ChatFooterHooks.isSendButton(view)) {
-                        // 发送按钮的原生主题底和文字成对，保留按钮底图以维持可读性。
-                        nativeSurface.restore(view)
+                        // 底色与白字成对, 只重绘光效层, 不把按钮做成半透明。
+                        val accent = accentSurface(view)
+                        if (accent != null) nativeSurface.updateBackground(view, accent)
+                        else nativeSurface.restore(view)
                         continue
                     }
                     val control = view is TextView || view is ImageView

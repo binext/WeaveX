@@ -1,14 +1,17 @@
 package com.Johnny.wcx.features.items.chat
 
 import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
 import android.graphics.Paint
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.Point
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
@@ -566,6 +569,142 @@ internal class FloatingChatGlassRim {
             shader.setFloatUniform("radius", radius)
             shader.setFloatUniform("rimWidth", 1.8f * density)
             return shader
+        }
+    }
+}
+
+/**
+ * 发送按钮的强调色底。
+ *
+ * 底色取自原生按钮自身的取色, 玻璃感由受光层、焦散层与轮廓光提供,
+ * 文字始终落在实色上, 不跟着卡片一起变成半透明。
+ */
+internal class FloatingChatAccentButton(
+    original: Drawable?,
+    width: Int,
+    height: Int,
+    private val density: Float,
+) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val clip = Path()
+    private val accent = sampleAccent(original, width, height)
+    private var pressed = false
+
+    /** 取不到强调色, 或底色本身太亮时交回原生渲染, 避免白字压在白底上。 */
+    val valid = accent != 0 && luminance(accent) < 0.75f
+
+    override fun draw(canvas: Canvas) {
+        if (!valid || bounds.isEmpty) return
+        val width = bounds.width().toFloat()
+        val height = bounds.height().toFloat()
+        val corner = minOf(4f * density, height / 2f)
+        val save = canvas.save()
+        canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+        clip.rewind()
+        clip.addRoundRect(0f, 0f, width, height, corner, corner, Path.Direction.CW)
+        canvas.clipPath(clip)
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.color = surface()
+        canvas.drawRect(0f, 0f, width, height, paint)
+        // 顶部受光: 玻璃上缘的亮面
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, height * 0.42f,
+            0x4DFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, width, height * 0.42f, paint)
+        // 底部焦散: 光穿过玻璃在底缘堆积
+        paint.shader = LinearGradient(
+            0f, height * 0.58f, 0f, height * 0.9f,
+            0x00000000, 0x24000000, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, height * 0.58f, width, height * 0.9f, paint)
+        paint.shader = LinearGradient(
+            0f, height * 0.9f, 0f, height,
+            0x24000000, 0x0E000000, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, height * 0.9f, width, height, paint)
+        // 左上柔光
+        paint.shader = RadialGradient(
+            width * 0.18f, height * 0.12f, height * 1.1f,
+            0x1AFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, width, height, paint)
+        canvas.restoreToCount(save)
+        // 轮廓光: 上缘亮、中部收、下缘淡, 与卡片同一套受光方向
+        paint.shader = LinearGradient(
+            0f, bounds.top.toFloat(), 0f, bounds.bottom.toFloat(),
+            intArrayOf(0x8CFFFFFF.toInt(), 0x1FFFFFFF, 0x3DFFFFFF),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
+        )
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 0.6f * density
+        val inset = paint.strokeWidth * 0.5f
+        canvas.drawRoundRect(
+            bounds.left + inset, bounds.top + inset,
+            bounds.right - inset, bounds.bottom - inset,
+            corner, corner, paint,
+        )
+    }
+
+    private fun surface(): Int {
+        // 底色几乎实心: 玻璃感由光效层提供, 透出度过高会把白色玻璃冲进绿色里。
+        val alpha = (0.96f * 255).toInt()
+        if (!pressed) return (alpha shl 24) or (accent and 0x00FFFFFF)
+        val dim = 0.9f
+        return (alpha shl 24) or
+            ((Color.red(accent) * dim).toInt() shl 16) or
+            ((Color.green(accent) * dim).toInt() shl 8) or
+            (Color.blue(accent) * dim).toInt()
+    }
+
+    override fun isStateful(): Boolean = true
+
+    override fun onStateChange(state: IntArray): Boolean {
+        val nowPressed = state.contains(android.R.attr.state_pressed)
+        if (nowPressed == pressed) return false
+        pressed = nowPressed
+        invalidateSelf()
+        return true
+    }
+
+    override fun setAlpha(alpha: Int) = Unit
+
+    override fun setColorFilter(colorFilter: ColorFilter?) = Unit
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+    private companion object {
+        fun luminance(color: Int): Float =
+            (0.2126f * Color.red(color) + 0.7152f * Color.green(color) + 0.0722f * Color.blue(color)) / 255f
+
+        /** 把原生底图缩到 4×4 取样取平均色, 拿不到返回 0。 */
+        fun sampleAccent(drawable: Drawable?, width: Int, height: Int): Int {
+            if (drawable == null || width <= 0 || height <= 0) return 0
+            return runCatching {
+                val bitmap = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                val saved = Rect(drawable.bounds)
+                drawable.setBounds(0, 0, 4, 4)
+                drawable.draw(canvas)
+                drawable.bounds = saved
+                val pixels = IntArray(16)
+                bitmap.getPixels(pixels, 0, 4, 0, 0, 4, 4)
+                bitmap.recycle()
+                var red = 0
+                var green = 0
+                var blue = 0
+                var count = 0
+                for (pixel in pixels) {
+                    if (Color.alpha(pixel) < 200) continue
+                    red += Color.red(pixel)
+                    green += Color.green(pixel)
+                    blue += Color.blue(pixel)
+                    count++
+                }
+                if (count == 0) 0 else Color.rgb(red / count, green / count, blue / count)
+            }.getOrDefault(0)
         }
     }
 }
