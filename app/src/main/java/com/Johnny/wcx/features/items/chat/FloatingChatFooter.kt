@@ -361,12 +361,12 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                 val panel = inPanel || knownPanel ||
                     (view is ViewGroup && wide && top >= toolbarHeight * 0.58f &&
                         view.height >= toolbarHeight)
-                if (!inPanel && !knownPanel && view is ViewGroup && wide && isQuotePreview(view, hasQuote)) {
+                if (!inPanel && !knownPanel && view is ViewGroup && isQuotePreview(view, hasQuote)) {
                     // 引用区共用外层玻璃，保留文字和关闭按钮，只替换自身底板。
                     val cached = quoteSurfaces[view]
                     val background = if (cached?.first == dark) cached.second else {
-                        val surface = fieldShape(view, if (dark) 0x0EFFFFFF else 0x06000000,
-                            if (dark) 0x20FFFFFF else 0x18000000)
+                        val surface = fieldShape(view, if (dark) 0x12FFFFFF else 0x0B000000,
+                            if (dark) 0x32FFFFFF else 0x25000000)
                         quoteSurfaces[view] = dark to surface
                         surface
                     }
@@ -445,7 +445,8 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             return view.findViewWhich<TextView> {
                 it is TextView && it.isShown && !it.text.isNullOrBlank()
             } != null && view.findViewWhich<ImageView> {
-                it is ImageView && it.isShown && it.isClickable && it.width < view.width / 3
+                it is ImageView && it.isShown && it.width in 1 until view.width / 3 &&
+                    (it.isClickable || (it.parent as? View)?.isClickable == true)
             } != null
         }
 
@@ -456,11 +457,11 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             ) previous else {
                 val background = StateListDrawable().apply {
                     addState(intArrayOf(-android.R.attr.state_enabled),
-                        fieldShape(view, if (dark) 0xB5335947.toInt() else 0xC5DAE8DE.toInt(), Color.TRANSPARENT))
+                        fieldShape(view, if (dark) 0xDA3A4540.toInt() else 0xDDE0E5E2.toInt(), Color.TRANSPARENT))
                     addState(intArrayOf(android.R.attr.state_pressed),
-                        fieldShape(view, if (dark) 0xF0296249.toInt() else 0xE4A7D7B9.toInt(), 0x50559C74))
+                        fieldShape(view, if (dark) 0xF0365346.toInt() else 0xEBCADBD0.toInt(), 0x50688875))
                     addState(intArrayOf(),
-                        fieldShape(view, if (dark) 0xE8234E3C.toInt() else 0xE8C5E7D0.toInt(), 0x40559C74))
+                        fieldShape(view, if (dark) 0xE8364640.toInt() else 0xE8E2EBE5.toInt(), 0x40688875))
                 }
                 val colors = ColorStateList(
                     arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
