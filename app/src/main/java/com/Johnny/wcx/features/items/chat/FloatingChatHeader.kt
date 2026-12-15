@@ -221,7 +221,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
     private var capsuleLengthDp by prefOption("floating_chat_header_capsule_length", 0)
     private var liquidGlass by prefOption("floating_chat_header_liquid_glass", false)
     private var backgroundTransparency by prefOption("floating_chat_header_background_transparency", 5)
-    private var glassTransparency by prefOption("floating_chat_header_glass_transparency", 50)
+    private var glassTransparency by prefOption("floating_chat_header_glass_transparency", 82)
     private val surfaceTransparency: Int
         get() = (if (liquidGlass) glassTransparency else backgroundTransparency).coerceIn(0, 100)
     /**
