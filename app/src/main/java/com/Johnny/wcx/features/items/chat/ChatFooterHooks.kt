@@ -47,9 +47,21 @@ object ChatFooterHooks : ApiFeature(), IResolveDex {
 
     internal fun isSendButton(view: View): Boolean {
         if (view !is AndroidButton) return false
+        when (resourceEntryName(view)) {
+            "chatting_send_btn", "chatting_send_button", "send_btn" -> return true
+        }
         return when (val text = view.text?.toString()?.trim()) {
             "发送", "發送", "傳送" -> true
             else -> text.equals("send", ignoreCase = true)
+        }
+    }
+
+    internal fun resourceEntryName(view: View): String? {
+        if (view.id == View.NO_ID) return null
+        return try {
+            view.resources.getResourceEntryName(view.id)
+        } catch (_: android.content.res.Resources.NotFoundException) {
+            null
         }
     }
 

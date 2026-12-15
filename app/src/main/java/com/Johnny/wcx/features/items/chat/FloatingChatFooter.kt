@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
+import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
@@ -86,7 +87,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
     private var bottomGapDp by prefOption("floating_chat_footer_bottom_gap", DEFAULT_BOTTOM_GAP)
     private var backgroundTransparency by prefOption("floating_chat_footer_background_transparency", 0)
     private var liquidGlass by prefOption("floating_chat_footer_liquid_glass", false)
-    private var glassTransparency by prefOption("floating_chat_footer_glass_transparency", 50)
+    private var glassTransparency by prefOption("floating_chat_footer_glass_transparency", 82)
     private val glassEnabled: Boolean
         get() = liquidGlass && Build.VERSION.SDK_INT >= 31
     private val surfaceTransparency: Int
@@ -218,6 +219,12 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val capture = Rect()
         private val section = RectF()
+        private val outerClip = android.graphics.Path()
+        private val sendBounds = RectF()
+        private val sendPiece = RectF()
+        private val footerPosition = IntArray(2)
+        private val sendPosition = IntArray(2)
+        private var sendTint = Color.TRANSPARENT
         private val rim = FloatingChatGlassRim()
         private var backdrop: FloatingChatBackdrop? = null
         private var sourceHost: ViewGroup? = null
@@ -252,7 +259,30 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             if (updateGeometry || updateSource || backdrop?.needsUpdate() == true) invalidateSelf()
         }
 
+        fun updateSend(footer: ChatFooter, button: Button?, dark: Boolean) {
+            sendPiece.setEmpty()
+            val tint = if (button == null) Color.TRANSPARENT else {
+                // 与输入栏共用背景采样，按钮仅用中性色保证文字对比度。
+                footer.getLocationInWindow(footerPosition)
+                button.getLocationInWindow(sendPosition)
+                val x = (sendPosition[0] - footerPosition[0]).toFloat()
+                val y = (sendPosition[1] - footerPosition[1]).toFloat()
+                sendPiece.set(x, y, x + button.width, y + button.height)
+                when {
+                    !button.isEnabled -> if (dark) 0xB0303629.toInt() else 0xB0E7EBDC.toInt()
+                    button.isPressed -> if (dark) 0xBD253819.toInt() else 0xA8A1B96A.toInt()
+                    else -> if (dark) 0xA6344726.toInt() else 0x8CB6CA83.toInt()
+                }
+            }
+            if (sendBounds != sendPiece || sendTint != tint) {
+                sendBounds.set(sendPiece)
+                sendTint = tint
+                invalidateSelf()
+            }
+        }
+
         fun release() {
+            sendBounds.setEmpty()
             backdrop = null
             sourceHost = null
         }
@@ -270,6 +300,19 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             paint.color = surfaceColor
             canvas.drawRoundRect(section, corner, corner, paint)
             if (refracted) rim.draw(canvas, section, corner, density)
+            sendPiece.set(sendBounds)
+            if (!sendPiece.isEmpty && sendPiece.intersect(section)) {
+                val sendRadius = minOf(10f * density, sendPiece.width() / 2f, sendPiece.height() / 2f)
+                val save = canvas.save()
+                outerClip.rewind()
+                outerClip.addRoundRect(section, corner, corner, android.graphics.Path.Direction.CW)
+                canvas.clipPath(outerClip)
+                val sampled = backdrop?.draw(canvas, sendPiece, sendRadius, glass = true) == true
+                paint.color = sendTint
+                canvas.drawRoundRect(sendPiece, sendRadius, sendRadius, paint)
+                if (sampled) rim.draw(canvas, sendPiece, sendRadius, density)
+                canvas.restoreToCount(save)
+            }
         }
 
         override fun setAlpha(alpha: Int) { paint.alpha = alpha }
@@ -286,6 +329,18 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         private val glassFill = FooterGlassBackground()
         private data class InputSurface(val dark: Boolean, val voiceButton: Boolean, val background: StateListDrawable)
 
+        private data class SendSurface(
+            val dark: Boolean,
+            val useGlass: Boolean,
+            val background: StateListDrawable?,
+            val textColors: ColorStateList,
+            val nativeTextColors: ColorStateList,
+            val nativeTint: ColorStateList?,
+        )
+
+        private var visibleSend: Button? = null
+        private val sendSurfaces = java.util.WeakHashMap<Button, SendSurface>()
+        private val quoteSurfaces = java.util.WeakHashMap<ViewGroup, Pair<Boolean, Drawable>>()
         private val inputSurfaces = java.util.WeakHashMap<TextView, InputSurface>()
         private val pressFeedback = java.util.WeakHashMap<View, RippleDrawable>()
         private val panelBackgroundImages = java.util.WeakHashMap<ImageView, Drawable>()
@@ -325,7 +380,11 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                 footer.invalidateOutline()
             }
             val toolbarHeight = panelTop ?: (84 * density).roundToInt()
-            updateChildren(footer, footer, 0, toolbarHeight, appPanel, inPanel = false, dark = dark)
+            val hasQuote = runCatching { footer.lastQuoteMsgId > 0L }.getOrDefault(false)
+            visibleSend = null
+            updateChildren(footer, footer, 0, toolbarHeight, appPanel, inPanel = false, dark = dark, hasQuote = hasQuote)
+            if (useGlass) glassFill.updateSend(footer, visibleSend, dark)
+            visibleSend = null
         }
 
         private fun updateChildren(
@@ -336,6 +395,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             appPanel: View?,
             inPanel: Boolean,
             dark: Boolean,
+            hasQuote: Boolean,
         ) {
             for (index in 0 until group.childCount) {
                 val view = group.getChildAt(index)
@@ -348,6 +408,18 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                 val panel = inPanel || knownPanel ||
                     (view is ViewGroup && wide && top >= toolbarHeight * 0.58f &&
                         view.height >= toolbarHeight)
+                if (!inPanel && !knownPanel && view is ViewGroup && isQuotePreview(view, hasQuote)) {
+                    // 引用区共用外层玻璃，保留文字和关闭按钮，只替换自身底板。
+                    val cached = quoteSurfaces[view]
+                    val background = if (cached?.first == dark) cached.second else {
+                        val surface = fieldShape(view, if (dark) 0x0FFFFFFF else 0x08000000,
+                            if (dark) 0x32FFFFFF else 0x25000000)
+                        quoteSurfaces[view] = dark to surface
+                        surface
+                    }
+                    nativeSurface.updateBackground(view, background)
+                    continue
+                }
                 if (panel) {
                     // 面板只接管底板和贯穿整行的容器，保留表情位、分页及功能图标的交互。
                     if (wide || view === appPanel) {
@@ -363,12 +435,18 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                             }
                         }
                         if (view is ViewGroup) {
-                            updateChildren(footer, view, top, toolbarHeight, appPanel, true, dark)
+                            updateChildren(footer, view, top, toolbarHeight, appPanel, true, dark, hasQuote)
                         }
                     }
                 } else if (top < toolbarHeight) {
-                    if (ChatFooterHooks.isSendButton(view)) {
-                        // 发送按钮的原生主题底和文字成对，保留按钮底图以维持可读性。
+                    if (view is Button && ChatFooterHooks.isSendButton(view)) {
+                        visibleSend = view
+                        applySendSurface(view, dark, glassEnabled)
+                        continue
+                    }
+                    if (view is Button && !isVoiceRecordButton(view)) {
+                        // 未识别的文字按钮保留成对的原生底色和文字。
+                        restoreSendSurface(view)
                         nativeSurface.restore(view)
                         continue
                     }
@@ -394,9 +472,76 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                         nativeSurface.clearForeground(view)
                     }
                     if (view is ViewGroup) {
-                        updateChildren(footer, view, top, toolbarHeight, appPanel, false, dark)
+                        updateChildren(footer, view, top, toolbarHeight, appPanel, false, dark, hasQuote)
                     }
                 }
+            }
+        }
+
+        private fun isQuotePreview(view: ViewGroup, hasQuote: Boolean): Boolean {
+            val name = view.javaClass.simpleName.lowercase()
+            val id = ChatFooterHooks.resourceEntryName(view).orEmpty()
+            if (name.contains("quotepreview") || name.contains("refermsgview") ||
+                id.contains("quote_preview") || id.contains("refer_msg")
+            ) return true
+            if (!hasQuote || view.height > 96 * view.resources.displayMetrics.density) return false
+            // 混淆后资源名可能丢失。仅在有引用时识别同时带摘要和关闭图标的独立容器。
+            if (view.findViewWhich<TextView> {
+                    it is EditText || (it is TextView && (isVoiceRecordButton(it) || ChatFooterHooks.isSendButton(it)))
+                } != null
+            ) return false
+            return view.findViewWhich<TextView> {
+                it is TextView && it.isShown && !it.text.isNullOrBlank()
+            } != null && view.findViewWhich<ImageView> {
+                it is ImageView && it.isShown && it.width in 1 until view.width / 3 &&
+                    (it.isClickable || (it.parent as? View)?.isClickable == true)
+            } != null
+        }
+
+        private fun applySendSurface(view: Button, dark: Boolean, useGlass: Boolean) {
+            val previous = sendSurfaces[view]
+            val surface = if (previous?.dark == dark && previous.useGlass == useGlass && view.textColors === previous.textColors &&
+                view.backgroundTintList == null
+            ) previous else {
+                val background = if (useGlass) null else StateListDrawable().apply {
+                    addState(intArrayOf(-android.R.attr.state_enabled),
+                        fieldShape(view, if (dark) 0xDA3A4540.toInt() else 0xDDE0E5E2.toInt(), Color.TRANSPARENT))
+                    addState(intArrayOf(android.R.attr.state_pressed),
+                        fieldShape(view, if (dark) 0xF0365346.toInt() else 0xEBCADBD0.toInt(), 0x50688875))
+                    addState(intArrayOf(),
+                        fieldShape(view, if (dark) 0xE8364640.toInt() else 0xE8E2EBE5.toInt(), 0x40688875))
+                }
+                val colors = ColorStateList(
+                    arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                    intArrayOf(
+                        if (dark) 0xFFC9C9C9.toInt() else 0xFF454545.toInt(),
+                        if (dark) 0xFFF8F8F8.toInt() else 0xFF181818.toInt(),
+                    ),
+                )
+                SendSurface(
+                    dark, useGlass, background, colors,
+                    if (previous != null && view.textColors === previous.textColors) previous.nativeTextColors else view.textColors,
+                    view.backgroundTintList ?: previous?.nativeTint,
+                ).also { sendSurfaces[view] = it }
+            }
+            if (view.backgroundTintList != null) view.backgroundTintList = null
+            if (view.textColors !== surface.textColors) view.setTextColor(surface.textColors)
+            nativeSurface.updateBackground(view, surface.background)
+            nativeSurface.clearForeground(view)
+        }
+
+        private fun restoreSendSurface(view: Button) {
+            val surface = sendSurfaces.remove(view) ?: return
+            if (view.textColors === surface.textColors) view.setTextColor(surface.nativeTextColors)
+            if (view.backgroundTintList == null) view.backgroundTintList = surface.nativeTint
+        }
+
+        private fun fieldShape(view: View, fill: Int, stroke: Int): GradientDrawable {
+            val density = view.resources.displayMetrics.density
+            return GradientDrawable().apply {
+                cornerRadius = 10f * density
+                setColor(fill)
+                setStroke(density.roundToInt().coerceAtLeast(1), stroke)
             }
         }
 
@@ -413,20 +558,14 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         private fun inputSurface(view: TextView, dark: Boolean, voiceButton: Boolean): Drawable {
             inputSurfaces[view]?.takeIf { it.dark == dark && it.voiceButton == voiceButton }
                 ?.let { return it.background }
-            val density = view.resources.displayMetrics.density
-            fun field(fill: Int, stroke: Int) = GradientDrawable().apply {
-                cornerRadius = 10f * density
-                setColor(fill)
-                setStroke(density.roundToInt().coerceAtLeast(1), stroke)
-            }
             val background = StateListDrawable().apply {
                 addState(
                     intArrayOf(if (voiceButton) android.R.attr.state_pressed else android.R.attr.state_focused),
-                    field(if (dark) 0x1FFFFFFF else 0x0D000000, if (dark) 0x3DFFFFFF else 0x29000000),
+                    fieldShape(view, if (dark) 0x1FFFFFFF else 0x0D000000, if (dark) 0x3DFFFFFF else 0x29000000),
                 )
                 addState(
                     intArrayOf(),
-                    field(if (dark) 0x12FFFFFF else 0x08000000, if (dark) 0x24FFFFFF else 0x17000000),
+                    fieldShape(view, if (dark) 0x12FFFFFF else 0x08000000, if (dark) 0x24FFFFFF else 0x17000000),
                 )
             }
             inputSurfaces[view] = InputSurface(dark, voiceButton, background)
@@ -485,6 +624,8 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             panelBackgroundImages.clear()
             pressFeedback.clear()
             inputSurfaces.clear()
+            quoteSurfaces.clear()
+            sendSurfaces.keys.toList().forEach(::restoreSendSurface)
             isTranslucent = false
             footer.invalidateOutline()
         }
