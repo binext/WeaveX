@@ -288,7 +288,10 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
 
         private val inputSurfaces = java.util.WeakHashMap<TextView, InputSurface>()
         private val pressFeedback = java.util.WeakHashMap<View, RippleDrawable>()
-        private val sendSurfaces = java.util.WeakHashMap<View, FloatingChatAccentButton>()
+        private val sendSurfaces = java.util.WeakHashMap<View, SendSurface>()
+
+        /** 记住包住哪一份原生背景, 原生换背景时据此重建光效层。 */
+        private class SendSurface(val original: Drawable, val appearance: Drawable)
         private val panelBackgroundImages = java.util.WeakHashMap<ImageView, Drawable>()
         var isTranslucent = false
             private set
@@ -329,18 +332,17 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             updateChildren(footer, footer, 0, toolbarHeight, appPanel, inPanel = false, dark = dark)
         }
 
-        /** 发送按钮沿用原生取色重绘光效, 取不到或已禁用时交回原生渲染。 */
+        /** 发送按钮在原生的背景之上叠光效, 形状与底色仍由原生决定。 */
         private fun accentSurface(view: View): Drawable? {
-            if (!view.isEnabled) return null
-            val surface = sendSurfaces.getOrPut(view) {
-                FloatingChatAccentButton(
-                    view.background,
-                    view.width,
-                    view.height,
-                    view.resources.displayMetrics.density,
-                )
+            val native = view.background ?: return null
+            sendSurfaces[view]?.let { cached ->
+                if (native === cached.appearance || native === cached.original) {
+                    return cached.appearance
+                }
             }
-            return surface.takeIf { it.valid }
+            val appearance = FloatingChatAccentButton(native)
+            sendSurfaces[view] = SendSurface(native, appearance)
+            return appearance
         }
 
         private fun updateChildren(
