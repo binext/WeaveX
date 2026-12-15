@@ -269,9 +269,9 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                 val y = (sendPosition[1] - footerPosition[1]).toFloat()
                 sendPiece.set(x, y, x + button.width, y + button.height)
                 when {
-                    !button.isEnabled -> if (dark) 0xB02C3630.toInt() else 0xB0E9F0EB.toInt()
-                    button.isPressed -> if (dark) 0xBD1B3D2D.toInt() else 0xA8CBE9D6.toInt()
-                    else -> if (dark) 0xA6234B38.toInt() else 0x8CE3F4E8.toInt()
+                    !button.isEnabled -> if (dark) 0xB0303629.toInt() else 0xB0E7EBDC.toInt()
+                    button.isPressed -> if (dark) 0xBD253819.toInt() else 0xA8A1B96A.toInt()
+                    else -> if (dark) 0xA6344726.toInt() else 0x8CB6CA83.toInt()
                 }
             }
             if (sendBounds != sendPiece || sendTint != tint) {
