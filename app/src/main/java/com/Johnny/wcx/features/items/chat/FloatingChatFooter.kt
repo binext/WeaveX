@@ -219,6 +219,12 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val capture = Rect()
         private val section = RectF()
+        private val outerClip = android.graphics.Path()
+        private val sendBounds = RectF()
+        private val sendPiece = RectF()
+        private val footerPosition = IntArray(2)
+        private val sendPosition = IntArray(2)
+        private var sendTint = Color.TRANSPARENT
         private val rim = FloatingChatGlassRim()
         private var backdrop: FloatingChatBackdrop? = null
         private var sourceHost: ViewGroup? = null
@@ -253,7 +259,30 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             if (updateGeometry || updateSource || backdrop?.needsUpdate() == true) invalidateSelf()
         }
 
+        fun updateSend(footer: ChatFooter, button: Button?, dark: Boolean) {
+            sendPiece.setEmpty()
+            val tint = if (button == null) Color.TRANSPARENT else {
+                // 与输入栏共用背景采样，按钮仅用中性色保证文字对比度。
+                footer.getLocationInWindow(footerPosition)
+                button.getLocationInWindow(sendPosition)
+                val x = (sendPosition[0] - footerPosition[0]).toFloat()
+                val y = (sendPosition[1] - footerPosition[1]).toFloat()
+                sendPiece.set(x, y, x + button.width, y + button.height)
+                when {
+                    !button.isEnabled -> if (dark) 0xB02C2C2C.toInt() else 0xB0EEEEEE.toInt()
+                    button.isPressed -> if (dark) 0xBD181818.toInt() else 0xA8E2E2E2.toInt()
+                    else -> if (dark) 0xA6242424.toInt() else 0x8CFFFFFF.toInt()
+                }
+            }
+            if (sendBounds != sendPiece || sendTint != tint) {
+                sendBounds.set(sendPiece)
+                sendTint = tint
+                invalidateSelf()
+            }
+        }
+
         fun release() {
+            sendBounds.setEmpty()
             backdrop = null
             sourceHost = null
         }
@@ -271,6 +300,19 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             paint.color = surfaceColor
             canvas.drawRoundRect(section, corner, corner, paint)
             if (refracted) rim.draw(canvas, section, corner, density)
+            sendPiece.set(sendBounds)
+            if (!sendPiece.isEmpty && sendPiece.intersect(section)) {
+                val sendRadius = minOf(10f * density, sendPiece.width() / 2f, sendPiece.height() / 2f)
+                val save = canvas.save()
+                outerClip.rewind()
+                outerClip.addRoundRect(section, corner, corner, android.graphics.Path.Direction.CW)
+                canvas.clipPath(outerClip)
+                val sampled = backdrop?.draw(canvas, sendPiece, sendRadius, glass = true) == true
+                paint.color = sendTint
+                canvas.drawRoundRect(sendPiece, sendRadius, sendRadius, paint)
+                if (sampled) rim.draw(canvas, sendPiece, sendRadius, density)
+                canvas.restoreToCount(save)
+            }
         }
 
         override fun setAlpha(alpha: Int) { paint.alpha = alpha }
@@ -289,12 +331,14 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
 
         private data class SendSurface(
             val dark: Boolean,
-            val background: StateListDrawable,
+            val useGlass: Boolean,
+            val background: StateListDrawable?,
             val textColors: ColorStateList,
             val nativeTextColors: ColorStateList,
             val nativeTint: ColorStateList?,
         )
 
+        private var visibleSend: Button? = null
         private val sendSurfaces = java.util.WeakHashMap<Button, SendSurface>()
         private val quoteSurfaces = java.util.WeakHashMap<ViewGroup, Pair<Boolean, Drawable>>()
         private val inputSurfaces = java.util.WeakHashMap<TextView, InputSurface>()
@@ -337,7 +381,10 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             }
             val toolbarHeight = panelTop ?: (84 * density).roundToInt()
             val hasQuote = runCatching { footer.lastQuoteMsgId > 0L }.getOrDefault(false)
+            visibleSend = null
             updateChildren(footer, footer, 0, toolbarHeight, appPanel, inPanel = false, dark = dark, hasQuote = hasQuote)
+            if (useGlass) glassFill.updateSend(footer, visibleSend, dark)
+            visibleSend = null
         }
 
         private fun updateChildren(
@@ -393,7 +440,8 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                     }
                 } else if (top < toolbarHeight) {
                     if (view is Button && ChatFooterHooks.isSendButton(view)) {
-                        applySendSurface(view, dark)
+                        visibleSend = view
+                        applySendSurface(view, dark, glassEnabled)
                         continue
                     }
                     if (view is Button && !isVoiceRecordButton(view)) {
@@ -450,12 +498,12 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             } != null
         }
 
-        private fun applySendSurface(view: Button, dark: Boolean) {
+        private fun applySendSurface(view: Button, dark: Boolean, useGlass: Boolean) {
             val previous = sendSurfaces[view]
-            val surface = if (previous?.dark == dark && view.textColors === previous.textColors &&
+            val surface = if (previous?.dark == dark && previous.useGlass == useGlass && view.textColors === previous.textColors &&
                 view.backgroundTintList == null
             ) previous else {
-                val background = StateListDrawable().apply {
+                val background = if (useGlass) null else StateListDrawable().apply {
                     addState(intArrayOf(-android.R.attr.state_enabled),
                         fieldShape(view, if (dark) 0xDA3A4540.toInt() else 0xDDE0E5E2.toInt(), Color.TRANSPARENT))
                     addState(intArrayOf(android.R.attr.state_pressed),
@@ -466,12 +514,12 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                 val colors = ColorStateList(
                     arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
                     intArrayOf(
-                        if (dark) 0xFFC5DDCD.toInt() else 0xFF375443.toInt(),
-                        if (dark) 0xFFF0FFF6.toInt() else 0xFF123C27.toInt(),
+                        if (dark) 0xFFC9C9C9.toInt() else 0xFF454545.toInt(),
+                        if (dark) 0xFFF8F8F8.toInt() else 0xFF181818.toInt(),
                     ),
                 )
                 SendSurface(
-                    dark, background, colors,
+                    dark, useGlass, background, colors,
                     if (previous != null && view.textColors === previous.textColors) previous.nativeTextColors else view.textColors,
                     view.backgroundTintList ?: previous?.nativeTint,
                 ).also { sendSurfaces[view] = it }
