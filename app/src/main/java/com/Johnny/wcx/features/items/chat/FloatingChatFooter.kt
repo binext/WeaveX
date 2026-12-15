@@ -412,7 +412,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                     // 引用区共用外层玻璃，保留文字和关闭按钮，只替换自身底板。
                     val cached = quoteSurfaces[view]
                     val background = if (cached?.first == dark) cached.second else {
-                        val surface = fieldShape(view, if (dark) 0x12FFFFFF else 0x0B000000,
+                        val surface = fieldShape(view, if (dark) 0x0FFFFFFF else 0x08000000,
                             if (dark) 0x32FFFFFF else 0x25000000)
                         quoteSurfaces[view] = dark to surface
                         surface
