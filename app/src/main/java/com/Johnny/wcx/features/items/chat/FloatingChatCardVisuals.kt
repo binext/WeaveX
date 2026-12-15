@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
 import android.graphics.Paint
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -22,7 +20,6 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -577,125 +574,123 @@ internal class FloatingChatGlassRim {
 }
 
 /**
- * 发送按钮的玻璃光效层。
+ * 发送按钮的玻璃层。
  *
- * 形状、圆角、内边距和底色全部沿用原生背景, 只在其上叠加受光与折射,
- * 并用原生自身的绘制结果裁出同一轮廓, 所以外观底座始终是微信原本那一个。
- * 原生切到灰色禁用态时饱和度接近 0, 光效层不绘制, 呈现的就是原生按钮。
+ * 材质与悬浮输入框一致: 折射背景来自输入条那一份采样层, 轮廓光用的是同一支笔,
+ * 只在上面多压一层很淡的强调色, 让白字落在有底色的玻璃上。
+ * 轮廓按原生按钮自己的尺寸与圆角推导, 不额外收放。
  */
-internal class FloatingChatAccentButton(
-    original: Drawable,
-) : LayerDrawable(arrayOf<Drawable>(original, GlassGloss(original))) {
+internal class FloatingChatSendButton(
+    private val source: Drawable,
+    private val density: Float,
+    private val glass: (Canvas, RectF, Float) -> Boolean,
+) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rim = FloatingChatGlassRim()
+    private val shape = Path()
+    private val rect = RectF()
+    private var corner = -1f
+    private var left = 0
+    private var top = 0
+    private var tint = 0
+    private var pressed = false
 
-    init {
-        // 内边距沿用原生, 文字位置与原来一致
-        val padding = Rect()
-        original.getPadding(padding)
-        setPadding(padding.left, padding.top, padding.right, padding.bottom)
+    /** 按钮在输入条里的位置, 采样层按同一坐标系取景。 */
+    fun anchor(left: Int, top: Int) {
+        if (this.left == left && this.top == top) return
+        this.left = left
+        this.top = top
+        invalidateSelf()
     }
-}
 
-/** 叠在原生背景之上的受光层, 轮廓由原生绘制结果的透明度裁剪。 */
-private class GlassGloss(private val source: Drawable) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val saved = Rect()
-    private var cache: Bitmap? = null
-    private var cacheKey = 0
+    /** 强调色取自原生底色, 灰色禁用态返回 false 交回原生渲染。 */
+    fun applyTint(color: Int): Boolean {
+        if (this.tint != color) {
+            this.tint = color
+            invalidateSelf()
+        }
+        return color != 0
+    }
 
     override fun draw(canvas: Canvas) {
         val width = bounds.width()
         val height = bounds.height()
-        if (width <= 0 || height <= 0) return
-        val key = (width shl 17) xor (height shl 3) xor state.contentHashCode()
-        if (cacheKey != key) {
-            cache?.recycle()
-            cache = render(width, height)
-            cacheKey = key
-        }
-        val bitmap = cache ?: return
-        canvas.drawBitmap(bitmap, bounds.left.toFloat(), bounds.top.toFloat(), paint)
-    }
-
-    private fun render(width: Int, height: Int): Bitmap? {
-        if (!isAccent(width, height)) return null
-        val full = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        source.copyBounds(saved)
-        source.setBounds(0, 0, width, height)
-        source.draw(Canvas(full))
-        source.bounds = saved
-        val mask = full.extractAlpha()
-        full.recycle()
-
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val gloss = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(gloss)
+        if (width <= 0 || height <= 0 || tint == 0) return
+        if (corner < 0f) corner = measureCorner(width, height)
+        val x = left.toFloat()
+        val y = top.toFloat()
+        rect.set(x, y, x + width, y + height)
+        shape.rewind()
+        shape.addRoundRect(rect, corner, corner, Path.Direction.CW)
+        val save = canvas.save()
+        canvas.translate(-x, -y)
+        canvas.clipPath(shape)
+        glass(canvas, rect, corner)
+        // 染色压得很淡, 玻璃本身透出的背景仍然看得见
         paint.style = Paint.Style.FILL
-        paint.xfermode = null
-        // 上缘反光: 只占顶部窄窄一条, 主体绿不被冲淡
-        paint.shader = LinearGradient(
-            0f, 0f, 0f, h * 0.18f,
-            0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, w, h * 0.18f, paint)
-        // 底部折射: 光穿过玻璃堆积在下缘
-        paint.shader = LinearGradient(
-            0f, h * 0.62f, 0f, h * 0.92f,
-            0x00FFFFFF, 0x2AFFFFFF, Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, h * 0.62f, w, h * 0.92f, paint)
-        paint.shader = LinearGradient(
-            0f, h * 0.92f, 0f, h,
-            0x2AFFFFFF, 0x12FFFFFF, Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, h * 0.92f, w, h, paint)
-        // 左上镜面光斑
-        paint.shader = RadialGradient(
-            w * 0.22f, h * 0.04f, h * 0.7f,
-            0x26FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, w, h, paint)
-        // 按原生轮廓裁边, 圆角与描边全部跟随原生
         paint.shader = null
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-        canvas.drawBitmap(mask, 0f, 0f, paint)
-        paint.xfermode = null
-        mask.recycle()
-        return gloss
+        paint.color = surface()
+        canvas.drawRect(rect, paint)
+        rim.draw(canvas, rect, corner, density)
+        canvas.restoreToCount(save)
     }
 
-    /** 原生底色饱和度足够才认作强调色, 灰色禁用态直接放行原生。 */
-    private fun isAccent(width: Int, height: Int): Boolean {
-        val size = 8
-        val probe = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        source.copyBounds(saved)
-        source.setBounds(0, 0, size, size)
-        source.draw(Canvas(probe))
-        source.bounds = saved
-        val pixels = IntArray(size * size)
-        probe.getPixels(pixels, 0, size, 0, 0, size, size)
-        probe.recycle()
-        var red = 0
-        var green = 0
-        var blue = 0
-        var count = 0
-        for (pixel in pixels) {
-            if (Color.alpha(pixel) < 200) continue
-            red += Color.red(pixel)
-            green += Color.green(pixel)
-            blue += Color.blue(pixel)
-            count++
-        }
-        if (count == 0) return false
-        val max = maxOf(red, green, blue) / count
-        val min = minOf(red, green, blue) / count
-        return max > 0 && (max - min).toFloat() / max >= 0.18f
+    private fun surface(): Int {
+        val base = if (!pressed) tint else scale(tint, 0.9f)
+        val alpha = (0.72f * 255).toInt()
+        return (alpha shl 24) or (base and 0x00FFFFFF)
     }
+
+    private fun scale(color: Int, factor: Float): Int {
+        val red = (Color.red(color) * factor).toInt()
+        val green = (Color.green(color) * factor).toInt()
+        val blue = (Color.blue(color) * factor).toInt()
+        return Color.rgb(red, green, blue)
+    }
+
+    /** 从原生底图的不透明边界量出圆角, 保证轮廓与原按钮一致。 */
+    private fun measureCorner(width: Int, height: Int): Float {
+        val fallback = minOf(4f * density, height / 2f)
+        val bitmap = runCatching {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val saved = Rect()
+            source.copyBounds(saved)
+            source.setBounds(0, 0, width, height)
+            source.draw(Canvas(bitmap))
+            source.bounds = saved
+            bitmap
+        }.getOrNull() ?: return fallback
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        bitmap.recycle()
+        var rowX = -1
+        for (x in 0 until width) {
+            if (Color.alpha(pixels[x]) > 128) {
+                rowX = x
+                break
+            }
+        }
+        var columnY = -1
+        for (y in 0 until height) {
+            if (Color.alpha(pixels[y * width]) > 128) {
+                columnY = y
+                break
+            }
+        }
+        if (rowX <= 0 && columnY <= 0) return fallback
+        val measured = maxOf(rowX, 0) + maxOf(columnY, 0)
+        val half = measured / 2f
+        return half.coerceIn(0f, minOf(width, height) / 2f)
+    }
+
+    fun binds(drawable: Drawable?): Boolean = source === drawable
 
     override fun isStateful(): Boolean = true
 
     override fun onStateChange(state: IntArray): Boolean {
-        cacheKey = 0
+        val nowPressed = state.contains(android.R.attr.state_pressed)
+        if (nowPressed == pressed) return false
+        pressed = nowPressed
         invalidateSelf()
         return true
     }

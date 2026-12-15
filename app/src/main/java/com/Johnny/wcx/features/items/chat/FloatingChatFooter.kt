@@ -2,6 +2,7 @@ package com.Johnny.wcx.features.items.chat
 
 import android.app.Activity
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -257,6 +258,12 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             sourceHost = null
         }
 
+        /** 输入条里的小控件复用同一份折射背景, 材质与底板一致。 */
+        fun drawInto(canvas: Canvas, rect: RectF, radius: Float): Boolean {
+            if (Build.VERSION.SDK_INT < 31) return false
+            return backdrop?.draw(canvas, rect, radius, glass = true) == true
+        }
+
         override fun draw(canvas: Canvas) {
             if (Build.VERSION.SDK_INT < 31 || bounds.isEmpty) return
             val bottom = minOf(bounds.bottom, bounds.top + visibleBottom)
@@ -288,10 +295,11 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
 
         private val inputSurfaces = java.util.WeakHashMap<TextView, InputSurface>()
         private val pressFeedback = java.util.WeakHashMap<View, RippleDrawable>()
-        private val sendSurfaces = java.util.WeakHashMap<View, SendSurface>()
-
-        /** 记住包住哪一份原生背景, 原生换背景时据此重建光效层。 */
-        private class SendSurface(val original: Drawable, val appearance: Drawable)
+        private val sendSurfaces = java.util.WeakHashMap<View, FloatingChatSendButton>()
+        private val accentCache = java.util.WeakHashMap<Drawable, Pair<Int, Int>>()
+        private val accentProbe = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        private val accentPixels = IntArray(64)
+        private val accentCanvas = Canvas(accentProbe)
         private val panelBackgroundImages = java.util.WeakHashMap<ImageView, Drawable>()
         var isTranslucent = false
             private set
@@ -332,17 +340,73 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             updateChildren(footer, footer, 0, toolbarHeight, appPanel, inPanel = false, dark = dark)
         }
 
-        /** 发送按钮在原生的背景之上叠光效, 形状与底色仍由原生决定。 */
-        private fun accentSurface(view: View): Drawable? {
-            val native = view.background ?: return null
-            sendSurfaces[view]?.let { cached ->
-                if (native === cached.appearance || native === cached.original) {
-                    return cached.appearance
-                }
+        /** 发送按钮沿用输入条的折射玻璃, 只额外压一层强调色。 */
+        private fun accentSurface(view: View, footer: ChatFooter): Drawable? {
+            val cached = sendSurfaces[view]
+            if (cached != null && view.background === cached) {
+                anchor(cached, view, footer)
+                return cached
             }
-            val appearance = FloatingChatAccentButton(native)
-            sendSurfaces[view] = SendSurface(native, appearance)
-            return appearance
+            val native = view.background ?: return null
+            val tint = accentColor(native) ?: return null
+            val surface = cached?.takeIf { it.binds(native) } ?: run {
+                val density = view.resources.displayMetrics.density
+                FloatingChatSendButton(native, density) { canvas, rect, radius ->
+                    glassFill.drawInto(canvas, rect, radius)
+                }.also { sendSurfaces[view] = it }
+            }
+            if (!surface.applyTint(tint)) return null
+            anchor(surface, view, footer)
+            return surface
+        }
+
+        /** 采样层按输入条的坐标系取景, 这里把按钮位置换算过去。 */
+        private fun anchor(surface: FloatingChatSendButton, view: View, footer: ChatFooter) {
+            val position = IntArray(2)
+            val origin = IntArray(2)
+            view.getLocationInWindow(position)
+            footer.getLocationInWindow(origin)
+            surface.anchor(position[0] - origin[0], position[1] - origin[1])
+        }
+
+        /** 原生底色的平均色, 灰色禁用态返回 null 交回原生渲染。 */
+        private fun accentColor(source: Drawable): Int? {
+            val key = source.state.contentHashCode()
+            accentCache[source]?.let { entry ->
+                if (entry.first == key) return entry.second.takeIf { it != 0 }
+            }
+            val size = 8
+            val saved = Rect()
+            source.copyBounds(saved)
+            source.setBounds(0, 0, size, size)
+            accentProbe.eraseColor(0)
+            runCatching { source.draw(accentCanvas) }
+            source.bounds = saved
+            accentProbe.getPixels(accentPixels, 0, size, 0, 0, size, size)
+            var red = 0
+            var green = 0
+            var blue = 0
+            var count = 0
+            for (pixel in accentPixels) {
+                if (Color.alpha(pixel) < 200) continue
+                red += Color.red(pixel)
+                green += Color.green(pixel)
+                blue += Color.blue(pixel)
+                count++
+            }
+            val color = if (count == 0) {
+                0
+            } else {
+                red /= count
+                green /= count
+                blue /= count
+                val max = maxOf(red, green, blue)
+                val min = minOf(red, green, blue)
+                if (max == 0 || (max - min).toFloat() / max < 0.18f) 0
+                else Color.rgb(red, green, blue)
+            }
+            accentCache[source] = key to color
+            return color.takeIf { it != 0 }
         }
 
         private fun updateChildren(
@@ -386,7 +450,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
                 } else if (top < toolbarHeight) {
                     if (ChatFooterHooks.isSendButton(view)) {
                         // 底色与白字成对, 只重绘光效层, 不把按钮做成半透明。
-                        val accent = accentSurface(view)
+                        val accent = accentSurface(view, footer)
                         if (accent != null) nativeSurface.updateBackground(view, accent)
                         else nativeSurface.restore(view)
                         continue
