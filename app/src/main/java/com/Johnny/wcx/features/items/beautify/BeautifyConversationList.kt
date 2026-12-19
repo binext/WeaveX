@@ -145,6 +145,7 @@ object BeautifyConversationList : ClickableFeature() {
     private var releaseGeneration = 0L
     private var protectingReturn = false
     private var blockedBackgrounds = 0
+    private var pressTintLogged = false
     private var downRow: WeakReference<View>? = null
     private var downList: WeakReference<ListView>? = null
     private var downX = 0f
@@ -234,15 +235,21 @@ object BeautifyConversationList : ClickableFeature() {
             if (shouldProtectBackground(row)) {
                 logBlockedBackground()
                 result = null
+                return@hookBefore
             }
+            if (applyPressTint(row, args[0] as Int)) result = null
         }
         View::class.java.getDeclaredMethod("setBackgroundDrawable", Drawable::class.java).hookBefore {
             val row = thisObject as? View ?: return@hookBefore
-            if (args[0] !is ColorDrawable) return@hookBefore
             if (shouldProtectBackground(row)) {
-                logBlockedBackground()
-                result = null
+                if (args[0] is ColorDrawable) {
+                    logBlockedBackground()
+                    result = null
+                }
+                return@hookBefore
             }
+            val tint = args[0] as? ColorDrawable ?: return@hookBefore
+            if (applyPressTint(row, tint.color)) result = null
         }
     }
 
@@ -259,6 +266,33 @@ object BeautifyConversationList : ClickableFeature() {
     private fun logBlockedBackground() {
         // 暂留一次命中统计，便于最终真机验证；不再采集调用栈或逐帧刷屏。
         blockedBackgrounds++
+    }
+
+    /**
+     * 普通行、未读行按下时微信是直接给行塞一块纯色，方形铺满整行，卡片圆角和描边就都被盖掉；
+     * 置顶行走的是状态型底图，所以只有这两类行看不出边框。这里把这块纯色也裁进卡片形状。
+     */
+    private fun applyPressTint(row: View, color: Int): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper() || !isActive) return false
+        if (selectedPreset == ConversationListPreset.NO_LAYOUT) return false
+        if (row.parent !is ListView) return false
+        val state = rowStates[row] ?: return false
+        val key = state.backgroundKey ?: return false
+        val tint = GradientDrawable().apply { setColor(color) }
+        val layered = LayerDrawable(
+            arrayOf(
+                buildRowBackground(row.context, key),
+                CardClipDrawable(tint, cardRadii(row.context, key)) { intArrayOf() },
+            ),
+        )
+        state.moduleBackground = layered
+        state.backgroundKey = key
+        setRowBackground(row, state, layered)
+        if (!pressTintLogged) {
+            pressTintLogged = true
+            WeLogger.i(TAG, "按压纯色已裁进卡片")
+        }
+        return true
     }
 
     private fun releaseAfter(list: ListView, delay: Long) {
@@ -679,7 +713,7 @@ object BeautifyConversationList : ClickableFeature() {
             LayerDrawable(
                 arrayOf(
                     card,
-                    LeftAccentBar(bar, 4.dpToPx(context), 3.dpToPx(context), 10.dpToPx(context)),
+                    LeftAccentBar(bar, 5.dpToPx(context), 3.dpToPx(context), 12.dpToPx(context)),
                 ),
             )
         } else {
