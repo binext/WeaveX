@@ -5,7 +5,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -596,13 +598,15 @@ object BeautifyConversationList : ClickableFeature() {
         fun nativeCopy() = runCatching {
             baseline.constantState?.newDrawable(row.resources, row.context.theme)?.mutate()
         }.getOrNull()
-        // 按下态也要保住卡片：原生底图单独画出来会把圆角、内缩整个顶掉，长按就成了一条灰带。
-        val pressed = nativeCopy()?.let { LayerDrawable(arrayOf(cardCopy(), it)) } ?: return card
+        // 原生状态底图是铺满整行的，直接叠在卡片上会把圆角、内缩整个盖掉，长按就退回一条灰带。
+        // 高亮仍然用微信自己那张状态底图，只把它裁进卡片形状里再叠上去。
+        val radii = cardRadii(row.context, key)
+        fun overlay() = nativeCopy()?.let { CardClipDrawable(it, radii) { row.drawableState } }
+        val pressed = overlay()?.let { LayerDrawable(arrayOf(cardCopy(), it)) } ?: return card
         return StateListDrawable().apply {
-            // 菜单弹出后按下态已撤掉，微信靠行的 selected 维持这一行高亮；卡片垫在原生图层下面，
-            // 原生图在该状态下不着色时也不会退化成空白行。
-            nativeCopy()?.let { addState(intArrayOf(android.R.attr.state_activated), LayerDrawable(arrayOf(cardCopy(), it))) }
-            nativeCopy()?.let { addState(intArrayOf(android.R.attr.state_selected), LayerDrawable(arrayOf(cardCopy(), it))) }
+            // 菜单弹出后按下态已撤掉，微信靠行的 selected 维持这一行高亮。
+            overlay()?.let { addState(intArrayOf(android.R.attr.state_activated), LayerDrawable(arrayOf(cardCopy(), it))) }
+            overlay()?.let { addState(intArrayOf(android.R.attr.state_selected), LayerDrawable(arrayOf(cardCopy(), it))) }
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
             addState(intArrayOf(), card)
         }
@@ -675,13 +679,23 @@ object BeautifyConversationList : ClickableFeature() {
             LayerDrawable(
                 arrayOf(
                     card,
-                    LeftAccentBar(bar, 6.dpToPx(context), 3.dpToPx(context), 8.dpToPx(context)),
+                    LeftAccentBar(bar, 3.dpToPx(context), 3.dpToPx(context), 16.dpToPx(context)),
                 ),
             )
         } else {
             card
         }
         return InsetDrawable(content, horizontalInset, topInset, horizontalInset, bottomInset)
+    }
+
+    /** 与卡片自身一致的圆角，用来把原生高亮裁进卡片形状。 */
+    private fun cardRadii(context: Context, key: RowBackgroundKey): FloatArray {
+        val (preset, _, _, _, _, groupPosition) = key
+        if (preset == ConversationListPreset.PINNED_GROUPED_CARD) {
+            return cornerRadii(context, preset.rowRadiusDp, groupPosition)
+        }
+        val radius = preset.rowRadiusDp.dpToPx(context).toFloat()
+        return floatArrayOf(radius, radius, radius, radius, radius, radius, radius, radius)
     }
 
     private fun cornerRadii(context: Context, radiusDp: Int, position: GroupPosition): FloatArray {
@@ -812,5 +826,45 @@ private class LeftAccentBar(
             bounds.left + leftPx + widthPx,
             bounds.bottom - verticalPx,
         )
+    }
+}
+
+/** 把原生状态底图裁进卡片的圆角矩形里，外圈不再被整行刷灰。 */
+private class CardClipDrawable(
+    private val child: Drawable,
+    private val radii: FloatArray,
+    private val stateProvider: () -> IntArray,
+) : Drawable() {
+    private val path = Path()
+    private val rect = RectF()
+
+    override fun draw(canvas: Canvas) {
+        if (bounds.isEmpty) return
+        // 拷贝出来的原生底图不跟着视图走，得把行当前的状态喂给它，否则画出来的永远是常态那一支。
+        runCatching { child.state = stateProvider() }
+        rect.set(bounds)
+        path.reset()
+        path.addRoundRect(rect, radii, Path.Direction.CW)
+        val save = canvas.save()
+        canvas.clipPath(path)
+        child.draw(canvas)
+        canvas.restoreToCount(save)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        child.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        child.colorFilter = colorFilter
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+
+    override fun isStateful(): Boolean = true
+
+    override fun onBoundsChange(bounds: Rect) {
+        child.bounds = bounds
     }
 }
