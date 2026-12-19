@@ -145,7 +145,7 @@ object BeautifyConversationList : ClickableFeature() {
     private var releaseGeneration = 0L
     private var protectingReturn = false
     private var blockedBackgrounds = 0
-    private var pressTintLogged = false
+    private val nativeBackgroundLogged = ConcurrentHashMap.newKeySet<String>()
     private var downRow: WeakReference<View>? = null
     private var downList: WeakReference<ListView>? = null
     private var downX = 0f
@@ -237,7 +237,8 @@ object BeautifyConversationList : ClickableFeature() {
                 result = null
                 return@hookBefore
             }
-            if (applyPressTint(row, args[0] as Int)) result = null
+            val tint = GradientDrawable().apply { setColor(args[0] as Int) }
+            if (applyNativeBackground(row, tint)) result = null
         }
         View::class.java.getDeclaredMethod("setBackgroundDrawable", Drawable::class.java).hookBefore {
             val row = thisObject as? View ?: return@hookBefore
@@ -248,8 +249,8 @@ object BeautifyConversationList : ClickableFeature() {
                 }
                 return@hookBefore
             }
-            val tint = args[0] as? ColorDrawable ?: return@hookBefore
-            if (applyPressTint(row, tint.color)) result = null
+            val incoming = args[0] as? Drawable
+            if (applyNativeBackground(row, incoming)) result = null
         }
     }
 
@@ -269,30 +270,63 @@ object BeautifyConversationList : ClickableFeature() {
     }
 
     /**
-     * 普通行、未读行按下时微信是直接给行塞一块纯色，方形铺满整行，卡片圆角和描边就都被盖掉；
-     * 置顶行走的是状态型底图，所以只有这两类行看不出边框。这里把这块纯色也裁进卡片形状。
+     * 普通行、未读行按下时微信不走状态型底图（置顶行走，所以那边看着是对的），而是直接给视图换一块
+     * 底色，方形铺满整行，卡片圆角和描边就被盖掉。这里把这块底色按卡片重排：卡片垫底，底色裁进
+     * 卡片形状叠上去，用的仍是微信自己的颜色，不另画高亮。
      */
-    private fun applyPressTint(row: View, color: Int): Boolean {
+    private fun applyNativeBackground(view: View, incoming: Drawable?): Boolean {
         if (Looper.myLooper() != Looper.getMainLooper() || !isActive) return false
         if (selectedPreset == ConversationListPreset.NO_LAYOUT) return false
-        if (row.parent !is ListView) return false
+        if (incoming is CardClipDrawable || incoming is LeftAccentBar) return false
+        val row = trackedRowFor(view) ?: return false
         val state = rowStates[row] ?: return false
         val key = state.backgroundKey ?: return false
-        val tint = GradientDrawable().apply { setColor(color) }
-        val layered = LayerDrawable(
-            arrayOf(
-                buildRowBackground(row.context, key),
-                CardClipDrawable(tint, cardRadii(row.context, key)) { intArrayOf() },
-            ),
-        )
+        // 模块自己塞的背景、以及关闭美化时要还原的原生底图，都不重新包一层。
+        if (incoming === state.moduleBackground || incoming === state.baselineBackground) return false
+        // incoming 为空说明微信在收掉按压色，直接还原成卡片，别把行留成空白或留着灰。
+        val layered: Drawable = if (incoming == null) {
+            buildRowBackground(row.context, key)
+        } else {
+            val tint = runCatching {
+                incoming.constantState?.newDrawable(row.resources, row.context.theme)?.mutate()
+            }.getOrNull() ?: incoming
+            LayerDrawable(
+                arrayOf(
+                    buildRowBackground(row.context, key),
+                    CardClipDrawable(tint, cardRadii(row.context, key)) { view.drawableState },
+                ),
+            )
+        }
         state.moduleBackground = layered
         state.backgroundKey = key
         setRowBackground(row, state, layered)
-        if (!pressTintLogged) {
-            pressTintLogged = true
-            WeLogger.i(TAG, "按压纯色已裁进卡片")
-        }
+        if (incoming != null) logNativeBackgroundOnce(view, row, incoming)
         return true
+    }
+
+    /** 从触点视图往上最多找三层，定位已美化的会话行。 */
+    private fun trackedRowFor(view: View): View? {
+        var current: View? = view
+        var depth = 0
+        while (current != null && depth <= 3) {
+            if (current in rowStates && current.parent is ListView) return current
+            current = current.parent as? View
+            depth++
+        }
+        return null
+    }
+
+    private fun logNativeBackgroundOnce(view: View, row: View, incoming: Drawable) {
+        val tag = "${view.javaClass.simpleName}/${incoming.javaClass.simpleName}"
+        if (!nativeBackgroundLogged.add(tag)) return
+        WeLogger.i(
+            TAG,
+            if (view === row) {
+                "按压底色落在行上：$tag"
+            } else {
+                "按压底色落在子视图上：$tag（已改到行上着色）"
+            },
+        )
     }
 
     private fun releaseAfter(list: ListView, delay: Long) {
@@ -673,12 +707,12 @@ object BeautifyConversationList : ClickableFeature() {
             }
             setColor(
                 when {
-                    pinned && unread && isDark -> 0xFF324357.toInt()
-                    pinned && unread -> 0xFFD3E3F6.toInt()
+                    pinned && unread && isDark -> 0xFF2E3A48.toInt()
+                    pinned && unread -> 0xFFDCE9F8.toInt()
                     pinned && isDark -> 0xFF303A47.toInt()
                     pinned -> 0xFFE8EDF4.toInt()
-                    unread && isDark -> 0xFF2A3644.toInt()
-                    unread -> 0xFFE1EEFC.toInt()
+                    unread && isDark -> 0xFF28323E.toInt()
+                    unread -> 0xFFE8F1FC.toInt()
                     isDark -> preset.darkBackgroundColor
                     else -> preset.lightBackgroundColor
                 },
