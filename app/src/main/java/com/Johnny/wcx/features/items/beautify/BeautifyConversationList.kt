@@ -130,6 +130,7 @@ object BeautifyConversationList : ClickableFeature() {
         var moduleBackground: Drawable? = null,
         var backgroundKey: RowBackgroundKey? = null,
         var conversationKey: Any? = null,
+        var tintOverride: Boolean = false,
     )
 
     private sealed interface RowFieldAccessor {
@@ -223,9 +224,13 @@ object BeautifyConversationList : ClickableFeature() {
                             event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()) {
                             rememberClick(list, row)
                         }
+                        downRow?.get()?.let { touched -> touched.post { restoreStatefulBackground(touched) } }
                         downRow = null; downList = null
                     }
-                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> { downRow = null; downList = null }
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                        downRow?.get()?.let { touched -> touched.post { restoreStatefulBackground(touched) } }
+                        downRow = null; downList = null
+                    }
                 }
             }
         }.onFailure { WeLogger.w(TAG, "会话点击态 touch hook unavailable", it) }
@@ -299,9 +304,25 @@ object BeautifyConversationList : ClickableFeature() {
         }
         state.moduleBackground = layered
         state.backgroundKey = key
+        state.tintOverride = true
         setRowBackground(row, state, layered)
         if (incoming != null) logNativeBackgroundOnce(view, row, incoming)
         return true
+    }
+
+    /**
+     * 微信按下时塞的那块底色不会自己撤，松手后要靠状态型背景重新走一遍：被选中的行继续由原生
+     * 状态底图着色，没被选中的直接回到卡片。否则点进会话再返回，这一行会一直亮着。
+     */
+    private fun restoreStatefulBackground(row: View) {
+        if (!isActive || selectedPreset == ConversationListPreset.NO_LAYOUT) return
+        val state = rowStates[row] ?: return
+        if (!state.tintOverride) return
+        val key = state.backgroundKey ?: return
+        state.tintOverride = false
+        val restored = withNativePressedBackground(row, state, key)
+        state.moduleBackground = restored
+        setRowBackground(row, state, restored)
     }
 
     /** 从触点视图往上最多找三层，定位已美化的会话行。 */
@@ -659,6 +680,7 @@ object BeautifyConversationList : ClickableFeature() {
     }
 
     private fun withNativePressedBackground(row: View, state: RowVisualState, key: RowBackgroundKey): Drawable {
+        state.tintOverride = false
         fun cardCopy() = buildRowBackground(row.context, key)
         val card = cardCopy()
         // 不改变微信选择器的层级；卡片不透明时，正常按压和菜单选中都交给原生行的状态型背景。
