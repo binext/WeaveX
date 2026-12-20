@@ -1,8 +1,10 @@
-# WCX
+# WeaveX 文档（原 WCX 定制分支）
 
-WCX 是一个功能丰富的微信 Xposed 模块, 提供大量微信增强功能, 涵盖聊天体验、界面美化、隐私保护、自动化等多个方面。当前代码中共有 **300+ 个功能开关，分为 20 余个分类**。
+WeaveX 是基于 [WeKit](https://github.com/Ujhhgtg/WeKit) 与 [WCX](https://github.com/Johnny520/wcx) 继续开发的微信增强项目，由 [binext](https://github.com/binext) 维护。GitHub 仓库采用 WeaveX 新名称；应用显示名称、源码和旧文档中的 WCX 标识暂未迁移。
 
-[![CI 状态](https://github.com/Johnny520/wcx/actions/workflows/ci.yml/badge.svg)](https://github.com/Johnny520/wcx/actions/workflows/ci.yml)
+[![CI 状态](https://github.com/binext/WeaveX/actions/workflows/ci.yml/badge.svg)](https://github.com/binext/WeaveX/actions/workflows/ci.yml)
+
+本分支的新增与优化明细、开发分支流程、支持范围及构建说明集中维护在[项目 README](../README.md#本分支的主要功能增强与优化)。以下为继承并持续维护的功能文档入口。
 
 ## 特色功能
 
@@ -55,9 +57,9 @@ WCX 是一个功能丰富的微信 Xposed 模块, 提供大量微信增强功能
 - [❓ 常见问题](faq.md)
 - [🛠 开发指南](development.md)
 
-## 与上游 [WeKit](https://github.com/Ujhhgtg/WeKit) 的关系
+## 上游 WCX 与 WeKit 的关系
 
-本项目基于 WeKit 二次开发，并在此基础上做了大量调整：
+直接上游 WCX 基于 WeKit 二次开发。以下为 WCX 原有的调整说明；WeaveX 在此基础上的增补请参阅项目 README：
 
 - 添加 WAuxiliary 与 NewMiko 目前公开源代码中的部分功能
 - 移除全部校验，减少模块体积，避免不必要的性能开销
@@ -71,13 +73,15 @@ WCX 是一个功能丰富的微信 Xposed 模块, 提供大量微信增强功能
 
 ## 联系
 
-[GitHub 仓库](https://github.com/Johnny520/wcx)
+[本项目 GitHub 仓库](https://github.com/binext/WeaveX)
 
-[个人官网](https://johnny520.github.io/Johnny/)
+[WCX 上游仓库](https://github.com/Johnny520/wcx)
 
-[Telegram 超级群组](https://t.me/+7j5dJ6g16B43OWVl)
+[WCX 上游个人官网](https://johnny520.github.io/Johnny/)
 
-[❤️ 爱发电赞助](https://afdian.com/a/Johnny520)
+[WCX 上游 Telegram 超级群组](https://t.me/+7j5dJ6g16B43OWVl)
+
+[WCX 上游作者爱发电赞助](https://afdian.com/a/Johnny520)
 
 ## 致谢
 
