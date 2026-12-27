@@ -387,7 +387,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                                 }
                             }
                         }
-                        MomentsSection("通知方式") {
+                        MomentsSection("通知方式", style = SettingsGroupStyle.Grouped) {
                             MomentsSwitch("通知栏提醒", p.bar) { p = p.copy(bar = it) }
                             MomentsSwitch("通知铃声", p.play) { p = p.copy(play = it) }
                             MomentsSwitch("振动", p.vibrate, enabled = p.bar) { p = p.copy(vibrate = it) }
@@ -535,7 +535,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                         }
                         MomentsSwitch("关联动态排除已知自动互动", onlyManual) { onlyManual = it }
                     }
-                    MomentsSection("默认提醒方式") {
+                    MomentsSection("默认提醒方式", style = SettingsGroupStyle.Grouped) {
                         MomentsSwitch("通知栏提醒", notifyBar) { notifyBar = it }
                         MomentsSwitch("通知铃声", play) { play = it }
                         MomentsSwitch("振动", vibrate, enabled = notifyBar) { vibrate = it }

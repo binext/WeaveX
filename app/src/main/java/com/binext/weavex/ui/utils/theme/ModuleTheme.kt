@@ -52,14 +52,20 @@ fun ModuleTheme(
 
     // ---- Material 3 ----
     val accentScheme = if (!ThemeSettings.customColor) {
-        if (darkTheme) darkScheme else lightScheme
+        if (darkTheme) darkScheme.copy(
+            primary = Color(0xFF8CB5FF), onPrimary = Color(0xFF102B50),
+            primaryContainer = Color(0xFF233B60), onPrimaryContainer = Color(0xFFDCEAFF),
+        ) else lightScheme.copy(
+            primary = Color(0xFF2463D9), onPrimary = Color.White,
+            primaryContainer = Color(0xFFE4EEFF), onPrimaryContainer = Color(0xFF153F82),
+        )
     } else {
         SeedResolver.materialScheme(SeedResolver.customSeed(context, darkTheme), darkTheme)
     }
 
     // 功能页用中性底色。跟随主题色的选中、按钮和提示色继续沿用现有配色。
-    val surface = if (darkTheme) Color(0xFF1A1D24) else Color.White
-    val ink = if (darkTheme) Color(0xFFF2F2F7) else Color(0xFF1C1C1E)
+    val surface = if (darkTheme) Color(0xFF1A202B) else Color.White
+    val ink = if (darkTheme) Color(0xFFEDF2FA) else Color(0xFF182334)
     val materialScheme = accentScheme.copy(
         surface = surface,
         onSurface = ink,

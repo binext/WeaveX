@@ -5162,7 +5162,10 @@ internal val LocalWcxRuleStyle = staticCompositionLocalOf { false }
 
 @Composable
 internal fun WcxRulePage(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalWcxRuleStyle provides true, content = content)
+    // 两个 WeaveX 规则页使用模块自己的主题；其它 Hchat 路由保持原样。
+    com.binext.weavex.ui.utils.theme.ModuleTheme {
+        CompositionLocalProvider(LocalWcxRuleStyle provides true, content = content)
+    }
 }
 
 @Composable
@@ -5184,7 +5187,7 @@ internal fun PageScaffold(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (LocalWcxRuleStyle.current) WxPalette.pageBackground() else MiuixTheme.colorScheme.background)
+            .background(if (LocalWcxRuleStyle.current) com.binext.weavex.ui.content.SettingsSurfaces.page() else MiuixTheme.colorScheme.background)
     ) {
         Box(
             modifier = Modifier
@@ -5248,8 +5251,8 @@ internal fun SettingsCard(
         Column(
             modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)
                 .clip(RoundedCornerShape(WxPalette.CardRadius))
-                .background(WxPalette.cardBackground())
-                .border(Dp.Hairline, WxPalette.divider(), RoundedCornerShape(WxPalette.CardRadius))
+                .background(com.binext.weavex.ui.content.SettingsSurfaces.card())
+                .border(Dp.Hairline, com.binext.weavex.ui.content.SettingsSurfaces.divider(), RoundedCornerShape(WxPalette.CardRadius))
         ) { content() }
     } else {
         Card(
@@ -6622,8 +6625,8 @@ internal fun WcxRuleConfirmDialog(
                 com.binext.weavex.ui.content.Button(
                     onClick = onConfirm,
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = if (destructive) WxPalette.Danger else WxPalette.Primary,
-                        contentColor = Color.White
+                        containerColor = if (destructive) WxPalette.Danger else androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                        contentColor = if (destructive) Color.White else androidx.compose.material3.MaterialTheme.colorScheme.onPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                 ) {
@@ -6913,12 +6916,12 @@ internal fun ContactFilterChip(
         label = "ContactFilterPressScale"
     )
     val background = if (selected) {
-        (if (LocalWcxRuleStyle.current) WxPalette.Primary else MiuixTheme.colorScheme.primary).copy(alpha = if (visualPressed) 0.88f else 1f)
+        (if (LocalWcxRuleStyle.current) androidx.compose.material3.MaterialTheme.colorScheme.primary else MiuixTheme.colorScheme.primary).copy(alpha = if (visualPressed) 0.88f else 1f)
     } else {
         MiuixTheme.colorScheme.onSurface.copy(alpha = if (visualPressed) 0.18f else 0.06f)
     }
     val textColor = if (selected) {
-        Color.White
+        if (LocalWcxRuleStyle.current) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary else Color.White
     } else {
         MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
@@ -7431,7 +7434,7 @@ internal fun SelectionMark(selected: Boolean, multiSelect: Boolean) {
             androidx.compose.material3.Checkbox(
                 checked = selected, onCheckedChange = null,
                 colors = androidx.compose.material3.CheckboxDefaults.colors(
-                    checkedColor = WxPalette.Primary, uncheckedColor = WxPalette.textSecondary()
+                    checkedColor = androidx.compose.material3.MaterialTheme.colorScheme.primary, uncheckedColor = WxPalette.textSecondary()
                 )
             )
         } else Checkbox(
@@ -7466,7 +7469,7 @@ internal fun BottomActionBar(
     RegisterSettingsBackHandler(backAction)
     Row(
         modifier = Modifier.fillMaxWidth()
-            .background(if (LocalWcxRuleStyle.current) WxPalette.pageBackground() else MiuixTheme.colorScheme.background.copy(alpha = 0.92f))
+            .background(if (LocalWcxRuleStyle.current) com.binext.weavex.ui.content.SettingsSurfaces.page() else MiuixTheme.colorScheme.background.copy(alpha = 0.92f))
             .padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -7542,7 +7545,7 @@ internal fun BottomBarButton(text: String, modifier: Modifier, filled: Boolean, 
                 onClick = onClick, modifier = modifier,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = WxPalette.Primary, contentColor = Color.White
+                    containerColor = androidx.compose.material3.MaterialTheme.colorScheme.primary, contentColor = androidx.compose.material3.MaterialTheme.colorScheme.onPrimary
                 )
             ) { androidx.compose.material3.Text(text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
         } else {

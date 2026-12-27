@@ -38,10 +38,10 @@ fun AlertDialogContent(
     /** true 时卡片铺满整屏、内容区不再限制 400dp 高（联系人选择器等长列表场景）。 */
     fillHeight: Boolean = false,
 ) {
-    val dividerColor = WxPalette.textPrimary().copy(alpha = 0.10f)
+    val dividerColor = SettingsSurfaces.divider()
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = WxPalette.cardBackground(),
+        color = SettingsSurfaces.card(),
         border = BorderStroke(1.dp, dividerColor),
         tonalElevation = 0.dp,
         modifier = modifier

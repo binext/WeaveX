@@ -35,6 +35,7 @@ import com.binext.weavex.features.api.ui.WeMomentsApi
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.preferences.WePrefs
 import com.binext.weavex.ui.content.AlertDialogContent
+import com.binext.weavex.ui.content.SettingsGroupStyle
 import com.binext.weavex.ui.content.AppearanceSettingsEntry
 import com.binext.weavex.ui.content.AppearanceSettingsSection
 import com.binext.weavex.ui.content.Button
@@ -189,7 +190,7 @@ object AutoLikeMoments : AutoMomentsBase(),
                                 MomentsSwitch("乐观置位", optimistic, description = "先本地显示已赞，再提交原生请求") { optimistic = it }
                             }
                         }
-                        MomentsSection("内容筛选") {
+                        MomentsSection("内容筛选", style = SettingsGroupStyle.Grouped) {
                             MomentsKeywordEntry(context, "屏蔽关键词", blocked) { blocked = it }
                             MomentsKeywordEntry(context, "仅关键词点赞", allowed) { allowed = it }
                             MomentsTypes(types) { types = it }

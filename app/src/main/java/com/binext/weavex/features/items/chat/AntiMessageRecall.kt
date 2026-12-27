@@ -50,6 +50,7 @@ import com.binext.weavex.preferences.WePrefs.Companion.prefOption
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.AppearanceSettingsColumn
 import com.binext.weavex.ui.content.AppearanceSettingsSection
+import com.binext.weavex.ui.content.SettingsGroupStyle
 import com.binext.weavex.ui.content.AppearanceSettingsSegments
 import com.binext.weavex.ui.content.AppearanceSettingsSwitch
 import com.binext.weavex.ui.content.Button
@@ -1038,7 +1039,7 @@ object AntiMessageRecall : ClickableFeature(), WeXmlParserApi.IAfterParseListene
                 title = { Text("防撤回") },
                 text = {
                     AppearanceSettingsColumn {
-                        AppearanceSettingsSection("撤回徽标") {
+                        AppearanceSettingsSection("撤回徽标", style = SettingsGroupStyle.Plain) {
                             AppearanceSettingsSwitch(
                                 "防撤回自己的消息", recallOutgoingInput, "对自己发出的消息也生效",
                             ) {
@@ -1114,7 +1115,7 @@ object AntiMessageRecall : ClickableFeature(), WeXmlParserApi.IAfterParseListene
                                 )
                             }
                         }
-                        AppearanceSettingsSection("历史提示迁移") {
+                        AppearanceSettingsSection("历史提示迁移", style = SettingsGroupStyle.Card) {
                             val migrating = migrationState is MigrationState.Running ||
                                 migrationState is MigrationState.Progress
                             BaseWidget(

@@ -277,7 +277,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                             }
                         }
                     }
-                    MomentsSection("评论内容") {
+                    MomentsSection("评论内容", style = SettingsGroupStyle.Grouped) {
                         val general = localRules.firstOrNull { it.isGeneral }
                         MomentsEntry("随机评论库", if (general == null) "未设置" else "${general.choices().size} 条",
                             "未命中场景时使用") {
@@ -295,7 +295,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                     MomentsSection("内容筛选") { MomentsTypes(selectedTypes) { selectedTypes = it } }
                     MomentsFrequency(context, from, until, { a, b -> from = a; until = b },
                         age, { age = it }, limit, { limit = it }, delay, { delay = it }, false)
-                    MomentsSection("互动联动") {
+                    MomentsSection("互动联动", style = SettingsGroupStyle.Grouped) {
                         MomentsSwitch("已有本人评论时跳过", skip) { skip = it }
                         MomentsSwitch("仅评论已点赞的动态", liked) { liked = it }
                         MomentsSwitch("评论后同时点赞", linked, enabled = !liked, description = "沿用点赞筛选") { linked = it }

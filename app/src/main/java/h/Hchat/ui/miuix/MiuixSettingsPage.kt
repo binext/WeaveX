@@ -1077,6 +1077,7 @@ object MiuixSettingsPage {
         var invokedBackCallback: android.window.OnBackInvokedCallback? = null
         var consumingBack = false
         var closed = false
+        var closing = false
         fun unhookActivityBack() {
             activityBackHooks.forEach {
                 try {
@@ -1119,6 +1120,7 @@ object MiuixSettingsPage {
             if (closed) return
             closed = true
             page.animate().cancel()
+            page.findViewById<ComposeView>(android.R.id.content)?.animate()?.cancel()
             // 先清焦点、收键盘，再拆页面：顺序反了会在移除瞬间把焦点交给宿主输入框，
             // 系统随即重新唤起输入法。
             runCatching {
@@ -1150,19 +1152,50 @@ object MiuixSettingsPage {
             }
             WeLogger.i(TAG_WCX, "浮层已关闭")
         }
+        // 用户退出与强制清理分离：只给已启用入场动画的规则页补齐反向动画。
+        // 外部替换、宿主销毁、异常及 detach 仍直接调用 closePage，避免残留浮层与返回 Hook。
+        fun requestClosePage() {
+            if (closed || closing) return
+            if (!animateRuleEntry || !android.animation.ValueAnimator.areAnimatorsEnabled() ||
+                activity.isFinishing || activity.isDestroyed || !page.isAttachedToWindow ||
+                page.width <= 0 || !page.hasWindowFocus()
+            ) {
+                closePage()
+                return
+            }
+            val contentView = page.findViewById<ComposeView>(android.R.id.content)
+            if (contentView == null) {
+                closePage()
+                return
+            }
+            closing = true
+            page.animate().cancel()
+            // 保持全屏宿主覆盖整个触控区域，只移动内容；退场时不能点穿到下面的微信界面。
+            val startX = page.translationX
+            page.translationX = 0f
+            page.setBackgroundColor(AndroidColor.TRANSPARENT)
+            contentView.translationX = startX
+            page.clearFocus()
+            hideImeNow()
+            contentView.animate().translationX(page.width.toFloat()).setDuration(220L)
+                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
+                .withEndAction { closePage() }.start()
+        }
+
         /**
          * 出栈；栈只剩一层时直接关闭浮层。
          * 页面内「返回」按钮之前直接调无脑出栈，直接打开详情页（栈=1）时出栈无动作，
          * 表现就是点了返回什么都不发生。安全语义统一放在这里，避免漏改调用点。
          */
         fun popDetail() {
+            if (closed || closing) return
             if (detailBackStack.size > 1) {
                 // 页面切换前先收键盘：详情页里的输入框仍持有焦点，切页后焦点落回宿主，
                 // 输入法会被重新唤起。
                 hideImeNow()
                 detailBackStack.removeLastOrNull()
             } else {
-                closePage()
+                requestClosePage()
             }
         }
         /**
@@ -1171,10 +1204,10 @@ object MiuixSettingsPage {
          * 页面内按钮之前直接调 popDetail()，栈只有一层时什么都不做——点了没反应、退不出去。
          */
         fun backOrClose() {
-            if (detailBackStack.size > 1) popDetail() else closePage()
+            if (detailBackStack.size > 1) popDetail() else requestClosePage()
         }
         fun handleBack() {
-            if (consumingBack) return
+            if (consumingBack || closed || closing) return
             consumingBack = true
             WeLogger.i(
                 TAG_WCX,
@@ -1190,7 +1223,7 @@ object MiuixSettingsPage {
                 // Agent / Manager 等入口）。之前这里只判断「栈顶是否为 null」，
                 // 直接打开详情页时栈顶非 null，会走进 popDetail 却什么都不做，
                 // 表现就是点返回和侧滑都退不出去。
-                closePage()
+                requestClosePage()
             }
             // 不依赖 page.post：页面被移除后 post 可能不执行，consumingBack 会卡在 true，
             // 后续所有返回事件都会被吞掉（表现就是彻底退不出去）。
@@ -1290,6 +1323,10 @@ object MiuixSettingsPage {
             WeLogger.i(TAG_WCX, "返回键 Hook 已安装 " + activityBackHooks.size + " 个")
         }
         page = object : FrameLayout(activity) {
+            override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+                // 退出过程中不再把点击交给正在退场的保存或编辑控件。
+                return if (closing || closed) true else super.dispatchTouchEvent(event)
+            }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK) {
                     if (event.action == KeyEvent.ACTION_UP) {
@@ -1370,7 +1407,7 @@ object MiuixSettingsPage {
                             modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background),
                             transition = NavTransitions.MiuixDefault,
                             onBack = {
-                                if (detailBackStack.size > 1) popDetail() else closePage()
+                                if (detailBackStack.size > 1) popDetail() else requestClosePage()
                             }
                         ) {
                             entry<SettingsNavKey> { route ->
@@ -1465,16 +1502,16 @@ object MiuixSettingsPage {
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
             )
-            if (animateRuleEntry) {
+            if (animateRuleEntry && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 // 首帧前移出屏幕，布局完成后从右进入，避免先闪现完整页面。
                 page.translationX = decor.width.takeIf { it > 0 }?.toFloat()
                     ?: activity.resources.displayMetrics.widthPixels.toFloat()
             }
             decor.addView(page)
             composeView.createComposition()
-            if (animateRuleEntry) {
+            if (animateRuleEntry && android.animation.ValueAnimator.areAnimatorsEnabled()) {
                 androidx.core.view.OneShotPreDrawListener.add(page) {
-                    if (!closed) {
+                    if (!closed && !closing) {
                         page.animate().translationX(0f).setDuration(240L)
                             .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
                             .start()

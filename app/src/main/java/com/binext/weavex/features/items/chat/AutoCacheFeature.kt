@@ -17,6 +17,7 @@ import com.binext.weavex.features.core.ClickableFeature
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.AppearanceSettingsEntry
 import com.binext.weavex.ui.content.AppearanceSettingsSection
+import com.binext.weavex.ui.content.SettingsGroupStyle
 import com.binext.weavex.ui.content.AppearanceSettingsSegments
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.ContactsSelector
@@ -158,7 +159,7 @@ abstract class AutoCacheFeature : ClickableFeature(), WeDatabaseListenerApi.IIns
                 title = { Text("自动缓存$label") },
                 text = {
                     DefaultColumn {
-                        AppearanceSettingsSection("缓存范围") {
+                        AppearanceSettingsSection("缓存范围", style = SettingsGroupStyle.Plain) {
                             AppearanceSettingsSegments(
                                 options = listOf("黑名单", "白名单"),
                                 selectedIndex = if (useWhitelistState) 1 else 0,

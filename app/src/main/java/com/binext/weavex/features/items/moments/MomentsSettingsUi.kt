@@ -1,73 +1,47 @@
 package com.binext.weavex.features.items.moments
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.AppearanceSettingsSwitch
+import com.binext.weavex.ui.content.AppearanceSettingsColumn
+import com.binext.weavex.ui.content.AppearanceSettingsSection
+import com.binext.weavex.ui.content.AppearanceSettingsSegments
+import com.binext.weavex.ui.content.SettingsGroupStyle
+import com.binext.weavex.ui.content.SettingsChoice
+import com.binext.weavex.ui.content.SettingsValueEntry
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.CompactTimePickerDialog
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.style.WxPalette
 import com.binext.weavex.ui.utils.showComposeDialog
-import com.composables.icons.materialsymbols.MaterialSymbols
-import com.composables.icons.materialsymbols.outlined.Chevron_right
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-/** 朋友圈专项使用的轻量设置组件，不改变其他功能样式。 */
+/** 朋友圈保留业务组合，基础设置视觉复用模块公共组件。 */
 @Composable
-internal fun MomentsSettingsColumn(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
-}
+internal fun MomentsSettingsColumn(content: @Composable ColumnScope.() -> Unit) =
+    AppearanceSettingsColumn(content)
 
 @Composable
-internal fun MomentsSection(title: String, contentTopSpacing: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(title, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 3.dp, top = 3.dp))
-        HorizontalDivider(color = WxPalette.textPrimary().copy(alpha = .10f))
-        if (contentTopSpacing > 0.dp) Spacer(Modifier.height(contentTopSpacing))
-        content()
-    }
-}
+internal fun MomentsSection(
+    title: String, contentTopSpacing: Dp = 8.dp,
+    style: SettingsGroupStyle = SettingsGroupStyle.Plain,
+    content: @Composable ColumnScope.() -> Unit,
+) = AppearanceSettingsSection(title, style, contentTopSpacing, content)
 
 @Composable
-internal fun MomentsEntry(title: String, value: String, description: String? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 48.dp).padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            if (description != null) Text(description, style = MaterialTheme.typography.bodySmall, color = WxPalette.textPrimary().copy(alpha = .64f))
-        }
-        Text(value, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 116.dp),
-            style = MaterialTheme.typography.bodySmall, color = WxPalette.textPrimary().copy(alpha = .65f))
-        Icon(MaterialSymbols.Outlined.Chevron_right, null, Modifier.size(18.dp), tint = WxPalette.textPrimary().copy(alpha = .55f))
-    }
-}
+internal fun MomentsEntry(title: String, value: String, description: String? = null, onClick: () -> Unit) =
+    SettingsValueEntry(title, value, description, onClick)
 
 @Composable
 internal fun MomentsSwitch(title: String, checked: Boolean, enabled: Boolean = true, description: String? = null, change: (Boolean) -> Unit) =
@@ -83,56 +57,16 @@ internal fun MomentsTypes(selected: Set<String>, change: (Set<String>) -> Unit) 
             Text(if (selected.containsAll(options.map { it.name })) "清空" else "全选")
         }
     }
-    options.chunked(3).forEach { row ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            row.forEach { kind ->
-                MomentsChoice(kind.label, kind.name in selected, Modifier.weight(1f)) {
-                    change(if (kind.name in selected) selected - kind.name else selected + kind.name)
-                }
-            }
-            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-        }
-        Spacer(Modifier.height(5.dp))
-    }
-}
-
-/** 选中态只改变颜色和边框，不插入勾号/调整字重，保证胶囊宽高稳定。 */
-@Composable
-internal fun MomentsChoice(label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true,
-    compact: Boolean = false, singleChoice: Boolean = false, click: () -> Unit) {
-    val color = MaterialTheme.colorScheme.primary
-    val foreground = WxPalette.textPrimary()
-    val shape = RoundedCornerShape(50)
-    val action = if (singleChoice) Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = click)
-        else Modifier.toggleable(selected, enabled = enabled, role = Role.Checkbox, onValueChange = { click() })
-    Surface(modifier.heightIn(min = if (compact) 32.dp else 36.dp).clip(shape).then(action),
-        shape = shape, color = if (selected) color.copy(alpha = .13f) else foreground.copy(alpha = .035f),
-        border = BorderStroke(1.dp, if (selected) color.copy(alpha = .65f) else foreground.copy(alpha = .11f))) {
-        Box(Modifier.padding(horizontal = if (compact) 3.dp else 6.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
-            Text(label, style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = if (compact) 12.sp else 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
-                color = (if (selected) color else foreground).copy(alpha = if (enabled) 1f else .45f),
-                textAlign = TextAlign.Center, maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** 点赞/评论模式与历史筛选共用；仅在窄屏或大字体时固定分行，与当前选项无关。 */
-@Composable
-internal fun MomentsSingleChoice(options: List<String>, selectedIndex: Int, compact: Boolean = false, onSelect: (Int) -> Unit) {
-    if (options.isEmpty()) return
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val fontScale = LocalDensity.current.fontScale
-        val gap = if (compact) 4.dp else 6.dp
-        val minWidth = if (compact) (36f * fontScale + 8f).dp else (52f * fontScale + 12f).dp
-        val columns = if (maxWidth >= minWidth * options.size + gap * (options.size - 1)) options.size
-            else ((maxWidth + gap) / (minWidth + gap)).toInt().coerceIn(1, options.size)
-        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            options.indices.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { index ->
-                        MomentsChoice(options[index], index == selectedIndex, Modifier.weight(1f),
-                            compact = compact, singleChoice = true) { onSelect(index) }
+        val minWidth = (72f * LocalDensity.current.fontScale).dp
+        val columns = ((maxWidth + 6.dp) / (minWidth + 6.dp)).toInt().coerceIn(1, 3)
+        Column {
+            options.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { kind ->
+                        MomentsChoice(kind.label, kind.name in selected, Modifier.weight(1f)) {
+                            change(if (kind.name in selected) selected - kind.name else selected + kind.name)
+                        }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -140,6 +74,16 @@ internal fun MomentsSingleChoice(options: List<String>, selectedIndex: Int, comp
         }
     }
 }
+
+/** 选择态及热区由公共胶囊组件统一，保留朋友圈的调用约定。 */
+@Composable
+internal fun MomentsChoice(label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true,
+    compact: Boolean = false, singleChoice: Boolean = false, click: () -> Unit) =
+    SettingsChoice(label, selected, modifier, enabled, compact, singleChoice, click)
+
+@Composable
+internal fun MomentsSingleChoice(options: List<String>, selectedIndex: Int, compact: Boolean = false, onSelect: (Int) -> Unit) =
+    AppearanceSettingsSegments(options, selectedIndex, compact = compact, onSelect = onSelect)
 
 @Composable
 internal fun MomentsTimeEntry(context: ComponentActivity, start: String, end: String, change: (String, String) -> Unit) =
@@ -206,7 +150,7 @@ internal fun MomentsNumberEntry(context: ComponentActivity, title: String, value
 internal fun MomentsFrequency(context: ComponentActivity, start: String, end: String, changeTime: (String, String) -> Unit,
     age: String, changeAge: (String) -> Unit, limit: String, changeLimit: (String) -> Unit,
     delay: String, changeDelay: (String) -> Unit, milliseconds: Boolean) {
-    MomentsSection("时间与频率") {
+    MomentsSection("时间与频率", style = SettingsGroupStyle.Grouped) {
         MomentsTimeEntry(context, start, end, changeTime)
         MomentsNumberEntry(context, "朋友圈有效期", age, "小时", 99999, listOf(0, 1, 6, 12, 24, 48), changeAge)
         MomentsNumberEntry(context, "单人每日上限", limit, "次", 99999, listOf(0, 1, 3, 5, 10), changeLimit)
