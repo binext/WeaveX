@@ -10,11 +10,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
 
 /**
- * The `curActionBuf` BLOB stored in `SnsComment` — WeChat class `r45.k76`.
+ * The `curActionBuf` BLOB stored in `SnsComment` — 8.0.80: r45.k76, 8.0.81 (3240): ci5.jj6.
  *
- * Field 1 ([content]) is the plain-text body of text comments. For sticker/emoji
- * comments field 1 is absent or empty; the sticker data lives in the opaque
- * sub-messages at fields 14 and 16.
+ * 8.0.81 (3240) 字节码复核：field 1 是发送者标识（ci5.jj6.d），
+ * field 8 是正文（ci5.jj6.n）。贴纸数据位于 field 14/16，保持原样。
  *
  * Sub-message fields (14, 16) are held as raw [ByteArray]; repeated sub-message
  * fields (17, 25) as [List]<[ByteArray]>. Both wire-encode with wire type 2
@@ -25,15 +24,16 @@ import kotlinx.serialization.protobuf.ProtoNumber
  */
 @Serializable
 data class SnsCommentActionProto(
-    /** Display text for text comments; null/absent for sticker comments. */
-    @ProtoNumber(1) val content: String? = null,
+    /** 发送者标识，不得添加正文标记。 */
+    @ProtoNumber(1) val senderId: String? = null,
     @ProtoNumber(2) val field2: String? = null,
     @ProtoNumber(3) val field3: String? = null,
     @ProtoNumber(4) val field4: String? = null,
     @ProtoNumber(5) val field5: Int = 0,
     @ProtoNumber(6) val field6: Int = 0,
     @ProtoNumber(7) val field7: Int = 0,
-    @ProtoNumber(8) val field8: String? = null,
+    /** 文本评论正文（8.0.81: ci5.jj6.n）。 */
+    @ProtoNumber(8) val content: String? = null,
     @ProtoNumber(9) val field9: Int = 0,
     @ProtoNumber(10) val field10: Int = 0,
     @ProtoNumber(11) val field11: Int = 0,
@@ -56,7 +56,9 @@ data class SnsCommentActionProto(
     companion object {
         fun decode(bytes: ByteArray): SnsCommentActionProto = WeProto.decode(bytes)
 
-        /** 仅替换最后一个有效的 field 1，原样保留其余字段（包括未知字段及贴纸数据）。 */
+        private const val CONTENT_FIELD = 8
+
+        /** 仅替换最后一个有效的正文 field 8，原样保留发送者及其余字段。 */
         fun prependContentMarker(bytes: ByteArray, marker: String): ByteArray {
             val input = CodedInputStream.newInstance(bytes)
             var start = -1
@@ -65,7 +67,7 @@ data class SnsCommentActionProto(
             while (!input.isAtEnd) {
                 val offset = input.totalBytesRead
                 val tag = input.readTag()
-                if (tag == 10) {
+                if (tag == (CONTENT_FIELD shl 3 or 2)) {
                     content = input.readStringRequireUtf8()
                     start = offset
                     end = input.totalBytesRead
@@ -79,7 +81,7 @@ data class SnsCommentActionProto(
             val buffer = ByteArrayOutputStream()
             buffer.write(bytes, 0, start)
             val output = CodedOutputStream.newInstance(buffer)
-            output.writeString(1, "$marker $text")
+            output.writeString(CONTENT_FIELD, "$marker $text")
             output.flush()
             buffer.write(bytes, end, bytes.size - end)
             return buffer.toByteArray()
@@ -114,7 +116,7 @@ data class SnsCommentActionProto(
         if (field2 != other.field2) return false
         if (field3 != other.field3) return false
         if (field4 != other.field4) return false
-        if (field8 != other.field8) return false
+        if (senderId != other.senderId) return false
         if (!field14.contentEquals(other.field14)) return false
         if (!field16.contentEquals(other.field16)) return false
         if (field17 != other.field17) return false
@@ -141,7 +143,7 @@ data class SnsCommentActionProto(
         result = 31 * result + (field2?.hashCode() ?: 0)
         result = 31 * result + (field3?.hashCode() ?: 0)
         result = 31 * result + (field4?.hashCode() ?: 0)
-        result = 31 * result + (field8?.hashCode() ?: 0)
+        result = 31 * result + (senderId?.hashCode() ?: 0)
         result = 31 * result + (field14?.contentHashCode() ?: 0)
         result = 31 * result + (field16?.contentHashCode() ?: 0)
         result = 31 * result + field17.hashCode()

@@ -730,11 +730,12 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
     }
 
     /**
-     * 只修改 field 1 的文本，不重新序列化宿主消息，防止空值异常或未知字段丢失。
+     * 只修改 field 8 的正文（8.0.81 已复核），不修改 field 1 的发送者，不重新序列化宿主消息，防止空值异常或未知字段丢失。
      * 贴纸、空文本和已经带有标记的评论保持原样；解析失败时保留原始数据。
      */
-    private fun injectMarkerIntoBuf(buf: ByteArray?): ByteArray {
-        if (buf == null || buf.isEmpty()) return buf ?: ByteArray(0)
+    private fun injectMarkerIntoBuf(buf: ByteArray?): ByteArray? {
+        // 保留数据库原有 NULL 与空字节数组的区别。
+        if (buf == null || buf.isEmpty()) return buf
         return try {
             SnsCommentActionProto.prependContentMarker(buf, INTERCEPT_MARKER)
         } catch (e: Exception) {

@@ -1,10 +1,14 @@
 package com.binext.weavex.features.items.voip
 
+import android.content.Context
+import android.content.DialogInterface
+import android.os.Bundle
 import com.binext.weavex.dexkit.abc.IResolveDex
 import com.binext.weavex.dexkit.dsl.DexMethodDelegate
 import com.binext.weavex.dexkit.dsl.dexMethod
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.core.SwitchFeature
+import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import java.lang.reflect.Method
 
@@ -26,8 +30,8 @@ object RemoveLimitsDuringCalls : SwitchFeature(), IResolveDex {
     private const val TAG = "RemoveLimitsDuringCalls"
     private const val OC = "MicroMsg.DeviceOccupy"
 
-    /** 微信 8.0.80 起从 DeviceOccupyHelper 彻底删除的三个占用检查（串已不存在）。 */
-    private val REMOVED_IN_8_0_80 = listOf("checkDeviceUsing", "checkAudioDeviceUsing", "checkSpeakerUsing")
+    /** 8.0.80、8.0.81 (3240) 全量 DEX 均无这三个旧日志锚点，不等于证明原功能已删除。 */
+    private val LEGACY_OCCUPY_ANCHORS = listOf("checkDeviceUsing", "checkAudioDeviceUsing", "checkSpeakerUsing")
 
     override fun onEnable() {
         var hooked = 0
@@ -37,8 +41,9 @@ object RemoveLimitsDuringCalls : SwitchFeature(), IResolveDex {
             // 多候选兼容：命中多个时**每个 boolean 候选都 hook** —— 它们都是「是否占用」的
             // 谓词，只 hook 取到的第一个会在 8.0.76 这类版本上漏掉另一个重载。
             // candidates 为空（走了缓存、或 DexKit 未跑）时退回单个 method。
-            val methods = runCatching { delegate.candidateMethods() }.getOrDefault(emptyList())
+            val resolvedMethods = runCatching { delegate.candidateMethods() }.getOrDefault(emptyList())
                 .ifEmpty { runCatching { listOf(delegate.method) }.getOrDefault(emptyList()) }
+            val methods = restoreVerifiedOverloads(label, resolvedMethods)
             if (methods.isEmpty() || delegate.isPlaceholder) {
                 skipped += label
                 return@forEach
@@ -53,7 +58,8 @@ object RemoveLimitsDuringCalls : SwitchFeature(), IResolveDex {
                     skipped += "$label(${method.returnType?.simpleName})"
                     continue
                 }
-                val id = "${method.declaringClass?.name}#${method.name}"
+                val id = "${method.declaringClass.name}#${method.name}(" +
+                    method.parameterTypes.joinToString(",") { it.name } + ")"
                 if (!seen.add(id)) continue
                 runCatching {
                     method.hookBefore { result = false }
@@ -75,15 +81,50 @@ object RemoveLimitsDuringCalls : SwitchFeature(), IResolveDex {
         if (hooked == 0) {
             WeLogger.w(TAG, "一个都没 hook 上，功能不会生效（微信可能改了这个类的日志串）")
         }
-        // 8.0.80 已确认旧特征串不存在，不能据此推断其他版本的方法已删除。
-        val missingLegacy = skipped.filter { it in REMOVED_IN_8_0_80 }.distinct()
+        val missingLegacy = skipped.filter { it in LEGACY_OCCUPY_ANCHORS }.distinct()
         if (missingLegacy.isNotEmpty()) {
-            WeLogger.w(
-                TAG,
-                "旧版占用检查未定位：${missingLegacy.joinToString("、")}。" +
-                    "8.0.80 已确认旧日志锚点消失；当前版本以实际 Hook 结果为准。"
-            )
+            if (isVerified8081()) {
+                // 18 个 DEX 中三条旧日志串均无命中；其余锚点在 classes14.dex 的 br.b。
+                WeLogger.i(TAG, "微信 8.0.81 (3240) 已确认旧日志锚点不存在，跳过：$missingLegacy")
+            } else {
+                WeLogger.w(TAG, "旧版占用检查未定位：$missingLegacy，当前版本以实际 Hook 结果为准")
+            }
         }
+        val unexpectedSkipped = skipped.filterNot { it in LEGACY_OCCUPY_ANCHORS }
+        if (unexpectedSkipped.isNotEmpty()) {
+            WeLogger.w(TAG, "其余占用检查存在未定位或未安装项：$unexpectedSkipped")
+        }
+    }
+
+    private fun isVerified8081() = HostInfo.versionName == "8.0.81" && HostInfo.versionCode == 3240L
+
+    /**
+     * 该版本两组各有两个已验证的 boolean 重载；缓存只保存一个描述符。
+     * 仅在既有 DexKit 结果确实来自 br.b 时补齐已复核的签名，不扫描其他类。
+     */
+    private fun restoreVerifiedOverloads(label: String, resolved: List<Method>): List<Method> {
+        if (!isVerified8081() || resolved.isEmpty()) return resolved
+        val owner = resolved.first().declaringClass
+        if (owner.name != "br.b" || resolved.any { it.declaringClass != owner }) return resolved
+        val signatures: List<Pair<String, List<Class<*>>>> = when (label) {
+            "isCameraUsing" -> listOf(
+                "h" to listOf(Context::class.java, Boolean::class.javaPrimitiveType!!, DialogInterface.OnClickListener::class.java),
+                "i" to listOf(Context::class.java, Boolean::class.javaPrimitiveType!!, Bundle::class.java)
+            )
+            "checkAppBrandVoiceUsingAndShowToast" -> listOf(
+                "e" to listOf(Context::class.java),
+                "f" to listOf(Context::class.java, DialogInterface.OnClickListener::class.java)
+            )
+            else -> return resolved
+        }
+        val verified = signatures.mapNotNull { (name, params) ->
+            runCatching { owner.getDeclaredMethod(name, *params.toTypedArray()) }
+                .getOrNull()?.takeIf { it.returnType == Boolean::class.javaPrimitiveType }
+        }
+        // 若同一版本变体的描述符不同，保留原定位结果，不猜测或安装额外挂点。
+        return if (verified.size == signatures.size && resolved.all { it in verified }) {
+            (resolved + verified).distinct()
+        } else resolved
     }
 
     /**
@@ -106,7 +147,7 @@ object RemoveLimitsDuringCalls : SwitchFeature(), IResolveDex {
         "checkAppBrandVoiceUsingAndShowToast" to methodCheckAppBrandVoiceUsing2,
         "checkAppBrandCameraUsing" to methodCheckAppBrandCameraUsing,
         "checkAppBrandCameraUsingAndShowToast" to methodCheckAppBrandCameraUsing2,
-        // 老版本微信（8.0.7x 早期）才有的几个占用检查，新版本已删除，允许失败。
+        // 老版本微信（8.0.7x 早期）才有的几个占用检查，已确认新版旧锚点不存在，允许失败。
         "checkDeviceUsing" to methodCheckDeviceUsing,
         "checkAudioDeviceUsing" to methodCheckAudioDeviceUsing,
         "checkSpeakerUsing" to methodCheckSpeakerUsing,

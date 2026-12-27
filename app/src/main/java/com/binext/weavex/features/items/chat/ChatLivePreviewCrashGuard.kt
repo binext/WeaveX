@@ -3,6 +3,7 @@ package com.binext.weavex.features.items.chat
 import android.os.Message
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.core.SwitchFeature
+import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.reflection.ClassLoaders
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.invokeOriginal
@@ -60,7 +61,18 @@ object ChatLivePreviewCrashGuard : SwitchFeature() {
 
     override val defaultEnabled: Boolean = true
 
+    // 8.0.81 (3240) 的 18 个 DEX 中没有旧任务 iq0.o；c4.t0 已是消息可见性
+    // 通知代码，不能迁移旧 Hook 到此处，也不能把其他直播播放器当成聊天浮窗。
+    override val unavailableReason: String?
+        get() = if (HostInfo.versionName == "8.0.81" && HostInfo.versionCode == 3240L) {
+            "微信 8.0.81 (3240) 旧直播浮窗任务已无法定位，暂不安装崩溃防御"
+        } else null
+
     override fun onEnable() {
+        unavailableReason?.let {
+            WeLogger.i(TAG, it)
+            return
+        }
         val taskClass = runCatching {
             Class.forName("iq0.o", false, ClassLoaders.HOST)
         }.getOrNull() ?: run {

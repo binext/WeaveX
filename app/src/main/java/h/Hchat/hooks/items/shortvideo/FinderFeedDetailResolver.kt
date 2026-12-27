@@ -209,34 +209,35 @@ internal class FinderFeedDetailResolver private constructor(
         }
 
         /**
-         * 旧版本 CGI 的 k() / K(listener) 语义不变时，不依赖 runner 和 listener 的混淆类名。
-         * 必须同时满足原有方法名、唯一返回类型和 call(T): T 单方法接口，歧义时不发送请求。
+         * CGI 入口必须来自已验证的启动/订阅签名，不能按混淆名或 SAM 结构猜测。
+         * 8.0.81 (3240): tk2.h4.l() → g56.g.K(n06.a)，
+         * 原生 nk2.a2.C0 / sn2.t3.d / sn2.t3.h 均使用该组合。
+         * 8.0.80 保留原有 k() → f06.g.K(ov5.a)。
          */
         private fun locateCgiEntry(owner: Class<*>): Pair<Method, Method>? {
-            val start = KavaReflector.findMethodRecursive(owner, "k")
-                ?.takeIf { !Modifier.isStatic(it.modifiers) && !it.returnType.isPrimitive }
-            val runner = start?.returnType
-            val methods = if (runner != null) {
-                (KavaReflector.declaredMethods(runner) +
-                    runCatching { runner.methods.toList() }.getOrDefault(emptyList()))
-                    .distinct()
-                    .filter { method ->
-                        method.name == "K" && !Modifier.isStatic(method.modifiers) &&
-                            method.returnType == runner && method.parameterCount == 1
-                    }
-            } else emptyList()
-            // 保留此前已适配的入口；仅当旧类名不匹配时才走结构校验。
-            val legacy = methods.filter {
-                runner?.name == "f06.g" && it.parameterTypes[0].name == "ov5.a"
+            val signatures = listOf(
+                Triple("k", "f06.g", "ov5.a"),
+                Triple("l", "g56.g", "n06.a")
+            )
+            val matches = signatures.mapNotNull { (startName, runnerName, listenerName) ->
+                val start = KavaReflector.findMethodRecursive(owner, startName)
+                    ?.takeIf { !Modifier.isStatic(it.modifiers) && it.returnType.name == runnerName }
+                    ?: return@mapNotNull null
+                val runner = start.returnType
+                val subscribe = KavaReflector.declaredMethods(runner).singleOrNull { method ->
+                    method.name == "K" && !Modifier.isStatic(method.modifiers) &&
+                        method.returnType == runner &&
+                        method.parameterTypes.singleOrNull()?.let { type ->
+                            type.name == listenerName && isCgiListener(type)
+                        } == true
+                } ?: return@mapNotNull null
+                start to subscribe
             }
-            val candidates = legacy.ifEmpty { methods.filter { isCgiListener(it.parameterTypes[0]) } }
-            val subscribe = candidates.singleOrNull()
-            if (start == null || subscribe == null) {
-                HLog.e("$TAG 找不到视频号详情 CGI 启动入口: owner=${owner.name}, " +
-                    "k()=${runner?.name ?: "未找到"}, K(listener)候选=${candidates.size}")
+            if (matches.size != 1) {
+                HLog.e("$TAG 找不到唯一视频号详情 CGI 启动入口: owner=${owner.name}, 候选=${matches.size}")
                 return null
             }
-            return start to subscribe
+            return matches.single()
         }
 
         private fun isCgiListener(type: Class<*>): Boolean {
