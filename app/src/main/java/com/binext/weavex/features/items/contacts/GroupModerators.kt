@@ -24,6 +24,7 @@ import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.SingleContactSelector
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +89,7 @@ object GroupModerators : ClickableFeature() {
     // ==================== 设置界面 ====================
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var unifyState by remember { mutableStateOf(unifiedModerators()) }
             var perGroupMap by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
             var groups by remember { mutableStateOf<List<IWeContact>>(emptyList()) }

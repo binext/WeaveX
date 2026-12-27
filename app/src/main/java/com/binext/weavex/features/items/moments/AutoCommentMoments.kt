@@ -41,7 +41,7 @@ import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.items.contacts.HideContacts
 import com.binext.weavex.preferences.WePrefs
 import com.binext.weavex.ui.content.*
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import dev.ujhhgtg.reflekt.reflekt
@@ -249,7 +249,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var localRules by remember { mutableStateOf(MomentsCommentRule.decode(rulesJson)) }
             var white by remember { mutableStateOf(useWhitelist) }
             var whites by remember { mutableStateOf(whitelist) }
@@ -269,7 +269,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                         MomentsSingleChoice(listOf("黑名单", "白名单"), if (white) 1 else 0) { white = it == 1 }
                         MomentsEntry(if (white) "配置白名单" else "配置黑名单",
                             "已选 ${if (white) whites.size else blacks.size} 人") {
-                            showComposeDialog(context) {
+                            showSettingsDialog(context) {
                                 ContactsSelector(title = "选择好友", contacts = WeDatabaseApi.getFriends(),
                                     initialSelectedWxIds = if (white) whites else blacks, confirmLabel = "确定", onDismiss = onDismiss) { ids ->
                                     if (white) whites = ids else blacks = ids; onDismiss()
@@ -324,7 +324,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     }
 
     private fun manageScenes(context: ComponentActivity, initial: List<MomentsCommentRule>, save: (List<MomentsCommentRule>) -> Unit) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var rules by remember { mutableStateOf(initial) }
             fun move(id: String, direction: Int) {
                 val scenes = rules.filterNot { it.isGeneral }.toMutableList()
@@ -374,7 +374,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                                         val preset = MomentsCommentRule.presetFor(rule)
                                         if (preset != null) DropdownMenuItem(text = { Text("恢复默认模板") }, onClick = {
                                             menu = false
-                                            showComposeDialog(context) {
+                                            showSettingsDialog(context) {
                                                 AlertDialogContent(title = { Text("恢复默认模板？") }, text = { Text("将替换当前模板，保留关键词、名称及启用状态。") },
                                                     dismissButton = { TextButton(onDismiss) { Text("取消") } },
                                                     confirmButton = { Button({ replace(rule.copy(templates = preset.templates)); onDismiss() }) { Text("恢复") } })
@@ -382,7 +382,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                                         })
                                         DropdownMenuItem(text = { Text("删除") }, onClick = {
                                             menu = false
-                                            showComposeDialog(context) {
+                                            showSettingsDialog(context) {
                                                 AlertDialogContent(title = { Text("删除场景？") }, text = { Text(rule.title) },
                                                     dismissButton = { TextButton(onDismiss) { Text("取消") } },
                                                     confirmButton = { Button({ rules = rules.filterNot { it.id == rule.id }; onDismiss() }) { Text("删除") } })
@@ -406,7 +406,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     }
 
     private fun choosePresets(context: ComponentActivity, current: List<MomentsCommentRule>, add: (List<MomentsCommentRule>) -> Unit) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             val presets = remember { MomentsCommentRule.presets() }
             val added = remember(current) { current.mapNotNull { MomentsCommentRule.presetFor(it)?.id }.toSet() }
             val room = (50 - current.size).coerceAtLeast(0)
@@ -457,7 +457,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     }
 
     private fun editRule(context: ComponentActivity, original: MomentsCommentRule, general: Boolean = false, save: (MomentsCommentRule) -> Unit) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var title by remember { mutableStateOf(original.title) }
             var words by remember { mutableStateOf(original.keywords) }
             var excluded by remember { mutableStateOf(original.exclusions) }

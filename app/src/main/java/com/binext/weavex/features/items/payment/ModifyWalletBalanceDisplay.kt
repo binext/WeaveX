@@ -34,7 +34,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.nul
@@ -619,7 +619,7 @@ object ModifyWalletBalanceDisplay : ClickableFeature(), IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var balanceInput by remember { mutableStateOf(balance ?: "") }
             var rtState by remember { mutableStateOf(realtimeEnabled) }
             var rtOffsetInput by remember { mutableStateOf(realtimeOffsetYuan) }

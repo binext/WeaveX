@@ -50,6 +50,7 @@ import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.SingleContactSelector
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.RuntimeConfig
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.currentWxId
@@ -317,7 +318,7 @@ object SplitGroupCall : ClickableFeature(), IContactInfoProvider, IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             SingleContactSelector(
                 ("分裂群组通话"),
                 WeDatabaseApi.getGroups(),

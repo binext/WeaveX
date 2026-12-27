@@ -9,7 +9,7 @@ import com.binext.weavex.features.api.core.WeDatabaseApi
 import com.binext.weavex.features.core.ClickableFeature
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.ui.content.SingleContactSelector
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 
 @Feature(name = "分裂群组", categories = ["娱乐"], description = "让群聊一分为二; 在假群聊中发送的红包即为假红包")
@@ -59,7 +59,7 @@ object SplitGroupChats : ClickableFeature() {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             SingleContactSelector(
                 "分裂群组",
                 WeDatabaseApi.getGroups(),

@@ -51,6 +51,7 @@ import com.binext.weavex.ui.content.IconButton
 import com.binext.weavex.ui.content.SingleContactSelector
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.copyToClipboard
 import com.binext.weavex.utils.android.readTextFromClipboard
@@ -77,7 +78,7 @@ object FabricateChatHistoryMessage : ClickableFeature() {
     override fun onClick(context: ComponentActivity) {
         val contacts = WeDatabaseApi.getContacts()
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             ChatRecordXmlGeneratorDialog(
                 contacts = contacts,
                 onDismiss = onDismiss

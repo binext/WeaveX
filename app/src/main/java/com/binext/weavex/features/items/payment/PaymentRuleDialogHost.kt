@@ -24,7 +24,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.content.m3.SegmentedColumn
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.safeGetQuantityString
@@ -78,7 +78,7 @@ internal class PaymentRuleDialogHost<S, O, K>(
 
     /** 分联系人设置。群聊会先进「群聊分层设置」，普通联系人直接编辑覆盖。 */
     fun showContactSelector(context: Context) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             val localizedContext by rememberUpdatedState(LocalContext.current)
             var revision by remember { mutableIntStateOf(0) }
             val contacts = remember { loadContacts() }
@@ -115,7 +115,7 @@ internal class PaymentRuleDialogHost<S, O, K>(
 
     /** 群聊：群聊全局覆盖 + 分群成员覆盖两个入口。 */
     fun showGroupSettingsDialog(context: Context, groupId: String, onUpdated: () -> Unit) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var revision by remember { mutableIntStateOf(0) }
             val groupName = remember(groupId) { WeDatabaseApi.getDisplayName(groupId) }
             val groupOverrideCount = remember(revision) { overriddenCount(contactOverrides(groupId)) }
@@ -180,7 +180,7 @@ internal class PaymentRuleDialogHost<S, O, K>(
     }
 
     private fun showGroupMemberSelector(context: Context, groupId: String, onUpdated: () -> Unit) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             val localizedContext by rememberUpdatedState(LocalContext.current)
             var revision by remember { mutableIntStateOf(0) }
             val members = remember(groupId) {
@@ -236,7 +236,7 @@ internal class PaymentRuleDialogHost<S, O, K>(
         initial: O,
         onSave: (O) -> Unit,
     ) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             val localizedContext by rememberUpdatedState(LocalContext.current)
             var draft by remember { mutableStateOf(initial) }
             var editText by remember { mutableStateOf<PaymentTextEditMode?>(null) }
@@ -246,7 +246,7 @@ internal class PaymentRuleDialogHost<S, O, K>(
             val editMode = editText
             if (editMode != null) {
                 PaymentTextEditDialog(editMode, onClose = { editText = null })
-                return@showComposeDialog
+                return@showSettingsDialog
             }
 
             AlertDialogContent(

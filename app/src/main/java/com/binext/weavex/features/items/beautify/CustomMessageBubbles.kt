@@ -87,7 +87,7 @@ import com.binext.weavex.ui.content.IconButton
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.findViewWhich
 import com.binext.weavex.ui.utils.findViewsWhich
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.isDarkMode
 import com.binext.weavex.utils.android.showToast
@@ -874,7 +874,7 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             val savedPreset = remember { activePreset }
             var showPresets by remember { mutableStateOf(savedPreset != BubblePreset.CUSTOM) }
             var selectedPreset by remember {

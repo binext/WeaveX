@@ -1,5 +1,9 @@
 package com.binext.weavex.ui.content
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,11 +20,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.binext.weavex.ui.style.WxPalette
@@ -44,26 +56,36 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 fun BottomSheetHost(
     onDismiss: () -> Unit,
-    header: @Composable () -> Unit,
+    header: @Composable (onClose: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     heightFraction: Float = 0.8f,
     overlay: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheet: @Composable BoxScope.() -> Unit = {
-        SheetCard(
-            heightFraction = heightFraction,
-            header = header,
-            content = content,
-        )
-    }
     if (overlay) {
-        OverlayHost(onDismissRequest = onDismiss, dense = true, content = sheet)
+        OverlayHost(onDismissRequest = onDismiss, dense = true) {
+            SheetCard(heightFraction, { header(onDismiss) }, { 1f }, content)
+        }
         return
     }
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+    val close: () -> Unit = {
+        if (!closing) {
+            closing = true
+            scope.launch {
+                progress.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                latestDismiss()
+            }
+        }
+    }
+    BackHandler { close() }
     Box(modifier = modifier.fillMaxSize()) {
-        Scrim(onDismiss = onDismiss, dense = true)
-        sheet()
+        Scrim(onDismiss = close, dense = true, opacity = progress.value)
+        SheetCard(heightFraction, { header(close) }, { progress.value }, content)
     }
 }
 
@@ -71,6 +93,7 @@ fun BottomSheetHost(
 private fun BoxScope.SheetCard(
     heightFraction: Float,
     header: @Composable () -> Unit,
+    progress: () -> Float,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetInteraction = remember { MutableInteractionSource() }
@@ -79,6 +102,7 @@ private fun BoxScope.SheetCard(
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .fillMaxHeight(heightFraction)
+            .graphicsLayer { translationY = (1f - progress()) * size.height }
             .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
             .background(WxPalette.cardBackground())
             // 吞掉卡片区域的点击，避免穿透到后面的遮罩把自己关掉。

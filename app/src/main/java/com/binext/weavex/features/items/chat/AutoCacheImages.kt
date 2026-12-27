@@ -21,12 +21,13 @@ import com.binext.weavex.preferences.WePrefs
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.AppearanceSettingsEntry
 import com.binext.weavex.ui.content.AppearanceSettingsSection
+import com.binext.weavex.ui.content.SettingsGroupStyle
 import com.binext.weavex.ui.content.AppearanceSettingsSegments
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.NetUtils
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
@@ -130,7 +131,7 @@ object AutoCacheImages : ClickableFeature(), WeDatabaseListenerApi.IInsertListen
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var useWhitelistState by remember { mutableStateOf(useWhitelist) }
             var whitelistCount by remember { mutableStateOf(whitelist.size) }
             var blacklistCount by remember { mutableStateOf(blacklist.size) }
@@ -145,7 +146,7 @@ object AutoCacheImages : ClickableFeature(), WeDatabaseListenerApi.IInsertListen
                             trailingContent = { Switch(checked = wifiOnlyState, onCheckedChange = null) },
                             headlineContent = { Text("仅在 WiFi 下缓存") },
                         )
-                        AppearanceSettingsSection("缓存范围") {
+                        AppearanceSettingsSection("缓存范围", style = SettingsGroupStyle.Plain) {
                             AppearanceSettingsSegments(
                                 options = listOf("黑名单", "白名单"),
                                 selectedIndex = if (useWhitelistState) 1 else 0,
@@ -157,7 +158,7 @@ object AutoCacheImages : ClickableFeature(), WeDatabaseListenerApi.IInsertListen
                                     val contacts = WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups()
                                     val currentList = if (useWhitelistState) whitelist else blacklist
 
-                                    showComposeDialog(context) {
+                                    showSettingsDialog(context) {
                                         ContactsSelector(
                                             title = if (useWhitelistState) "选择白名单" else "选择黑名单",
                                             contacts = contacts,

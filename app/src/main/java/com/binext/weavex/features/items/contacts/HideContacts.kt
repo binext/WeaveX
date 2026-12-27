@@ -71,6 +71,7 @@ import com.binext.weavex.ui.content.m3.SegmentedColumn
 import com.binext.weavex.ui.content.m3.SwitchWidget
 import com.binext.weavex.ui.content.m3.TextFieldDialogWidget
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.getSystemService
@@ -793,7 +794,7 @@ object HideContacts : ClickableFeature(), IResolveDex, WeChatInputBarApi.IInputB
     override fun onClick(context: ComponentActivity) {
         val regularContacts = WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups()
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             AlertDialogContent(
                 title = { Text("隐藏联系人") },
                 text = {

@@ -61,7 +61,7 @@ import com.binext.weavex.ui.content.AppearanceSettingsSlider
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.findViewWhich
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.fs.KnownPaths
@@ -726,7 +726,7 @@ object ThemeStore : ClickableFeature(), WeChatMessageViewApi.ICreateViewListener
     override fun onClick(context: ComponentActivity) {
         try {
             ensureAllBuiltinExtracted()
-            showComposeDialog(context) {
+            showSettingsDialog(context) {
                 var currentId by remember { mutableStateOf(activeThemeId) }
                 var opacity by remember { mutableStateOf(overlayOpacityPct.coerceIn(5, 100)) }
                 AlertDialogContent(

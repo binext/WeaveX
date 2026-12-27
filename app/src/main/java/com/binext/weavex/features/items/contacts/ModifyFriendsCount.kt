@@ -32,7 +32,7 @@ import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.content.m3.BaseSupportingWidget
 import com.binext.weavex.ui.content.m3.SegmentedColumn
 import com.binext.weavex.ui.content.m3.SwitchWidget
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 
 @Feature(
@@ -67,7 +67,7 @@ object ModifyFriendsCount : ClickableFeature() {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var hide by remember { mutableStateOf(count == HIDE) }
             var displayCount by remember { mutableStateOf(if (count == HIDE) "0" else count.toString()) }
 

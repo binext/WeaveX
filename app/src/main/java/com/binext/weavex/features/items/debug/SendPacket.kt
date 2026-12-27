@@ -15,6 +15,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 
@@ -23,7 +24,7 @@ object SendPacket : ClickableFeature() {
     private const val TAG = "SendPacket"
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var uri by remember { mutableStateOf("/cgi-bin/micromsg-bin/oplog") }
             var cmdIdStr by remember { mutableStateOf("681") }
             var funcIdStr by remember { mutableStateOf("0") }

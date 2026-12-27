@@ -36,7 +36,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.collections.LruCache
 import com.binext.weavex.utils.unreachable
 import kotlin.math.roundToInt
@@ -85,7 +85,7 @@ object DisplayGroupMemberRoles : ClickableFeature(), IResolveDex,
         runCatching { value.toColorInt() }.getOrElse { fallback.toColorInt() }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var ob by remember { mutableStateOf(ownerBg) }
             var ab by remember { mutableStateOf(adminBg) }
             var mb by remember { mutableStateOf(memberBg) }

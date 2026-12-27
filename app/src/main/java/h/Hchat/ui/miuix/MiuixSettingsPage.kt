@@ -63,6 +63,7 @@ import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -4398,7 +4399,7 @@ internal fun <T> SettingsRouteTransition(
     modifier: Modifier = Modifier.fillMaxSize(),
     label: String,
     depthOf: (T) -> Int,
-    horizontalOnSameDepth: Boolean = true,
+    horizontalOnSameDepth: Boolean = false,
     content: @Composable (T) -> Unit
 ) {
     AnimatedContent(
@@ -4412,11 +4413,11 @@ internal fun <T> SettingsRouteTransition(
             } else {
                 val forward = targetDepth >= initialDepth
                 val enter = slideInHorizontally(
-                    animationSpec = tween(240),
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
                     initialOffsetX = { width -> if (forward) width else -width / 4 }
                 ) + fadeIn(animationSpec = tween(160))
                 val exit = slideOutHorizontally(
-                    animationSpec = tween(220),
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
                     targetOffsetX = { width -> if (forward) -width / 4 else width }
                 ) + fadeOut(animationSpec = tween(140))
                 enter togetherWith exit

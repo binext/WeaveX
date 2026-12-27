@@ -90,7 +90,7 @@ import com.binext.weavex.ui.content.AppearanceSettingsColumn
 import com.binext.weavex.ui.content.AppearanceSettingsSection
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.findViewWhich
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.isDarkMode
@@ -2994,7 +2994,7 @@ object Themes : ClickableFeature(), IResolveDex {
 
     override fun onClick(context: ComponentActivity) {
         val themes = listOf(getDefaultTheme(context)) + scanThemes()
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var selectedId by remember {
                 mutableStateOf(
                     currentThemeId.takeIf { id ->

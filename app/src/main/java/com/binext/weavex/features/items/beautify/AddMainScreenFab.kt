@@ -106,6 +106,7 @@ import com.binext.weavex.ui.utils.LifecycleOwnerProvider
 import com.binext.weavex.ui.utils.rootView
 import com.binext.weavex.ui.utils.setLifecycleOwner
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.ui.utils.findViewWhich
@@ -677,7 +678,7 @@ object AddMainScreenFab : ClickableFeature() {
 
     @OptIn(ExperimentalFoundationApi::class)
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var currentItems by remember { mutableStateOf(loadConfig()) }
             var draggingIndex by remember { mutableStateOf<Int?>(null) }
             var dragOffset by remember { mutableStateOf(0f) }

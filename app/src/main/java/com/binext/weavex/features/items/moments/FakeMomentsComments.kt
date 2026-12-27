@@ -55,6 +55,7 @@ import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.EditIcon
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.runOnUiThread
 import com.binext.weavex.utils.android.showToast
@@ -129,7 +130,7 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
 
     /** 设置页点击「伪评论」：配置评论模板与分配方式。 */
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var templates by remember { mutableStateOf(loadTemplates()) }
             var selected by remember { mutableStateOf(emptySet<String>()) }
             var randomMode by remember { mutableStateOf(loadAssignMode() == MODE_RANDOM) }

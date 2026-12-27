@@ -36,7 +36,7 @@ import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.content.m3.BaseItemContainer
 import com.binext.weavex.ui.content.m3.IntNumberPickerWidget
 import com.binext.weavex.ui.content.m3.SegmentedColumn
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HookHandle
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.hookBeforeDirectly
@@ -669,7 +669,7 @@ object HalfScreenAlbumPicker : ClickableFeature() {
         }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var height by remember {
                 mutableIntStateOf(heightPercent.coerceIn(MIN_HEIGHT_PERCENT, MAX_HEIGHT_PERCENT))
             }

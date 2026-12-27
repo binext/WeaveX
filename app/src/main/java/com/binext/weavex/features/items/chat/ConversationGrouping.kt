@@ -106,6 +106,7 @@ import com.binext.weavex.ui.utils.InjectedUiTheme
 import com.binext.weavex.ui.utils.LifecycleOwnerProvider
 import com.binext.weavex.ui.utils.setLifecycleOwner
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.ui.utils.findViewWhich
 import com.tencent.mm.view.recyclerview.WxRecyclerView
@@ -376,7 +377,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     // =========================================================================
     override fun onClick(context: ComponentActivity) {
         loadGroups()
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var masterEnabled by remember { mutableStateOf(isEnabled) }
             val groups = groupsCache.orEmpty().filter { !isAllTab(it.id) }
             var textSpInput by remember { mutableIntStateOf(tabTextSp) }

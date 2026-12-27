@@ -37,7 +37,7 @@ import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.IconButton
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.copyToClipboard
 import com.binext.weavex.utils.android.showToast
@@ -96,7 +96,7 @@ object DetectDeletedFriends : ClickableFeature() {
             c.type != 2051 && c.type != 2049 && c.wxId != WeApi.selfWxId
         }
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var phase by remember { mutableStateOf<DialogPhase>(DialogPhase.Idle) }
             var availableLabels by remember { mutableStateOf<List<WeContactLabelApi.ContactLabel>?>(null) }
 

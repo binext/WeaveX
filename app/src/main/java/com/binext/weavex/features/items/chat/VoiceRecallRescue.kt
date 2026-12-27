@@ -26,7 +26,7 @@ import com.binext.weavex.preferences.WePrefs
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.android.showToastSuspend
@@ -350,7 +350,7 @@ object VoiceRecallRescue : ClickableFeature(), IResolveDex {
     // ---------------------------------------------------------------- 设置 / 状态 UI
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var autoRescue by remember { mutableStateOf(autoRescueEnabled()) }
             var status by remember { mutableStateOf("正在统计救援副本...") }
             var dirText by remember { mutableStateOf("") }

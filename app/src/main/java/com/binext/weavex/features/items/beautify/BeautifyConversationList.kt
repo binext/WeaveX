@@ -67,7 +67,7 @@ import com.binext.weavex.ui.content.AppearanceSettingsSection
 import com.binext.weavex.ui.content.AppearanceSettingsSwitch
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.dpToPx
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.isDarkMode
@@ -650,7 +650,7 @@ object BeautifyConversationList : ClickableFeature() {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var preset by remember { mutableStateOf(selectedPreset) }
             var highlightUnread by remember { mutableStateOf(highlightUnreadEnabled) }
             var hideDividers by remember { mutableStateOf(hideDividersEnabled) }

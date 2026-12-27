@@ -34,7 +34,7 @@ import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.content.m3.RadioButtonWidget
 import com.binext.weavex.ui.content.m3.SegmentedColumn
 import com.binext.weavex.ui.content.m3.SwitchWidget
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import java.util.WeakHashMap
 
 /**
@@ -375,7 +375,7 @@ object MessageEntranceAnimation : ClickableFeature(), IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var styleInput by remember { mutableIntStateOf(entranceStyle) }
             var bounceAllInput by remember { mutableStateOf(bounceAllOnEnter) }
 

@@ -27,6 +27,7 @@ import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToastSuspend
 import kotlinx.coroutines.CancellationException
@@ -148,7 +149,7 @@ object GroupNoticePublisher : ClickableFeature() {
     // ==================== 设置/发布界面 ====================
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var selectedGroups by remember { mutableStateOf(emptySet<String>()) }
             var contentState by remember { mutableStateOf(lastContent) }
             var prefixState by remember { mutableStateOf(usePrefix) }

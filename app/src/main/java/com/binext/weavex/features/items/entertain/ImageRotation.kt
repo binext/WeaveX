@@ -28,7 +28,7 @@ import com.binext.weavex.ui.content.m3.BaseItemContainer
 import com.binext.weavex.ui.content.m3.IntNumberPickerWidget
 import com.binext.weavex.ui.content.m3.SegmentedColumn
 import com.binext.weavex.ui.content.m3.SwitchWidget
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import java.util.WeakHashMap
 
 @Feature(
@@ -95,7 +95,7 @@ object ImageRotation : ClickableFeature() {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var avatars by remember { mutableStateOf(onlyAvatars) }
             var duration by remember {
                 mutableIntStateOf(durationMs.coerceIn(MIN_DURATION_MS, MAX_DURATION_MS))

@@ -58,7 +58,7 @@ import com.binext.weavex.ui.content.m3.BaseWidget
 import com.binext.weavex.ui.utils.VectorPathDrawable
 import com.binext.weavex.ui.utils.dpToPx
 import com.binext.weavex.ui.utils.findViewWhich
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.isDarkMode
@@ -1027,7 +1027,7 @@ object AntiMessageRecall : ClickableFeature(), WeXmlParserApi.IAfterParseListene
     // ── config dialog ──────────────────────────────────────────────────────────
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var recallOutgoingInput by remember { mutableStateOf(recallOutgoing) }
             var legacyInput by remember { mutableStateOf(recallLegacyNotice) }
             var badgeTypeInput by remember { mutableStateOf(badgeType) }

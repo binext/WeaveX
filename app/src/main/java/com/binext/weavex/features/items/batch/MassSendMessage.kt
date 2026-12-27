@@ -28,6 +28,7 @@ import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.android.showToastSuspend
@@ -59,7 +60,7 @@ object MassSendMessage : ClickableFeature() {
     override fun onClick(context: ComponentActivity) {
         val contacts = WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups()
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             MassSendMessageDialog(
                 context = context,
                 contacts = contacts,

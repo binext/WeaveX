@@ -14,6 +14,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 
 @Feature(name = "清空资料信息", categories = ["娱乐"], description = "清空当前用户的地区与性别等资料信息")
@@ -22,7 +23,7 @@ object ClearProfileDetails : ClickableFeature() {
     private const val TAG = "ClearProfileDetails"
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             AlertDialogContent(
                 title = { Text("清空资料信息") },
                 text = { Text("确定清空吗？清空后你仍然可以重新选择资料信息") },

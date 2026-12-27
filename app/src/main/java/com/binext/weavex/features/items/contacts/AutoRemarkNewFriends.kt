@@ -32,7 +32,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.formatEpoch
 
@@ -72,7 +72,7 @@ object AutoRemarkNewFriends : ClickableFeature() {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var displayFormatInput by remember { mutableStateOf(TextFieldValue(textFormat)) }
             var timeFormat by remember { mutableStateOf(timeFormat) }
             var isFocused by remember { mutableStateOf(false) }

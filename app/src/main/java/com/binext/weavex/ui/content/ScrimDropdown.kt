@@ -3,6 +3,9 @@ package com.binext.weavex.ui.content
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,6 +31,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -103,11 +110,24 @@ fun OverlayHost(
             isSaveEnabled = false
             setLifecycleOwner(lifecycleOwner)
             setContent {
-                // 返回键先关覆盖层（overlay 盖在内容之上，返回键仍走 Activity 的分发器）。
-                BackHandler(enabled = dismissible) { dismiss.value() }
-                Box(modifier.fillMaxSize()) {
+                val progress = remember { Animatable(0f) }
+                val scope = rememberCoroutineScope()
+                var closing by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { progress.animateTo(1f, tween(180, easing = FastOutSlowInEasing)) }
+                val close: () -> Unit = {
+                    if (dismissible && !closing) {
+                        closing = true
+                        scope.launch {
+                            progress.animateTo(0f, tween(140, easing = FastOutSlowInEasing))
+                            dismiss.value()
+                        }
+                    }
+                }
+                // 遮罩和弹层同步淡入淡出；直接业务动作仍即时生效，避免延迟状态更新。
+                BackHandler(enabled = dismissible) { close() }
+                Box(modifier.fillMaxSize().graphicsLayer { alpha = progress.value }) {
                     Scrim(
-                        onDismiss = { dismiss.value() },
+                        onDismiss = close,
                         dense = dense,
                         dismissible = dismissible,
                     )
@@ -343,6 +363,7 @@ fun Scrim(
     modifier: Modifier = Modifier,
     dense: Boolean = false,
     dismissible: Boolean = true,
+    opacity: Float = 1f,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val dark = !ThemeSettings.themeMode.resolve()
@@ -355,7 +376,7 @@ fun Scrim(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = alpha))
+            .background(Color.Black.copy(alpha = alpha * opacity.coerceIn(0f, 1f)))
             // 始终拦截点击（否则会穿透到下层内容）；dismissible=false 时只拦截不关闭。
             .clickable(interactionSource = interaction, indication = null) {
                 if (dismissible) onDismiss()

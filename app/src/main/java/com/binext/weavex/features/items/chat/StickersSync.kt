@@ -28,7 +28,7 @@ import com.binext.weavex.features.core.ClickableFeature
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToastSuspend
@@ -279,7 +279,7 @@ object StickersSync : ClickableFeature(), IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             AlertDialogContent(
                 title = { Text("贴纸包同步") },
                 text = {

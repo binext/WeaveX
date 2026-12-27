@@ -110,6 +110,7 @@ import com.binext.weavex.ui.utils.findViewWhich
 import com.binext.weavex.ui.utils.iterable
 import com.binext.weavex.ui.utils.setLifecycleOwner
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.android.getTopMostActivity
@@ -835,7 +836,7 @@ object ChatToolbar : ClickableFeature(), IResolveDex {
 
     @OptIn(ExperimentalFoundationApi::class)
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             val currentOrder = remember {
                 normalizeOrder(itemsOrder.split(",").filter { it.isNotEmpty() }).toMutableStateList()
             }

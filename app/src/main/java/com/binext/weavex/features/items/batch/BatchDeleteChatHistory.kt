@@ -12,6 +12,7 @@ import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.android.showToastSuspend
@@ -34,7 +35,7 @@ object BatchDeleteChatHistory : ClickableFeature() {
     override fun onClick(context: ComponentActivity) {
         val contacts = WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups()
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             ContactsSelector(
                 title = "选择要删除聊天记录的对话",
                 contacts = contacts,

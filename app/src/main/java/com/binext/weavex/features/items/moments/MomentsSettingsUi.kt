@@ -23,7 +23,7 @@ import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.CompactTimePickerDialog
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.style.WxPalette
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -88,13 +88,13 @@ internal fun MomentsSingleChoice(options: List<String>, selectedIndex: Int, comp
 @Composable
 internal fun MomentsTimeEntry(context: ComponentActivity, start: String, end: String, change: (String, String) -> Unit) =
     MomentsEntry("生效时段", if (start.isBlank() && end.isBlank()) "全天" else "$start – $end") {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var a by remember { mutableStateOf(start.ifBlank { "08:00" }) }
             var b by remember { mutableStateOf(end.ifBlank { "22:00" }) }
             var all by remember { mutableStateOf(start.isBlank() && end.isBlank()) }
             fun pick(title: String, s: String, set: (String) -> Unit) {
                 val clock = runCatching { LocalTime.parse(s) }.getOrDefault(LocalTime.NOON)
-                showComposeDialog(context) {
+                showSettingsDialog(context) {
                     CompactTimePickerDialog(clock.hour, clock.minute, onDismiss, title = title) { h, m ->
                         set(LocalTime.of(h, m).format(DateTimeFormatter.ofPattern("HH:mm")))
                         onDismiss()
@@ -121,7 +121,7 @@ internal fun MomentsNumberEntry(context: ComponentActivity, title: String, value
     max: Long, presets: List<Long>, change: (String) -> Unit) {
     val display = value.toLongOrNull()?.takeIf { it > 0 }?.let { "$it $unit" } ?: "不限"
     MomentsEntry(title, display) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var input by remember { mutableStateOf(value.ifBlank { "0" }) }
             val n = input.toLongOrNull()
             AlertDialogContent(title = { Text(title) }, text = {
@@ -164,7 +164,7 @@ internal fun MomentsFrequency(context: ComponentActivity, start: String, end: St
 internal fun MomentsKeywordEntry(context: ComponentActivity, title: String, value: String, change: (String) -> Unit) {
     val count = value.split(Regex("[\\r\\n,，;；]+")).count { it.isNotBlank() }
     MomentsEntry(title, if (count == 0) "未设置" else "$count 个关键词") {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var input by remember { mutableStateOf(value) }
             AlertDialogContent(title = { Text(title) }, text = {
                 OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth(), label = { Text("逗号或换行分隔") }, minLines = 3)
@@ -175,7 +175,7 @@ internal fun MomentsKeywordEntry(context: ComponentActivity, title: String, valu
     }
 }
 internal fun confirmMomentsClear(context: ComponentActivity, title: String, clear: () -> Unit) {
-    showComposeDialog(context) {
+    showSettingsDialog(context) {
         AlertDialogContent(title = { Text("清空$title") }, text = { Text("确定清空全部记录？此操作不可恢复，但不会清除防重复记录、统计次数或启用水位。") },
             dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
                 Button({ clear(); onDismiss() }) { Text("确认清空") }

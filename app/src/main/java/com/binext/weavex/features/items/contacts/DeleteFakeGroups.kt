@@ -14,6 +14,7 @@ import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.runOnUiThread
 import com.binext.weavex.utils.android.showToast
@@ -39,7 +40,7 @@ object DeleteFakeGroups : ClickableFeature() {
             return
         }
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             ContactsSelector(
                 title = "删除假群组（共 ${fakeGroups.size} 个）",
                 contacts = fakeGroups,

@@ -64,7 +64,7 @@ import com.binext.weavex.ui.content.AppearanceSettingsSlider
 import com.binext.weavex.ui.content.AppearanceSettingsSwitch
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import de.robv.android.xposed.XC_MethodHook
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.hookBeforeDirectly
@@ -2594,7 +2594,7 @@ private fun isHomeTabClass(className: String): Boolean {
             showToast("侧边栏功能编译开关已关闭"); return
         }
         try {
-            showComposeDialog(context) {
+            showSettingsDialog(context) {
                 var localEnable by remember { mutableStateOf(masterEnabled) }
                 val initMode = remember { migratedTriggerMode() }
                 var localFull by remember { mutableStateOf((initMode and MODE_FULL_SWIPE) != 0) }

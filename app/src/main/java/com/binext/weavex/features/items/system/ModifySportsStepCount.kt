@@ -29,6 +29,7 @@ import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.showToast
 
 @Feature(name = "修改运动步数", categories = ["系统与隐私"], description = "修改微信获取到的或手动上传运动步数")
@@ -87,7 +88,7 @@ object ModifySportsStepCount : ClickableFeature(), IResolveDex {
     private var passiveValue by prefOption("step_passive_value", -1L)
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var modeState by remember { mutableStateOf(passiveMode) }
             var passiveInput by remember {
                 mutableStateOf(if (passiveValue >= 0) passiveValue.toString() else "")

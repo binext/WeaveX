@@ -6,7 +6,7 @@ import com.binext.weavex.features.api.core.WeDatabaseApi
 import com.binext.weavex.features.core.ClickableFeature
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.ui.content.ContactsSelector
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.android.showToastSuspend
@@ -28,7 +28,7 @@ object BatchMarkAsRead : ClickableFeature() {
     override fun onClick(context: ComponentActivity) {
         val contacts = WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups()
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             ContactsSelector(
                 title = "选择要标为已读的对话",
                 contacts = contacts,

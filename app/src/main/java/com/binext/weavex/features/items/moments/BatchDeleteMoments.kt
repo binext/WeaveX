@@ -67,6 +67,7 @@ import com.binext.weavex.ui.style.StyleRow
 import com.binext.weavex.ui.style.StyleTitle
 import com.binext.weavex.ui.style.WxPalette
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.reflection.ClassLoaders
 import com.binext.weavex.utils.android.showToast
@@ -1599,7 +1600,7 @@ object BatchDeleteMoments : ClickableFeature(), IResolveDex {
     // ══════════════════════════════════════════════════════════════════════════
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var interval by remember { mutableStateOf(intervalInput) }
             var batchSize by remember { mutableStateOf(batchSizeInput) }
             var batchPause by remember { mutableStateOf(batchPauseInput) }

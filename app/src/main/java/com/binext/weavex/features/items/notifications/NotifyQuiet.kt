@@ -29,6 +29,7 @@ import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.TargetProcesses
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
@@ -114,7 +115,7 @@ object NotifyQuiet : ClickableFeature(), IResolveDex {
     // ==================== 设置界面 ====================
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var alwaysState by remember { mutableStateOf(alwaysOn()) }
             var timeframeState by remember { mutableStateOf(timeframeOn()) }
             var startState by remember { mutableStateOf(startHour().toString()) }

@@ -40,7 +40,7 @@ import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.findViewWhich
 import com.binext.weavex.ui.utils.findViewsWhich
 import com.binext.weavex.ui.utils.rootView
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.formatEpoch
@@ -98,7 +98,7 @@ object DisplayDetails : ClickableFeature(), IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var textFormatInput by remember { mutableStateOf(textFormat) }
             var timeFormatInput by remember { mutableStateOf(timeFormat) }
             var hideGroupIconInput by remember { mutableStateOf(hideGroupIcon) }

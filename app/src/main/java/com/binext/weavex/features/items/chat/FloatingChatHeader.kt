@@ -62,7 +62,7 @@ import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.allViews
 import com.binext.weavex.ui.utils.findViewWhich
 import com.binext.weavex.ui.utils.findViewsWhich
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.getTopMostActivity
@@ -3222,7 +3222,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var corner by remember { mutableIntStateOf(cornerRadiusDp) }
             var side by remember { mutableIntStateOf(sideMarginDp) }
             var topGap by remember { mutableIntStateOf(topGapDp) }

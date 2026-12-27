@@ -36,6 +36,24 @@ fun showComposeDialog(
     directlyDismissable: Boolean = true,
     content: @Composable ShowComposeDialogScope.() -> Unit
 ) {
+    showComposeDialogInternal(context, directlyDismissable, settingsMotion = false, content = content)
+}
+
+/** 设置弹窗采用系统窗口动画，保留系统返回、窗口销毁与动画缩放设置。 */
+fun showSettingsDialog(
+    context: Context,
+    directlyDismissable: Boolean = true,
+    content: @Composable ShowComposeDialogScope.() -> Unit
+) {
+    showComposeDialogInternal(context, directlyDismissable, settingsMotion = true, content = content)
+}
+
+private fun showComposeDialogInternal(
+    context: Context,
+    directlyDismissable: Boolean,
+    settingsMotion: Boolean,
+    content: @Composable ShowComposeDialogScope.() -> Unit
+) {
     val context = CommonContextWrapper(context)
 
     val dialog = Dialog(
@@ -48,11 +66,12 @@ fun showComposeDialog(
         window!!.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
             requestFeature(Window.FEATURE_NO_TITLE)
+            if (settingsMotion) setWindowAnimations(android.R.style.Animation_Dialog)
         }
 
         setCancelable(directlyDismissable)
 
-        val scope = ShowComposeDialogScope(context, this, window!!, ::dismiss)
+        val scope = ShowComposeDialogScope(context, this, window!!, ::dismiss, settingsMotion)
 
         setContentView(
             ComposeView(context).apply {
@@ -93,7 +112,8 @@ class ShowComposeDialogScope(
     val context: Context,
     val dialog: Dialog,
     val window: Window,
-    val onDismiss: () -> Unit
+    val onDismiss: () -> Unit,
+    private val settingsMotion: Boolean = false,
 ) {
     /** 是否已请求整屏显示（请求后 Box 会从居中包裹改成铺满）。 */
     var fullScreen by mutableStateOf(false)
@@ -109,6 +129,7 @@ class ShowComposeDialogScope(
         if (fullScreen) return
         fullScreen = true
         runCatching {
+            if (settingsMotion) window.setWindowAnimations(android.R.style.Animation_Activity)
             window.setLayout(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,

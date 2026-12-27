@@ -107,7 +107,7 @@ internal fun AiAddFriendSheet(
     BottomSheetHost(
         onDismiss = onDismiss,
         heightFraction = 0.86f,
-        header = {
+        header = { close ->
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -119,7 +119,7 @@ internal fun AiAddFriendSheet(
                     color = WxPalette.textPrimary(),
                 )
                 Spacer(Modifier.weight(1f))
-                SheetTextAction("关闭", onDismiss)
+                SheetTextAction("关闭", close)
             }
         },
     ) {

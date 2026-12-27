@@ -27,6 +27,7 @@ import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.android.showToastSuspend
@@ -138,7 +139,7 @@ object BatchClearConversationsByCategory : ClickableFeature() {
             .toSet()
         val initial = if (restored.isEmpty()) setOf(Category.SINGLE, Category.GROUP) else restored
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var selected by remember { mutableStateOf(initial) }
             var permanent by remember { mutableStateOf(permanentDelete) }
             var dndOnly by remember { mutableStateOf(onlyDnd) }

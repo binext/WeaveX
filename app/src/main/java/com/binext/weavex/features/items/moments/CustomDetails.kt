@@ -48,6 +48,7 @@ import com.binext.weavex.ui.utils.EditIcon
 import com.binext.weavex.ui.utils.findViewWhich
 import com.binext.weavex.ui.utils.rootView
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.formatEpoch
@@ -140,7 +141,7 @@ object CustomDetails : ClickableFeature(), WeMomentsContextMenuApi.IMenuItemsPro
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var preciseTimeInput by remember { mutableStateOf(preciseTimeEnabled) }
 
             AlertDialogContent(

@@ -42,7 +42,7 @@ import com.binext.weavex.ui.content.AppearanceSettingsSwitch
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.findViewsWhich
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.isDarkMode
 
@@ -110,7 +110,7 @@ object CenterProfileCard : ClickableFeature(), IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var avatarTopMargin by remember { mutableStateOf(avatarTopMarginPref.toString()) }
             var avatarSize by remember { mutableStateOf(avatarSizePref.toString()) }
             var nameTopMargin by remember { mutableStateOf(nameTopMarginPref.toString()) }

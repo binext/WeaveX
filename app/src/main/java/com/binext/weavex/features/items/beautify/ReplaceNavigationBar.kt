@@ -83,7 +83,7 @@ import com.binext.weavex.ui.content.rememberViewBackdrop
 import com.binext.weavex.ui.utils.InjectedUiTheme
 import com.binext.weavex.ui.utils.LifecycleOwnerProvider
 import com.binext.weavex.ui.utils.setLifecycleOwner
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.reflection.bool
 import com.binext.weavex.utils.reflection.int
 
@@ -598,7 +598,7 @@ object ReplaceNavigationBar : ClickableFeature(), IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var useFloatingInput by remember { mutableStateOf(useFloating) }
             var navHeightInput by remember { mutableIntStateOf(navBarHeightDp) }
             var navGapInput by remember { mutableIntStateOf(navBarBottomGapDp) }

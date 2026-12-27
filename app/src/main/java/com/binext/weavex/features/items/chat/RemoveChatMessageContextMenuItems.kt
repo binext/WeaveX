@@ -17,7 +17,7 @@ import com.binext.weavex.preferences.WePrefs.Companion.prefOption
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 
 @Feature(name = "移除消息菜单项", categories = ["聊天"], description = "从消息的长按菜单中移除指定名称的菜单项")
 object RemoveChatMessageContextMenuItems : ClickableFeature(), IResolveDex {
@@ -61,7 +61,7 @@ object RemoveChatMessageContextMenuItems : ClickableFeature(), IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var removedNames by remember { mutableStateOf(removedItemNames) }
             AlertDialogContent(
                 title = { Text("移除消息菜单项") },

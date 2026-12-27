@@ -24,7 +24,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.showToast
 
 @Feature(
@@ -45,7 +45,7 @@ object LimitGroupMemberNicknameLength : ClickableFeature(), WeChatMessageViewApi
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var value by remember { mutableStateOf(maxNicknameLength.toString()) }
 
             AlertDialogContent(

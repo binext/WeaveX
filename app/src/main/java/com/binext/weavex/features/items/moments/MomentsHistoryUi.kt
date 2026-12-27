@@ -28,7 +28,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.style.WxPalette
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.showToast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,7 +46,7 @@ internal data class MomentsHistoryRow(
 @OptIn(ExperimentalFoundationApi::class)
 internal fun showMomentsHistory(context: ComponentActivity, title: String, account: String, interaction: Boolean,
     load: () -> List<MomentsHistoryRow>, clear: () -> Unit) {
-    showComposeDialog(context) {
+    showSettingsDialog(context) {
         var rows by remember { mutableStateOf(emptyList<MomentsHistoryRow>()) }
         var names by remember { mutableStateOf(emptyMap<String, String>()) }
         var ready by remember { mutableStateOf(false) }

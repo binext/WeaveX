@@ -42,7 +42,7 @@ import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import java.util.concurrent.ConcurrentHashMap
@@ -149,7 +149,7 @@ object AutoLikeMoments : AutoMomentsBase(),
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var mode by remember { mutableIntStateOf(currentMode) }
             var action by remember { mutableIntStateOf(currentAction) }
             var delayInput by remember { mutableStateOf(actionDelayMs.toString()) }
@@ -173,7 +173,7 @@ object AutoLikeMoments : AutoMomentsBase(),
                             MomentsSingleChoice(listOf("黑名单", "白名单"), if (useWhitelist) 1 else 0) { useWhitelist = it == 1 }
                             MomentsEntry(if (useWhitelist) "配置白名单" else "配置黑名单",
                                 "已选 ${if (useWhitelist) whites.size else blacks.size} 人") {
-                                showComposeDialog(context) {
+                                showSettingsDialog(context) {
                                     ContactsSelector(title = "选择好友", contacts = WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups(),
                                         initialSelectedWxIds = if (useWhitelist) whites else blacks, confirmLabel = "确定", onDismiss = onDismiss) { ids ->
                                         if (useWhitelist) whites = ids else blacks = ids

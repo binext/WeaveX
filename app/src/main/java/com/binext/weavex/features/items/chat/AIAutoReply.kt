@@ -53,7 +53,7 @@ import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.strings.isGroupChatWxId
@@ -328,7 +328,7 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var localApiUrl by remember { mutableStateOf(apiUrl) }
             var localApiKey by remember { mutableStateOf(apiKey) }
             var localModel by remember { mutableStateOf(model) }

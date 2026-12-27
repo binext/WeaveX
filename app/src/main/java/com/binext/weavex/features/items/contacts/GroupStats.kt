@@ -22,6 +22,7 @@ import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,7 @@ object GroupStats : ClickableFeature() {
     private const val MAX_MESSAGES = 50000
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var days by remember { mutableStateOf(7) }
             var groups by remember { mutableStateOf<List<IWeContact>>(emptyList()) }
             var result by remember { mutableStateOf<String?>(null) }

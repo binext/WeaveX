@@ -23,7 +23,7 @@ import com.binext.weavex.ui.content.AppearanceSettingsColumn
 import com.binext.weavex.ui.content.AppearanceSettingsSection
 import com.binext.weavex.ui.content.AppearanceSettingsSlider
 import com.binext.weavex.ui.content.Button
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import java.lang.reflect.Modifier
 
@@ -104,7 +104,7 @@ object ApplyDialogBackgroundBlur : ClickableFeature(), IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             AlertDialogContent(
                 title = { Text("对话框窗口级背景模糊") },
                 text = {

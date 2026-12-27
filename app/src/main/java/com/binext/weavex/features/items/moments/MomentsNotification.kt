@@ -50,7 +50,7 @@ import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.items.contacts.HideContacts
 import com.binext.weavex.preferences.WePrefs
 import com.binext.weavex.ui.content.*
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
@@ -373,7 +373,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
     }
 
     private fun editPolicy(context: ComponentActivity, name: String, original: Policy, independent: Boolean, save: (Policy?) -> Unit) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var p by remember { mutableStateOf(original) }
             var own by remember { mutableStateOf(independent) }
             AlertDialogContent(title = { Text(name) }, text = {
@@ -406,7 +406,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
 
     private fun manageFriends(context: ComponentActivity, current: Set<String>, raw: String, defaults: Policy,
         save: (Set<String>, String) -> Unit) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var selected by remember { mutableStateOf(current) }
             var json by remember { mutableStateOf(raw) }
             var query by remember { mutableStateOf("") }
@@ -427,7 +427,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // 顶部概览 + 明确的选人入口；联系人选择器仍沿用项目通用组件。
                     Surface(Modifier.fillMaxWidth().clip(shape).clickable {
-                        showComposeDialog(context) {
+                        showSettingsDialog(context) {
                             ContactsSelector(title = "关注好友", contacts = contacts.values.toList(),
                                 initialSelectedWxIds = selected, confirmLabel = "确定", onDismiss = onDismiss) {
                                 selected = it
@@ -506,7 +506,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var selected by remember { mutableStateOf(targets) }
             var events by remember { mutableStateOf(kinds) }
             var notifyBar by remember { mutableStateOf(bar) }

@@ -43,7 +43,7 @@ import com.binext.weavex.ui.utils.EditIcon
 import com.binext.weavex.ui.utils.ExposurePlus1Icon
 import com.binext.weavex.ui.utils.FormatQuoteIcon
 import com.binext.weavex.ui.utils.dpToPx
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.isDarkMode
 import de.robv.android.xposed.XC_MethodHook
 import com.binext.weavex.utils.android.showToastSuspend
@@ -522,7 +522,7 @@ object SwipeMessageOperations : ClickableFeature(), IResolveDex,
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var useEdit by remember { mutableStateOf(useEditInsteadOfRepeat) }
             var secondary by remember { mutableStateOf(enableSecondary) }
             var swap by remember { mutableStateOf(swapDirections) }

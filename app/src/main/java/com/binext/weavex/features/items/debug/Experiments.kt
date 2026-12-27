@@ -36,6 +36,7 @@ import com.binext.weavex.ui.content.SingleContactSelector
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.ShowComposeDialogScope
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +49,7 @@ object Experiments : ClickableFeature() {
     private const val TAG = "Experiments"
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) { ExperimentDialog() }
+        showSettingsDialog(context) { ExperimentDialog() }
     }
 
     // ── Phase model ──────────────────────────────────────────────────────────

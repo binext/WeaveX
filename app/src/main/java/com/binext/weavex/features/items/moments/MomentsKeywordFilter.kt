@@ -47,7 +47,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.ui.utils.findViewWhich
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
@@ -345,7 +345,7 @@ object MomentsKeywordFilter : ClickableFeature() {
     // ==================== UI ====================
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var localMasterEnabled by remember { mutableStateOf(masterEnabled) }
             var localGroups by remember { mutableStateOf(getKeywordGroups().toMutableList()) }
             var localWhitelist by remember { mutableStateOf(getWhitelistFriends().toMutableSet()) }

@@ -42,6 +42,7 @@ import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import kotlinx.coroutines.runBlocking
@@ -97,7 +98,7 @@ object AutoRepostMoments : AutoMomentsBase(),
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var mode by remember { mutableIntStateOf(currentMode) }
             var delayInput by remember { mutableStateOf(actionDelayMs.toString()) }
             var useWhitelist by remember { mutableStateOf(momentsUseWhitelist) }

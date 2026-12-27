@@ -20,7 +20,7 @@ import com.binext.weavex.preferences.WePrefs.Companion.getBoolOrFalse
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 
 @Feature(name = "重定向微信日志", categories = ["调试"], description = "将微信内部日志打印至模块日志")
@@ -104,7 +104,7 @@ object RedirectHostLogs : ClickableFeature() {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             AlertDialogContent(
                 title = { Text("重定向微信日志") },
                 text = {

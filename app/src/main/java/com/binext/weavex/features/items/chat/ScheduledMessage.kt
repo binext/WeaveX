@@ -100,7 +100,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.fs.KnownPaths
@@ -825,7 +825,7 @@ object ScheduledMessage : ClickableFeature() {
     override fun onClick(context: ComponentActivity) {
         // 打开面板时顺手回收无引用附件，和贴纸/语音面板的清理时机一致，不另外起机制。
         CoroutineScope(Dispatchers.IO).launch { cleanupOrphanMedia() }
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var showAddDialog by remember { mutableStateOf(false) }
             var editingSchedule by remember { mutableStateOf<ScheduleConfig?>(null) }
             var pendingDeletion by remember { mutableStateOf<ScheduleConfig?>(null) }

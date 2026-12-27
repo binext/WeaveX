@@ -28,6 +28,7 @@ import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.android.showToastSuspend
@@ -54,7 +55,7 @@ object BatchAddLabel : ClickableFeature() {
     override fun onClick(context: ComponentActivity) {
         val friends = WeDatabaseApi.getFriends()
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             ContactsSelector(
                 title = "选择要打标签的好友",
                 contacts = friends,

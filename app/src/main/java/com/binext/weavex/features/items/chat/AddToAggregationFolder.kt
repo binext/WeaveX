@@ -20,7 +20,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.FolderAddIcon
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.showToast
 
 @Feature(
@@ -41,7 +41,7 @@ object AddToAggregationFolder : ClickableFeature(), WeConversationContextMenuApi
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var showConfigInput by remember { mutableStateOf(showConfigDialog) }
             AlertDialogContent(
                 title = { Text("添加对话至归拢文件夹") },

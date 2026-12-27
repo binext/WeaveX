@@ -5,6 +5,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,10 +40,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,14 +140,31 @@ internal fun SettingsChoice(
     val accent = MaterialTheme.colorScheme.primary
     val foreground = WxPalette.textPrimary()
     val shape = RoundedCornerShape(50)
-    val action = if (singleChoice) Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        else Modifier.toggleable(selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    // 热区保持 48dp，但不在热区绘制默认灰色 Ripple；仅胶囊本体响应主题色。
+    val action = if (singleChoice) Modifier.selectable(
+        selected = selected, enabled = enabled, role = Role.RadioButton,
+        interactionSource = interactions, indication = null, onClick = onClick,
+    ) else Modifier.toggleable(
+        value = selected, enabled = enabled, role = Role.Checkbox,
+        interactionSource = interactions, indication = null, onValueChange = { onClick() },
+    )
+    val base = SettingsSurfaces.card()
     val background by animateColorAsState(
-        if (selected) accent.copy(alpha = .13f) else SettingsSurfaces.card(),
-        tween(130), label = "SettingsChoiceBackground"
+        lerp(base, accent, when {
+            !enabled -> if (selected) .08f else 0f
+            pressed -> if (selected) .21f else .10f
+            selected -> .13f
+            else -> 0f
+        }),
+        tween(if (pressed) 85 else 150), label = "SettingsChoiceBackground"
     )
     val border by animateColorAsState(
-        if (selected) accent.copy(alpha = .70f) else SettingsSurfaces.divider(),
+        if (enabled && (pressed || focused)) accent.copy(alpha = .90f)
+        else if (selected) accent.copy(alpha = if (enabled) .70f else .35f)
+        else SettingsSurfaces.divider(),
         tween(130), label = "SettingsChoiceBorder"
     )
     Box(

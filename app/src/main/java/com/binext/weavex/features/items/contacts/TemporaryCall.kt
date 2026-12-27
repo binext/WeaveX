@@ -12,7 +12,7 @@ import com.binext.weavex.features.api.ui.WeContactPrefsScreenApi
 import com.binext.weavex.features.core.ClickableFeature
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.ui.content.SingleContactSelector
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 
 /**
@@ -113,7 +113,7 @@ object TemporaryCall : ClickableFeature(), WeContactPrefsScreenApi.IContactInfoP
 
     /** 设置页里的入口：先选群，再进选成员页。 */
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             SingleContactSelector(
                 "临时通话",
                 WeDatabaseApi.getGroups(),

@@ -22,7 +22,7 @@ import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton as UiTextButton
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.android.showToastSuspend
 import kotlinx.coroutines.CoroutineScope
@@ -55,7 +55,7 @@ object ExportChatHistory : ClickableFeature() {
     override fun onClick(context: ComponentActivity) {
         val contacts = WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups()
 
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var selectedWxIds by remember { mutableStateOf(emptySet<String>()) }
             var step by remember { mutableIntStateOf(0) }
             var selectedFormat by remember { mutableStateOf(ExportFormat.TXT) }

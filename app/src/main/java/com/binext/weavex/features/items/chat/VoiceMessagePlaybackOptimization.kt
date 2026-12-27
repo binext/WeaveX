@@ -25,7 +25,7 @@ import com.binext.weavex.ui.content.AppearanceSettingsSection
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.content.m3.RadioButtonWidget
 import com.binext.weavex.ui.content.m3.SegmentedColumn
-import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.reflection.bool
 
@@ -182,7 +182,7 @@ object VoiceMessagePlaybackOptimization : ClickableFeature(), IResolveDex {
     }
 
     override fun onClick(context: ComponentActivity) {
-        showComposeDialog(context) {
+        showSettingsDialog(context) {
             var mode by remember { mutableIntStateOf(playbackMode) }
 
             AlertDialogContent(
