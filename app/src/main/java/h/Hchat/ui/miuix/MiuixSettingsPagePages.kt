@@ -125,7 +125,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.text.BasicTextField
+import com.binext.weavex.ui.content.TextField as SettingsInput
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -1580,16 +1580,13 @@ internal fun ScriptPluginRenameDialog(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     fontSize = 12.sp
                 )
-                BasicTextField(
+                SettingsInput(
                     value = name,
                     onValueChange = { name = it.take(100) },
                     singleLine = true,
                     textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 15.sp),
-                    cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                    accentColor = MiuixTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(MiuixTheme.colorScheme.secondaryVariant)
-                        .padding(horizontal = 12.dp, vertical = 11.dp)
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -2038,7 +2035,8 @@ fun FirstUseAgreementDialog(
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = 14.dp)
                 )
-                BasicTextField(
+                SettingsInput(
+                    accentColor = MiuixTheme.colorScheme.primary,
                     value = input,
                     onValueChange = { input = it },
                     singleLine = true,
@@ -2049,9 +2047,6 @@ fun FirstUseAgreementDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MiuixTheme.colorScheme.secondaryVariant)
-                        .padding(horizontal = 12.dp, vertical = 11.dp)
                 )
                 Row(
                     modifier = Modifier
@@ -5401,7 +5396,8 @@ internal fun InputRow(
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
         Text(text = title, color = if (LocalWcxRuleStyle.current) WxPalette.textPrimary() else MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
         Text(text = summary, color = if (LocalWcxRuleStyle.current) WxPalette.textSecondary() else MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
-        BasicTextField(
+        SettingsInput(
+            accentColor = MiuixTheme.colorScheme.primary,
             value = value,
             onValueChange = onValueChange,
             textStyle = TextStyle(
@@ -5410,9 +5406,6 @@ internal fun InputRow(
             ),
             minLines = minLines,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (LocalWcxRuleStyle.current) WxPalette.pageBackground() else MiuixTheme.colorScheme.secondaryVariant)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
         )
     }
 }
@@ -5497,7 +5490,8 @@ internal fun ColorPickerRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BasicTextField(
+            SettingsInput(
+                accentColor = MiuixTheme.colorScheme.primary,
                 value = value,
                 onValueChange = { onValueChange(it.take(if (allowGradient) 19 else 9)) },
                 textStyle = TextStyle(
@@ -5505,9 +5499,6 @@ internal fun ColorPickerRow(
                     fontSize = 14.sp
                 ),
                 modifier = Modifier.weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.secondaryVariant)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
             )
             if (onReset != null) {
                 Text(
@@ -5852,7 +5843,8 @@ internal fun VariableInputRow(
         if (summary.isNotBlank()) {
             Text(text = summary, color = if (LocalWcxRuleStyle.current) WxPalette.textSecondary() else MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
         }
-        BasicTextField(
+        SettingsInput(
+            accentColor = MiuixTheme.colorScheme.primary,
             value = fieldValue,
             onValueChange = {
                 fieldValue = it
@@ -5864,9 +5856,6 @@ internal fun VariableInputRow(
             ),
             minLines = minLines,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (LocalWcxRuleStyle.current) WxPalette.pageBackground() else MiuixTheme.colorScheme.secondaryVariant)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
         )
         VariableChipRow(
             variables = variables,
@@ -6497,7 +6486,8 @@ internal fun TimeOfDayNumberField(
             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
             textAlign = TextAlign.Center
         )
-        BasicTextField(
+        SettingsInput(
+            accentColor = MiuixTheme.colorScheme.primary,
             value = value,
             onValueChange = { next ->
                 val digits = next.filter { it.isDigit() }.take(2)
@@ -6511,10 +6501,6 @@ internal fun TimeOfDayNumberField(
                 textAlign = TextAlign.Center
             ),
             modifier = Modifier.fillMaxWidth()
-                .height(48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MiuixTheme.colorScheme.surfaceVariant)
-                .padding(horizontal = 8.dp, vertical = 10.dp)
         )
     }
 }

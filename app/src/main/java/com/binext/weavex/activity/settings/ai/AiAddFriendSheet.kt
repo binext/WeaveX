@@ -215,36 +215,14 @@ private fun createProfiles(picked: List<AiFriend>): Int {
 
 @Composable
 private fun SearchBox(query: String, onQueryChange: (String) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(WxPalette.insetSurface())
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = MaterialSymbols.Outlined.Search,
-            contentDescription = null,
-            tint = WxPalette.textTertiary(),
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text("搜索昵称 / 备注 / 微信号", fontSize = 14.sp, color = WxPalette.textTertiary())
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 14.sp, color = WxPalette.textPrimary()),
-                cursorBrush = SolidColor(WxPalette.Primary),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+    com.binext.weavex.ui.content.TextField(
+        value = query, onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+        singleLine = true, shape = RoundedCornerShape(24.dp),
+        placeholder = { Text("搜索昵称 / 备注 / 微信号", fontSize = 14.sp) },
+        leadingIcon = { Icon(MaterialSymbols.Outlined.Search, null, tint = WxPalette.textSecondary(), modifier = Modifier.size(18.dp)) },
+        textStyle = TextStyle(fontSize = 14.sp, color = WxPalette.textPrimary()),
+    )
 }
 
 @Composable

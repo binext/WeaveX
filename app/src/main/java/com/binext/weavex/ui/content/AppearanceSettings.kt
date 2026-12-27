@@ -68,6 +68,7 @@ internal object SettingsSurfaces {
     @Composable fun card() = if (isWxDark()) Color(0xFF1A202B) else Color.White
     @Composable fun group() = if (isWxDark()) Color(0xFF222A37) else Color(0xFFF5F7FB)
     @Composable fun divider() = if (isWxDark()) Color(0xFF303B4B) else Color(0xFFE6EBF2)
+    @Composable fun inputBorder() = if (isWxDark()) Color(0xFF465468) else Color(0xFFDCE4EF)
     @Composable fun secondary() = if (isWxDark()) Color(0xFFA7B4C5) else Color(0xFF59687A)
 }
 

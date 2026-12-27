@@ -29,7 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
+import com.binext.weavex.ui.content.TextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -465,12 +465,12 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             var random by remember { mutableStateOf(original.random) }
             AlertDialogContent(title = { Text("评论规则") }, text = {
                 DefaultColumn(Modifier.verticalScroll(rememberScrollState())) {
-                    androidx.compose.material3.OutlinedTextField(title, { title = it.take(50) }, label = { Text("名称") }, modifier = Modifier.fillMaxWidth())
+                    com.binext.weavex.ui.content.OutlinedTextField(title, { title = it.take(50) }, label = { Text("名称") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     if (!general) {
-                    androidx.compose.material3.OutlinedTextField(words, { words = it.take(1000) }, label = { Text("触发词（逗号或换行分隔）") }, modifier = Modifier.fillMaxWidth())
-                    androidx.compose.material3.OutlinedTextField(excluded, { excluded = it.take(1000) }, label = { Text("排除词") }, modifier = Modifier.fillMaxWidth())
+                    com.binext.weavex.ui.content.OutlinedTextField(words, { words = it.take(1000) }, label = { Text("触发词（逗号或换行分隔）") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
+                    com.binext.weavex.ui.content.OutlinedTextField(excluded, { excluded = it.take(1000) }, label = { Text("排除词") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
                     }
-                    androidx.compose.material3.OutlinedTextField(templates, { templates = it.take(4000) }, label = { Text("评论库（每行一条）") }, modifier = Modifier.fillMaxWidth())
+                    com.binext.weavex.ui.content.OutlinedTextField(templates, { templates = it.take(4000) }, label = { Text("评论库（每行一条）") }, modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 8)
                     MomentsSingleChoice(listOf("随机选择", "顺序循环"), if (random) 0 else 1) { random = it == 0 }
                 }
             }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {

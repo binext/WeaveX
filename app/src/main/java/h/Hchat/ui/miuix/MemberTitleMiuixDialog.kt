@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import com.binext.weavex.ui.content.TextField as SettingsInput
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -262,32 +262,12 @@ object MemberTitleMiuixDialog {
                 fontSize = 13.sp,
                 modifier = Modifier.padding(bottom = 6.dp)
             )
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
+            SettingsInput(
+                value = value, onValueChange = onValueChange, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
                 textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
-                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MiuixTheme.colorScheme.secondaryVariant)
-                    .border(
-                        width = 1.dp,
-                        color = MiuixTheme.colorScheme.primary.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                decorationBox = { innerTextField ->
-                    if (value.isEmpty()) {
-                        Text(
-                            text = placeholder,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            fontSize = 14.sp
-                        )
-                    }
-                    innerTextField()
-                }
+                accentColor = MiuixTheme.colorScheme.primary,
+                placeholder = { Text(placeholder, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 14.sp) },
             )
         }
     }
@@ -330,18 +310,11 @@ object MemberTitleMiuixDialog {
                 }
                 ColorPreviewDot(parts.first)
             }
-            BasicTextField(
-                value = value,
-                onValueChange = { onValueChange(it.take(19)) },
-                singleLine = true,
+            SettingsInput(
+                value = value, onValueChange = { onValueChange(it.take(19)) }, singleLine = true,
                 textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
-                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.secondaryVariant)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                accentColor = MiuixTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             )
         }
         if (expanded) {

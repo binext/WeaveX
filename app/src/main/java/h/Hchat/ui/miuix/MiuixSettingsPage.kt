@@ -2883,12 +2883,15 @@ internal fun rememberPressFeedbackColor(pressed: Boolean): Color {
 
 @Composable
 internal fun HchatMiuixTheme(context: Context, content: @Composable () -> Unit) {
-    val colors = if (isDarkMode(context)) {
+    val dark = isDarkMode(context)
+    val colors = if (dark) {
         darkColorScheme()
     } else {
         lightColorScheme()
     }
-    MiuixTheme(colors = colors, content = content)
+    CompositionLocalProvider(com.binext.weavex.ui.style.LocalWxDarkMode provides dark) {
+        MiuixTheme(colors = colors, content = content)
+    }
 }
 
 @OptIn(ExperimentalAnimationApi::class)
@@ -3400,9 +3403,10 @@ internal fun SearchBarSurface(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(MiuixTheme.colorScheme.secondaryVariant)
+            .background(com.binext.weavex.ui.content.SettingsSurfaces.card())
+            .border(1.dp, com.binext.weavex.ui.content.SettingsSurfaces.inputBorder(), RoundedCornerShape(24.dp))
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically

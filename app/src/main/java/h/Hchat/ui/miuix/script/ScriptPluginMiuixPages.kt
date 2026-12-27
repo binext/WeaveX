@@ -39,7 +39,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicTextField
+import com.binext.weavex.ui.content.TextField as SettingsInput
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1714,16 +1714,13 @@ private fun ScriptPluginRenameDialog(
                     color = ColorosTheme.tokens.textSecondary,
                     fontSize = 12.sp
                 )
-                BasicTextField(
+                SettingsInput(
                     value = name,
                     onValueChange = { name = it.take(100) },
                     singleLine = true,
                     textStyle = TextStyle(color = ColorosTheme.tokens.textPrimary, fontSize = 15.sp),
-                    cursorBrush = SolidColor(ColorosTheme.tokens.accent),
+                    accentColor = ColorosTheme.tokens.accent,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ColorosTheme.tokens.bgSearchbar)
-                        .padding(horizontal = 12.dp, vertical = 11.dp)
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -2188,7 +2185,7 @@ fun FirstUseAgreementDialog(
                     fontSize = 12.sp,
                     modifier = Modifier.padding(top = 14.dp)
                 )
-                BasicTextField(
+                SettingsInput(
                     value = input,
                     onValueChange = { input = it },
                     singleLine = true,
@@ -2199,9 +2196,6 @@ fun FirstUseAgreementDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ColorosTheme.tokens.bgSearchbar)
-                        .padding(horizontal = 12.dp, vertical = 11.dp)
                 )
                 Row(
                     modifier = Modifier
@@ -2741,7 +2735,7 @@ private fun MarketServerDialog(
                     color = ColorosTheme.tokens.textPrimary,
                     fontWeight = FontWeight.Medium,
                 )
-                BasicTextField(
+                SettingsInput(
                     value = custom,
                     onValueChange = {
                         custom = it.take(200)
@@ -2749,11 +2743,8 @@ private fun MarketServerDialog(
                     },
                     singleLine = true,
                     textStyle = TextStyle(color = ColorosTheme.tokens.textPrimary, fontSize = 14.sp),
-                    cursorBrush = SolidColor(ColorosTheme.tokens.accent),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(ColorosTheme.tokens.bgSearchbar)
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                    accentColor = ColorosTheme.tokens.accent,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -2991,25 +2982,12 @@ internal fun SearchBarSurface(
     onQueryChange: (String) -> Unit,
 ) {
     val t = ColorosTheme.tokens
-    BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
+    SettingsInput(
+        value = query, onValueChange = onQueryChange, singleLine = true,
         textStyle = TextStyle(color = t.textPrimary, fontSize = 15.sp),
-        cursorBrush = SolidColor(t.accent),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(t.bgSearchbar)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        decorationBox = { inner ->
-            Box {
-                if (query.isEmpty()) {
-                    Text(text = placeholder, fontSize = 15.sp, color = t.textTertiary)
-                }
-                inner()
-            }
-        },
+        accentColor = t.accent, modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        placeholder = { Text(text = placeholder, fontSize = 15.sp, color = t.textTertiary) },
     )
 }
 
@@ -4426,33 +4404,15 @@ private fun PluginMarketDetailDialog(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                         )
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(ColorosTheme.tokens.bgPage)
-                                .padding(horizontal = 10.dp, vertical = 9.dp)
-                        ) {
-                            if (replyDraft.isBlank()) {
-                                Text(
-                                    text = "回复 ${activeReply.userNickname.ifBlank { "微信用户" }}",
-                                    color = ColorosTheme.tokens.textSecondary,
-                                    fontSize = 14.sp
-                                )
-                            }
-                            BasicTextField(
-                                value = replyDraft,
-                                onValueChange = { replyDraft = it.take(1000) },
-                                enabled = !submittingComment,
-                                minLines = 1,
-                                maxLines = 4,
-                                textStyle = TextStyle(
-                                    color = ColorosTheme.tokens.textPrimary,
-                                    fontSize = 14.sp
-                                ),
-                                cursorBrush = SolidColor(ColorosTheme.tokens.accent),
-                                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
-                            )
-                        }
+                        SettingsInput(
+                            value = replyDraft,
+                            onValueChange = { replyDraft = it.take(1000) },
+                            enabled = !submittingComment, minLines = 1, maxLines = 4,
+                            textStyle = TextStyle(color = ColorosTheme.tokens.textPrimary, fontSize = 14.sp),
+                            accentColor = ColorosTheme.tokens.accent,
+                            placeholder = { Text("回复 ${activeReply.userNickname.ifBlank { "微信用户" }}", fontSize = 14.sp, color = ColorosTheme.tokens.textSecondary) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(focusRequester),
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -4684,30 +4644,16 @@ private fun PluginMarketSocialSection(
         fontSize = 12.sp,
         modifier = Modifier.padding(top = 10.dp)
     )
-    BasicTextField(
+    SettingsInput(
         value = commentDraft,
         onValueChange = onCommentDraftChanged,
         enabled = enabled && currentUserWxId.isNotBlank() && !submittingComment,
         minLines = 2,
         maxLines = 4,
         textStyle = TextStyle(color = ColorosTheme.tokens.textPrimary, fontSize = 14.sp),
-        cursorBrush = SolidColor(ColorosTheme.tokens.accent),
-        decorationBox = { innerTextField ->
-            Box(contentAlignment = Alignment.TopStart) {
-                if (commentDraft.isBlank()) {
-                    Text(
-                        text = if (currentUserWxId.isBlank()) "当前微信账号资料尚未就绪" else "填写评论内容",
-                        color = ColorosTheme.tokens.textSecondary,
-                        fontSize = 14.sp
-                    )
-                }
-                innerTextField()
-            }
-        },
+        accentColor = ColorosTheme.tokens.accent,
+        placeholder = { Text(text = if (currentUserWxId.isBlank()) "当前微信账号资料尚未就绪" else "填写评论内容", color = ColorosTheme.tokens.textSecondary, fontSize = 14.sp) },
         modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(ColorosTheme.tokens.bgSearchbar)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
     )
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -5240,17 +5186,14 @@ private fun PluginMarketUploadRow(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
             )
-            BasicTextField(
+            SettingsInput(
                 value = remoteName,
                 onValueChange = onRemoteNameChange,
                 enabled = enabled,
                 singleLine = true,
                 textStyle = TextStyle(color = ColorosTheme.tokens.textPrimary, fontSize = 14.sp),
-                cursorBrush = SolidColor(ColorosTheme.tokens.accent),
+                accentColor = ColorosTheme.tokens.accent,
                 modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ColorosTheme.tokens.bgSearchbar)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
             )
             Text(
                 text = "更新说明",
@@ -5258,30 +5201,16 @@ private fun PluginMarketUploadRow(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 8.dp)
             )
-            BasicTextField(
+            SettingsInput(
                 value = releaseNotes,
                 onValueChange = onReleaseNotesChange,
                 enabled = enabled,
                 minLines = 2,
                 maxLines = 3,
                 textStyle = TextStyle(color = ColorosTheme.tokens.textPrimary, fontSize = 14.sp),
-                cursorBrush = SolidColor(ColorosTheme.tokens.accent),
-                decorationBox = { innerTextField ->
-                    Box(contentAlignment = Alignment.TopStart) {
-                        if (releaseNotes.isBlank()) {
-                            Text(
-                                text = "填写本次版本的更新内容",
-                                color = ColorosTheme.tokens.textSecondary,
-                                fontSize = 14.sp
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
+                accentColor = ColorosTheme.tokens.accent,
+                placeholder = { Text(text = "填写本次版本的更新内容", color = ColorosTheme.tokens.textSecondary, fontSize = 14.sp) },
                 modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ColorosTheme.tokens.bgSearchbar)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),

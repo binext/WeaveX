@@ -362,29 +362,13 @@ fun AiTextInput(
     singleLine: Boolean = true,
     minHeight: Int = 0,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(WxPalette.insetSurface())
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .then(if (minHeight > 0) Modifier.height(minHeight.dp) else Modifier),
-    ) {
-        if (value.isEmpty() && placeholder.isNotEmpty()) {
-            Text(placeholder, fontSize = 14.sp, color = WxPalette.textTertiary())
-        }
-        androidx.compose.foundation.text.BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = singleLine,
-            textStyle = androidx.compose.ui.text.TextStyle(
-                fontSize = 14.sp,
-                color = WxPalette.textPrimary(),
-            ),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(WxPalette.Primary),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    com.binext.weavex.ui.content.TextField(
+        value = value, onValueChange = onValueChange, modifier = Modifier.fillMaxWidth(),
+        placeholder = if (placeholder.isNotEmpty()) ({ Text(placeholder, fontSize = 14.sp) }) else null,
+        singleLine = singleLine,
+        fieldMinHeight = minHeight.coerceAtLeast(48).dp,
+        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = WxPalette.textPrimary()),
+    )
 }
 
 /**

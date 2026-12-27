@@ -395,7 +395,7 @@ object TabTheme : ClickableFeature() {
                     text = {
                         DefaultColumn {
                             Text("主题名称", style = MaterialTheme.typography.labelLarge)
-                            androidx.compose.material3.OutlinedTextField(
+                            com.binext.weavex.ui.content.OutlinedTextField(
                                 value = saveName,
                                 onValueChange = { saveName = it },
                                 modifier = Modifier.fillMaxWidth()

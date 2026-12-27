@@ -14491,33 +14491,15 @@ internal fun PluginMarketDetailDialog(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                         )
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MiuixTheme.colorScheme.background)
-                                .padding(horizontal = 10.dp, vertical = 9.dp)
-                        ) {
-                            if (replyDraft.isBlank()) {
-                                Text(
-                                    text = "回复 ${activeReply.userNickname.ifBlank { "微信用户" }}",
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    fontSize = 14.sp
-                                )
-                            }
-                            BasicTextField(
-                                value = replyDraft,
-                                onValueChange = { replyDraft = it.take(1000) },
-                                enabled = !submittingComment,
-                                minLines = 1,
-                                maxLines = 4,
-                                textStyle = TextStyle(
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    fontSize = 14.sp
-                                ),
-                                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
-                            )
-                        }
+                        com.binext.weavex.ui.content.TextField(
+                            value = replyDraft,
+                            onValueChange = { replyDraft = it.take(1000) },
+                            enabled = !submittingComment, minLines = 1, maxLines = 4,
+                            textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
+                            accentColor = MiuixTheme.colorScheme.primary,
+                            placeholder = { Text("回复 ${activeReply.userNickname.ifBlank { "微信用户" }}", fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(focusRequester),
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -14749,30 +14731,14 @@ internal fun PluginMarketSocialSection(
         fontSize = 12.sp,
         modifier = Modifier.padding(top = 10.dp)
     )
-    BasicTextField(
-        value = commentDraft,
-        onValueChange = onCommentDraftChanged,
+    com.binext.weavex.ui.content.TextField(
+        value = commentDraft, onValueChange = onCommentDraftChanged,
         enabled = enabled && currentUserWxId.isNotBlank() && !submittingComment,
-        minLines = 2,
-        maxLines = 4,
+        minLines = 2, maxLines = 4,
         textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
-        cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-        decorationBox = { innerTextField ->
-            Box(contentAlignment = Alignment.TopStart) {
-                if (commentDraft.isBlank()) {
-                    Text(
-                        text = if (currentUserWxId.isBlank()) "当前微信账号资料尚未就绪" else "填写评论内容",
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontSize = 14.sp
-                    )
-                }
-                innerTextField()
-            }
-        },
-        modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(MiuixTheme.colorScheme.secondaryVariant)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+        accentColor = MiuixTheme.colorScheme.primary,
+        placeholder = { Text(if (currentUserWxId.isBlank()) "当前微信账号资料尚未就绪" else "填写评论内容", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 14.sp) },
+        modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
     )
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -15305,17 +15271,11 @@ internal fun PluginMarketUploadRow(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 4.dp)
             )
-            BasicTextField(
-                value = remoteName,
-                onValueChange = onRemoteNameChange,
-                enabled = enabled,
-                singleLine = true,
+            com.binext.weavex.ui.content.TextField(
+                value = remoteName, onValueChange = onRemoteNameChange, enabled = enabled, singleLine = true,
                 textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
-                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.secondaryVariant)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                accentColor = MiuixTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
             )
             Text(
                 text = "更新说明",
@@ -15323,30 +15283,13 @@ internal fun PluginMarketUploadRow(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(start = 4.dp, top = 8.dp)
             )
-            BasicTextField(
-                value = releaseNotes,
-                onValueChange = onReleaseNotesChange,
-                enabled = enabled,
-                minLines = 2,
-                maxLines = 3,
+            com.binext.weavex.ui.content.TextField(
+                value = releaseNotes, onValueChange = onReleaseNotesChange, enabled = enabled,
+                minLines = 2, maxLines = 3,
                 textStyle = TextStyle(color = MiuixTheme.colorScheme.onSurface, fontSize = 14.sp),
-                cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                decorationBox = { innerTextField ->
-                    Box(contentAlignment = Alignment.TopStart) {
-                        if (releaseNotes.isBlank()) {
-                            Text(
-                                text = "填写本次版本的更新内容",
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                fontSize = 14.sp
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MiuixTheme.colorScheme.secondaryVariant)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                accentColor = MiuixTheme.colorScheme.primary,
+                placeholder = { Text("填写本次版本的更新内容", fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary) },
+                modifier = Modifier.fillMaxWidth().padding(top = 5.dp),
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),

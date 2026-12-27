@@ -988,31 +988,14 @@ private fun StyleEditor(
         lineHeight = 16.sp,
     )
 
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(WxPalette.insetSurface())
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
-        if (text.isEmpty()) {
-            Text(
-                "还没有归纳。跑一次全量整理，或在下面自己写一段。",
-                fontSize = 14.sp,
-                color = WxPalette.textTertiary(),
-                lineHeight = 21.sp,
-            )
-        }
-        BasicTextField(
-            value = text,
-            onValueChange = { text = it },
-            textStyle = TextStyle(fontSize = 14.sp, color = WxPalette.textPrimary(), lineHeight = 21.sp),
-            cursorBrush = SolidColor(WxPalette.Primary),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 180.dp),
-        )
-    }
+    com.binext.weavex.ui.content.TextField(
+        value = text, onValueChange = { text = it },
+        modifier = Modifier.fillMaxWidth(),
+        textStyle = TextStyle(fontSize = 14.sp, color = WxPalette.textPrimary(), lineHeight = 21.sp),
+        placeholder = { Text("还没有归纳。跑一次全量整理，或在下面自己写一段。", fontSize = 14.sp, lineHeight = 21.sp) },
+        fieldMinHeight = 200.dp,
+        minLines = 4,
+    )
 
     Row(
         modifier = Modifier.fillMaxWidth(),

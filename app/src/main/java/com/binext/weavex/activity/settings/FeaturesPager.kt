@@ -38,7 +38,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
+import com.binext.weavex.ui.content.SearchField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.LocalDate
@@ -121,31 +121,13 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
 
     MiuixListScaffold(title = "功能") {
         item {
-            TextField(
+            SearchField(
                 state = queryState,
-                modifier = Modifier
-                    .padding(top = 12.dp)
-                    .fillMaxWidth(),
+                modifier = Modifier.padding(top = 12.dp).fillMaxWidth(),
                 label = "搜索功能",
-                leadingIcon = {
-                    Icon(
-                        imageVector = MaterialSymbols.Outlined.Search,
-                        contentDescription = null,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                },
-                trailingIcon = {
-                    if (searching) {
-                        IconButton(onClick = { queryState.clearText() }) {
-                            Icon(
-                                imageVector = MaterialSymbols.Outlined.Close,
-                                contentDescription = "Clear query",
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                    }
-                },
+                closeDescription = "清除搜索",
+                showClose = searching,
+                onClose = { queryState.clearText() },
             )
         }
 

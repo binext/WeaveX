@@ -93,7 +93,7 @@ import com.binext.weavex.ui.style.GradientIcon
 import com.binext.weavex.ui.style.fxReveal
 import com.binext.weavex.ui.style.rememberGrowNumber
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.TextField
+import com.binext.weavex.ui.content.SearchField
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.clearText
 import com.composables.icons.materialsymbols.outlined.Search
@@ -834,32 +834,15 @@ private fun FeatureSearchBox(
             }
         } else {
             val state = rememberTextFieldState(query)
-            TextField(
+            SearchField(
                 state = state,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 label = "搜索功能（名称 / 说明）",
-                leadingIcon = {
-                    Icon(
-                        imageVector = MaterialSymbols.Outlined.Search,
-                        contentDescription = null,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        tint = WxPalette.textSecondary(),
-                    )
-                },
-                trailingIcon = {
-                    IconButton(onClick = {
-                        state.clearText()
-                        onQueryChange("")
-                        expanded = false
-                    }) {
-                        Icon(
-                            imageVector = MaterialSymbols.Outlined.Close,
-                            contentDescription = "收起搜索",
-                            tint = WxPalette.textSecondary(),
-                        )
-                    }
+                closeDescription = "收起搜索",
+                onClose = {
+                    state.clearText()
+                    onQueryChange("")
+                    expanded = false
                 },
             )
             // 文本变化同步到外部状态

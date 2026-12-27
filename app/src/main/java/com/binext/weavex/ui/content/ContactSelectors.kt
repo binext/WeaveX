@@ -1019,14 +1019,14 @@ private fun ContactPickerSearch(value: String, onValueChange: (String) -> Unit, 
         onValueChange = onValueChange,
         modifier = modifier.onFocusChanged { focused = it.isFocused }
             .clip(shape)
-            .background(WxPalette.textPrimary().copy(alpha = 0.05f).compositeOver(WxPalette.cardBackground()))
-            .border(1.dp, if (focused) colors.primary.copy(alpha = 0.7f) else colors.outlineVariant, shape),
+            .background(SettingsSurfaces.card())
+            .border(1.dp, if (focused) colors.primary.copy(alpha = 0.7f) else SettingsSurfaces.inputBorder(), shape),
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
         cursorBrush = SolidColor(colors.primary),
         singleLine = true,
         decorationBox = { input ->
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 10.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

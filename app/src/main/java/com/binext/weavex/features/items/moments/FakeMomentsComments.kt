@@ -200,7 +200,7 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
+                            com.binext.weavex.ui.content.OutlinedTextField(
                                 value = draft,
                                 onValueChange = { draft = it },
                                 placeholder = { Text("新增一条评论语") },
@@ -223,7 +223,7 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
                         }
 
                         if (showImport) {
-                            OutlinedTextField(
+                            com.binext.weavex.ui.content.OutlinedTextField(
                                 value = importText,
                                 onValueChange = { importText = it },
                                 placeholder = { Text("一行一条，粘贴后点导入") },

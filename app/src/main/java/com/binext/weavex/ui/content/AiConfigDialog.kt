@@ -1308,32 +1308,13 @@ fun AiInputField(
     placeholder: String,
     onChange: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, fontSize = 12.sp, color = WxPalette.textSecondary())
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(WxPalette.insetSurface())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            if (value.isEmpty() && placeholder.isNotEmpty()) {
-                Text(placeholder, fontSize = 14.sp, color = WxPalette.textTertiary())
-            }
-            // 多行显示：长文本以前只能看到第一行开头，后面被截断又没法滑。
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = false,
-                maxLines = 4,
-                textStyle = TextStyle(fontSize = 14.sp, color = WxPalette.textPrimary()),
-                cursorBrush = SolidColor(WxPalette.Primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 96.dp),
-            )
-        }
-    }
+    TextField(
+        value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(),
+        label = { Text(label, fontSize = 12.sp) },
+        placeholder = if (placeholder.isNotEmpty()) ({ Text(placeholder, fontSize = 14.sp) }) else null,
+        singleLine = false, maxLines = 4,
+        textStyle = TextStyle(fontSize = 14.sp, color = WxPalette.textPrimary()),
+    )
 }
 
 /** 密码输入：可切换明文，默认密文。 */
@@ -1345,29 +1326,14 @@ private fun CfgSecretField(
     visible: Boolean,
     onChange: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, fontSize = 12.sp, color = WxPalette.textSecondary())
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(WxPalette.insetSurface())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            if (value.isEmpty() && placeholder.isNotEmpty()) {
-                Text(placeholder, fontSize = 14.sp, color = WxPalette.textTertiary())
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 14.sp, color = WxPalette.textPrimary()),
-                cursorBrush = SolidColor(WxPalette.Primary),
-                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+    TextField(
+        value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(),
+        label = { Text(label, fontSize = 12.sp) },
+        placeholder = if (placeholder.isNotEmpty()) ({ Text(placeholder, fontSize = 14.sp) }) else null,
+        singleLine = true,
+        textStyle = TextStyle(fontSize = 14.sp, color = WxPalette.textPrimary()),
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+    )
 }
 
 @Composable
