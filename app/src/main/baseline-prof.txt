@@ -1,0 +1,23 @@
+# ====================================================================
+# XPOSED ENTRY POINTS (Critical Startup)
+# ====================================================================
+Lcom/binext/weavex/loader/entry/lsp10x/Lsp10xUnifiedHookEntry;
+Lcom/binext/weavex/loader/entry/xp51/Xp51HookEntry;
+
+# ====================================================================
+# CORE APIs & INTERNAL HOOKING INTERFACES
+# ====================================================================
+Lcom/binext/weavex/features/api/core/WeAppMsgApi;
+Lcom/binext/weavex/features/api/core/WeConversationApi;
+Lcom/binext/weavex/features/api/core/WeDatabaseApi;
+Lcom/binext/weavex/features/api/core/WeDatabaseListenerApi;
+Lcom/binext/weavex/features/api/core/WeMessageApi;
+Lcom/binext/weavex/features/api/core/WeServiceApi;
+Lcom/binext/weavex/features/api/core/WeUnsafeApi;
+
+# ====================================================================
+# NETWORK APIs & LISTENERS
+# ====================================================================
+Lcom/binext/weavex/features/api/net/WeNetSceneApi;
+Lcom/binext/weavex/features/api/net/WePacketHelper;
+Lcom/binext/weavex/features/api/net/listener/WePacketDispatcher;

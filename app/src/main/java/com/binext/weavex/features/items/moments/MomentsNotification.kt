@@ -1,0 +1,567 @@
+package com.binext.weavex.features.items.moments
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.ContentValues
+import com.binext.weavex.features.api.core.WeDatabaseListenerApi
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
+import com.binext.weavex.ui.style.WxPalette
+import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.outlined.Add
+import com.composables.icons.materialsymbols.outlined.Chevron_right
+import com.composables.icons.materialsymbols.outlined.Search
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.binext.weavex.features.api.core.WeApi
+import com.binext.weavex.features.api.core.WeDatabaseApi
+import com.binext.weavex.features.api.ui.WeMomentsApi
+import com.binext.weavex.features.core.ClickableFeature
+import com.binext.weavex.features.core.Feature
+import com.binext.weavex.features.items.contacts.HideContacts
+import com.binext.weavex.preferences.WePrefs
+import com.binext.weavex.ui.content.*
+import com.binext.weavex.ui.utils.showComposeDialog
+import com.binext.weavex.utils.HostInfo
+import com.binext.weavex.utils.WeLogger
+import com.binext.weavex.utils.android.showToast
+import dev.ujhhgtg.reflekt.reflekt
+import org.json.JSONObject
+import java.time.LocalTime
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+
+@Feature(name = "通知提醒", categories = ["朋友圈"], description = "关注好友发布、点赞及评论的独立通知")
+object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener, WeMomentsApi.InteractionListener, WeDatabaseListenerApi.ISuccessfulInsertListener {
+    private const val TAG = "MomentsNotification"
+    private const val MAX_EVENT_AGE = 86400L
+    private const val CHANNEL_PREFIX = "weavex_moments_follow_"
+    private enum class Kind(val label: String) {
+        POST("好友发布新动态"), MY_LIKE("点赞我的动态"), MY_COMMENT("评论我的动态"),
+        RELATED_LIKE("点赞我互动过的动态"), RELATED_COMMENT("评论我互动过的动态"), REPLY("直接回复我的评论")
+    }
+    private val gen = AtomicLong()
+    private val queued = ConcurrentHashMap.newKeySet<String>()
+    private val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(128),
+        { r -> Thread(r, "MomentsNotificationWorker") }).apply { allowCoreThreadTimeOut(true) }
+    private var targets by WePrefs.prefOption("moments_notification_targets", emptySet())
+    private var kinds by WePrefs.prefOption("moments_notification_kinds", Kind.entries.map { it.name }.toSet())
+    private var bar by WePrefs.prefOption("moments_notification_bar", true)
+    private var overrides by WePrefs.prefOption("moments_notification_overrides", "{}")
+    private var manualOnly by WePrefs.prefOption("moments_notification_manual_only", false)
+    private data class Policy(val events: Set<String>, val bar: Boolean, val play: Boolean, val vibrate: Boolean, val start: String, val end: String)
+    private fun decodePolicy(o: JSONObject?, default: Policy): Policy {
+        if (o == null) return default
+        val a = o.optJSONArray("events") ?: return default
+        return Policy((0 until a.length()).map { a.optString(it) }.toSet(), o.optBoolean("bar", true),
+            o.optBoolean("sound", true), o.optBoolean("vibration"), o.optString("start"), o.optString("end"))
+    }
+    private fun encodePolicy(p: Policy) = JSONObject().put("events", org.json.JSONArray(p.events.toList()))
+        .put("bar", p.bar).put("sound", p.play).put("vibration", p.vibrate).put("start", p.start).put("end", p.end)
+    private fun policy(actor: String) = decodePolicy(runCatching { JSONObject(overrides).optJSONObject(actor) }.getOrNull(),
+        Policy(kinds, bar, sound, vibration, from, until))
+    private var sound by WePrefs.prefOption("moments_notification_sound", true)
+    private var vibration by WePrefs.prefOption("moments_notification_vibrate", false)
+    private var from by WePrefs.prefOption("moments_notification_start", "")
+    private var until by WePrefs.prefOption("moments_notification_end", "")
+    private var showText by WePrefs.prefOption("moments_notification_text", false)
+    private fun now() = System.currentTimeMillis() / 1000L
+    private fun startKey(account: String) = "moments_notification_start_$account"
+    private fun pendingKey(account: String) = "moments_notification_reset_$account"
+    private fun followKey(account: String) = "moments_notification_follow_$account"
+    private fun dedupKey(account: String) = "moments_notification_seen_$account"
+
+    @Synchronized
+    private fun boundary(account: String): Long {
+        if (account.isBlank()) return 0L
+        val k = startKey(account)
+        val saved = WePrefs.getLongOrDef(k, 0L)
+        if (saved > 0 && !WePrefs.getBoolOrFalse(pendingKey(account))) return saved
+        val current = now()
+        WePrefs.putLong(k, current)
+        if (WePrefs.getLongOrDef(k, 0L) != current) return 0
+        WePrefs.remove(pendingKey(account))
+        return current
+    }
+
+    @Synchronized
+    private fun followBoundary(account: String, owner: String): Long = runCatching {
+        val key = followKey(account)
+        val map = JSONObject(WePrefs.getStringOrDef(key, "{}"))
+        val saved = map.optLong(owner, 0)
+        if (saved > 0) return saved
+        val current = now()
+        map.put(owner, current)
+        val raw = map.toString()
+        WePrefs.putString(key, raw)
+        if (WePrefs.getString(key) == raw) current else 0L
+    }.getOrDefault(0L)
+
+    @Synchronized
+    private fun updateFollow(account: String, selected: Set<String>) {
+        if (account.isBlank()) return
+        runCatching {
+            val key = followKey(account)
+            val old = JSONObject(WePrefs.getStringOrDef(key, "{}"))
+            val map = JSONObject()
+            selected.forEach { map.put(it, old.optLong(it, 0).takeIf { n -> n > 0 } ?: now()) }
+            WePrefs.putString(key, map.toString())
+        }
+    }
+
+    override fun onEnable() {
+        val account = WeApi.selfWxId
+        boundary(account)
+        updateFollow(account, targets)
+        WeMomentsApi.addPostStoredListener(this)
+        WeMomentsApi.addInteractionListener(this)
+        WeDatabaseListenerApi.addListener(this)
+    }
+    override fun onDisable() {
+        gen.incrementAndGet()
+        WeMomentsApi.removePostStoredListener(this)
+        WeMomentsApi.removeInteractionListener(this)
+        WeDatabaseListenerApi.removeListener(this)
+        val account = WeApi.selfWxId
+        if (account.isNotBlank()) WePrefs.putBool(pendingKey(account), true)
+    }
+    internal fun wantsRefresh() = isActive && isEnabled && targets.any { policy(it).events.isNotEmpty() }
+
+    private fun enqueue(id: String, block: (String, Long) -> Unit) {
+        val account = WeApi.selfWxId
+        val token = gen.get()
+        val key = "$account:$token:$id"
+        if (!isActive || !isEnabled || account.isBlank() || !queued.add(key)) return
+        try {
+            worker.execute {
+                try { if (active(account, token)) block(account, token) }
+                catch (e: Exception) { WeLogger.w(TAG, "通知提醒处理失败", e) }
+                finally { queued.remove(key) }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) { queued.remove(key) }
+    }
+    private fun active(account: String, token: Long) = isActive && isEnabled && account == WeApi.selfWxId && gen.get() == token
+
+    private fun eligible(account: String, actor: String, time: Long): Boolean {
+        if (actor == account || actor !in targets || HideContacts.isHiddenNow(actor) || actor.endsWith("@stranger")) return false
+        if (WeDatabaseApi.getFriend(actor)?.wxId != actor) return false
+        val enabledAt = boundary(account)
+        val followingAt = followBoundary(account, actor)
+        if (enabledAt <= 0 || followingAt <= 0 || time <= maxOf(enabledAt, followingAt) ||
+            time > now() || now() - time > MAX_EVENT_AGE) return false
+        val p = policy(actor)
+        val rule = MomentsInteractionRules("", "", emptySet(), p.start, p.end, 0, 0)
+        val eventClock = java.time.Instant.ofEpochSecond(time).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+        return rule.skip(null, false, LocalTime.now(), now()) == null &&
+            rule.skip(null, false, eventClock, time) == null
+    }
+
+    private fun validInfo(account: String, id: Long): Any? {
+        val info = WeMomentsApi.getSnsInfoBySnsId(id) ?: return null
+        val owner = WeMomentsApi.getOwnerWxId(info).orEmpty()
+        if (owner.isBlank() || HideContacts.isHiddenNow(owner) || owner.endsWith("@stranger") ||
+            WeMomentsApi.isAd(info) || WeMomentsApi.isDieItem(info) || WeMomentsApi.isWaitPost(info) ||
+            AntiMomentsDelete.wasIntercepted(account, id) ||
+            (owner != account && !WeMomentsApi.isSourceExist(info, 2))) return null
+        return info
+    }
+
+    override fun onStored(snsId: Long) {
+        enqueue("post:$snsId") { account, token ->
+            val info = validInfo(account, snsId) ?: return@enqueue
+            val owner = WeMomentsApi.getOwnerWxId(info).orEmpty()
+            val proto = WeMomentsApi.getTimelineProto(info) ?: return@enqueue
+            if (proto.contentDesc.orEmpty().contains(AntiMomentsDelete.INTERCEPT_MARKER)) return@enqueue
+            if (Kind.POST.name !in policy(owner).events || !eligible(account, owner, proto.createTime.toLong())) return@enqueue
+            if (active(account, token)) publish(account, owner, Kind.POST, "post:$snsId",
+                proto.createTime.toLong(), proto.contentDesc.orEmpty(), snsId, owner, WeMomentsApi.momentSummary(info))
+        }
+    }
+
+    private fun actor(entry: Any) = entry.reflekt().firstFieldOrNull { name = "d" }?.get() as? String
+    private fun time(entry: Any) = (entry.reflekt().firstFieldOrNull { name = "i" }?.get() as? Int)?.toLong() ?: 0
+    private fun cid(entry: Any) = (entry.reflekt().firstFieldOrNull { name = "m" }?.get() as? Int)?.toLong() ?: 0
+    private fun content(entry: Any) = entry.reflekt().firstFieldOrNull { name = "h" }?.get() as? String
+    private fun retained(entry: Any) = content(entry).orEmpty().contains(AntiMomentsDelete.INTERCEPT_MARKER)
+
+    // 原生同步优先；成功入库兜底仅在与实际 SNS 列表交叉验证后提示。
+    override fun onSuccessfulInsert(table: String, values: ContentValues) {
+        if (!table.equals("SnsComment", true) || HostInfo.versionCode !in setOf(3220L, 3240L)) return
+        val sender = values.getAsString("talker") ?: return
+        if (sender !in targets) return
+        val id = values.getAsLong("snsID") ?: return
+        val type = values.getAsInteger("type") ?: return
+        val time = values.getAsLong("createTime") ?: return
+        val cid = values.getAsLong("commentSvrID") ?: 0L
+        if (type !in 1..2 || id == 0L || time <= 0L) return
+        val account = WeApi.selfWxId
+        val token = gen.get()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (active(account, token)) dispatchInteraction(WeMomentsApi.InteractionEvent(id, sender, type, time, cid, null, 0L), true)
+        }, 1500L)
+    }
+
+    override fun onInteraction(event: WeMomentsApi.InteractionEvent) = dispatchInteraction(event, false)
+
+    private fun dispatchInteraction(event: WeMomentsApi.InteractionEvent, fallback: Boolean) {
+        if (event.actor !in targets || event.type !in 1..2) return
+        enqueue("${if (fallback) "fallback" else "action"}:${event.snsId}:${event.actor}:${event.type}:${event.time}:${event.commentId}") { account, token ->
+            if (!eligible(account, event.actor, event.time)) return@enqueue
+            val info = validInfo(account, event.snsId) ?: return@enqueue
+            val owner = WeMomentsApi.getOwnerWxId(info).orEmpty()
+            if (FakeMomentsComments.isActive || FakeMomentsLikes.isActive) return@enqueue
+            val obj = WeMomentsApi.readSnsObject(info) ?: return@enqueue
+            if (obj.Username != owner) return@enqueue
+            val likes = obj.LikeUserList.orEmpty()
+            val comments = obj.CommentUserList.orEmpty()
+            val eventEntry = (if (event.type == 1) likes else comments).firstOrNull {
+                actor(it) == event.actor && time(it) == event.time && !retained(it) &&
+                    (event.type == 1 || event.commentId != 0L && cid(it) == event.commentId)
+            } ?: return@enqueue
+            // 仅在原生同步与真实入库列表一致时判定；本人既往互动发生时间必须早于通知事件。
+            val canUseComment = !manualOnly || !MomentsInteractionLedger.hasCommentClaim(account, event.snsId)
+            val canUseLike = !manualOnly || MomentsInteractionLedger.likeState(account, event.snsId) == null
+            val ownComments = comments.filter { actor(it) == account && cid(it) != 0L && !retained(it) && time(it) in 1L until event.time }
+            val ownLiked = canUseLike && likes.any { actor(it) == account && time(it) in 1L until event.time }
+            val replied = event.type == 2 && event.refActor == account && event.refCommentId != 0L &&
+                ownComments.any { cid(it) == event.refCommentId }
+            val selected = policy(event.actor).events
+            if (fallback && owner != account) return@enqueue
+            val kind = when {
+                replied && Kind.REPLY.name in selected -> Kind.REPLY
+                owner == account -> if (event.type == 1) Kind.MY_LIKE else Kind.MY_COMMENT
+                ownLiked || (canUseComment && ownComments.isNotEmpty()) -> if (event.type == 1) Kind.RELATED_LIKE else Kind.RELATED_COMMENT
+                else -> return@enqueue
+            }
+            if (kind.name !in selected || !active(account, token)) return@enqueue
+            val eventKey = if (event.type == 2) "comment:${event.snsId}:${event.commentId}"
+                else "like:${event.snsId}:${event.actor}:${event.time}"
+            publish(account, event.actor, kind, eventKey, event.time, if (event.type == 2) content(eventEntry).orEmpty() else "", event.snsId, owner, WeMomentsApi.momentSummary(info))
+        }
+    }
+
+    private fun manager(): NotificationManager = HostInfo.application.getSystemService(NotificationManager::class.java) ?: error("系统通知服务不可用")
+    private fun channelId(play: Boolean, vibrate: Boolean) = CHANNEL_PREFIX + (if (play) "sound" else "silent") + (if (vibrate) "_vibrate" else "")
+    private fun ensureChannel(play: Boolean, vibrate: Boolean): String {
+        val id = channelId(play, vibrate)
+        val manager = manager()
+        if (manager.getNotificationChannel(id) == null) {
+            val name = "朋友圈提醒 · " + if (play) "响铃" else "静音"
+            val channel = NotificationChannel(id, name + if (vibrate) "及振动" else "", NotificationManager.IMPORTANCE_DEFAULT)
+            channel.enableVibration(vibrate)
+            channel.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            channel.setSound(if (play) RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) else null,
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+            manager.createNotificationChannel(channel)
+        }
+        return id
+    }
+
+    /** 持久化去重独立于展示，过期后不补发；容量不足时保守停发。 */
+    @Synchronized
+    private fun claim(account: String, eventId: String, eventTime: Long): Boolean = runCatching {
+        val k = dedupKey(account)
+        val seen = JSONObject(WePrefs.getStringOrDef(k, "{}"))
+        if (seen.has(eventId)) return false
+        seen.keys().asSequence().toList().filter { seen.optLong(it) < now() - MAX_EVENT_AGE }.forEach { seen.remove(it) }
+        if (seen.length() >= 4096) return false
+        seen.put(eventId, eventTime)
+        val raw = seen.toString()
+        WePrefs.putString(k, raw)
+        WePrefs.getString(k) == raw
+    }.getOrDefault(false)
+
+    private fun publish(account: String, actor: String, kind: Kind, eventId: String, eventTime: Long, text: String, snsId: Long, owner: String, summary: String) {
+        if (!isActive || !isEnabled || WeApi.selfWxId != account || actor !in targets || kind.name !in policy(actor).events) return
+        val context = HostInfo.application
+        val nm = manager()
+        val p = policy(actor)
+        if (!claim(account, eventId, eventTime)) return
+        fun log(status: String) = notificationRecord(account, actor, kind.label, status, snsId, owner, summary)
+        if (!nm.areNotificationsEnabled()) { log("系统通知权限关闭"); return }
+        val channel = ensureChannel(p.play, p.vibrate)
+        if (nm.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) { log("通知渠道关闭"); return }
+        if (!p.bar) {
+            // 静音通知模式独立；无通知栏时只在系统允许提示音的状态播放，不绕过勿扰。
+            val audio = context.getSystemService(android.media.AudioManager::class.java)
+            if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL || audio == null ||
+                audio.ringerMode == android.media.AudioManager.RINGER_MODE_SILENT) { log("系统静音或勿扰"); return }
+            if (p.play && audio.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) {
+                runCatching {
+                    val tone = RingtoneManager.getRingtone(context, nm.getNotificationChannel(channel)?.sound ?: return@runCatching)
+                    tone?.audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
+                    tone?.play()
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone?.stop() }, 5000L)
+                }.onFailure { WeLogger.w(TAG, "通知铃声播放失败", it) }
+                log("已请求铃声")
+            } else log("无通知栏（静音）")
+            return
+        }
+        val id = ("$account:$eventId").hashCode()
+        val intent = (WeMomentsApi.momentDetailIntent(snsId, owner) ?: Intent().setClassName(HostInfo.packageName,
+            if (kind == Kind.POST) "com.tencent.mm.plugin.sns.ui.improve.ImproveSnsTimelineUI" else "com.tencent.mm.plugin.sns.ui.SnsMsgUI"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val display = WeDatabaseApi.getFriend(actor)?.displayName.orEmpty().ifBlank { actor }
+        val message = kind.label + if (showText && text.isNotBlank()) "：${text.take(120)}" else ""
+        val notification = Notification.Builder(context, channel).setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(display).setContentText(message).setContentIntent(pending)
+            .setWhen(eventTime * 1000L).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build()
+        runCatching { nm.notify("weavex_moments_follow", id, notification) }
+            .onSuccess { log("已提交系统通知") }
+            .onFailure { log("通知发送失败"); WeLogger.w(TAG, "朋友圈通知发布失败", it) }
+    }
+
+    @Synchronized
+    private fun notificationRecord(account: String, actor: String, kind: String, status: String, snsId: Long, owner: String, summary: String) {
+        runCatching {
+            val key = "moments_notification_records_$account"
+            val old = org.json.JSONArray(WePrefs.getStringOrDef(key, "[]"))
+            val next = org.json.JSONArray().put(JSONObject().put("time", System.currentTimeMillis()).put("actor", actor)
+                .put("owner", owner).put("action", kind).put("status", status).put("snsId", snsId.toString()).put("summary", summary.take(120)))
+            for (i in 0 until minOf(old.length(), 199)) next.put(old.get(i))
+            WePrefs.putString(key, next.toString())
+        }
+    }
+
+    private fun showRecords(context: ComponentActivity) {
+        val account = WeApi.selfWxId
+        val key = "moments_notification_records_$account"
+        showMomentsHistory(context, "通知记录", account, false, {
+            runCatching {
+                val a = org.json.JSONArray(WePrefs.getStringOrDef(key, "[]"))
+                List(a.length()) { i ->
+                    val o = a.optJSONObject(i)
+                    if (o == null) MomentsHistoryRow(0, "", "", "", "", "", "", "", a.optString(i))
+                    else MomentsHistoryRow(o.optLong("time"), o.optString("actor"), o.optString("owner"), o.optString("action"),
+                        o.optString("status"), "", o.optString("snsId"), o.optString("summary"))
+                }
+            }.getOrDefault(emptyList())
+        }, { WePrefs.remove(key) })
+    }
+
+    private fun editPolicy(context: ComponentActivity, name: String, original: Policy, independent: Boolean, save: (Policy?) -> Unit) {
+        showComposeDialog(context) {
+            var p by remember { mutableStateOf(original) }
+            var own by remember { mutableStateOf(independent) }
+            AlertDialogContent(title = { Text(name) }, text = {
+                MomentsSettingsColumn {
+                    MomentsSwitch("使用独立设置", own, description = "关闭时沿用默认提醒规则") { own = it }
+                    if (own) {
+                        MomentsSection("提醒事件") {
+                            Kind.entries.forEach { kind ->
+                                MomentsSwitch(kind.label, kind.name in p.events) { checked ->
+                                    p = p.copy(events = if (checked) p.events + kind.name else p.events - kind.name)
+                                }
+                            }
+                        }
+                        MomentsSection("通知方式") {
+                            MomentsSwitch("通知栏提醒", p.bar) { p = p.copy(bar = it) }
+                            MomentsSwitch("通知铃声", p.play) { p = p.copy(play = it) }
+                            MomentsSwitch("振动", p.vibrate, enabled = p.bar) { p = p.copy(vibrate = it) }
+                        }
+                        MomentsSection("时间") { MomentsTimeEntry(context, p.start, p.end) { a,b -> p = p.copy(start = a,end = b) } }
+                    }
+                }
+            }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
+                Button({
+                    if (own && !MomentsInteractionRules.validRange(p.start, p.end)) { showToast("请输入有效时段"); return@Button }
+                    save(if (own) p else null); onDismiss()
+                }) { Text("确定") }
+            })
+        }
+    }
+
+    private fun manageFriends(context: ComponentActivity, current: Set<String>, raw: String, defaults: Policy,
+        save: (Set<String>, String) -> Unit) {
+        showComposeDialog(context) {
+            var selected by remember { mutableStateOf(current) }
+            var json by remember { mutableStateOf(raw) }
+            var query by remember { mutableStateOf("") }
+            val contacts = remember { WeDatabaseApi.getFriends().associateBy { it.wxId } }
+            val policies = remember(json) { runCatching { JSONObject(json) }.getOrElse { JSONObject() } }
+            val independentCount = selected.count { policies.optJSONObject(it) != null }
+            val shown = remember(selected, contacts, query) {
+                val keyword = query.trim()
+                selected.sortedBy { contacts[it]?.displayName ?: it }.filter {
+                    keyword.isBlank() || (contacts[it]?.displayName ?: it).contains(keyword, ignoreCase = true)
+                        || it.contains(keyword, ignoreCase = true)
+                }
+            }
+            val primary = MaterialTheme.colorScheme.primary
+            val foreground = WxPalette.textPrimary()
+            val shape = RoundedCornerShape(12.dp)
+            AlertDialogContent(title = { Text("关注好友") }, text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 顶部概览 + 明确的选人入口；联系人选择器仍沿用项目通用组件。
+                    Surface(Modifier.fillMaxWidth().clip(shape).clickable {
+                        showComposeDialog(context) {
+                            ContactsSelector(title = "关注好友", contacts = contacts.values.toList(),
+                                initialSelectedWxIds = selected, confirmLabel = "确定", onDismiss = onDismiss) {
+                                selected = it
+                                json = JSONObject(json).apply { keys().asSequence().toList().filter { id -> id !in selected }.forEach { remove(it) } }.toString()
+                                onDismiss()
+                            }
+                        }
+                    }, shape = shape, color = primary.copy(alpha = .07f),
+                        border = BorderStroke(1.dp, primary.copy(alpha = .20f))) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("已关注 ${selected.size} 人", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("$independentCount 人使用独立规则", color = foreground.copy(alpha = .65f),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            Icon(MaterialSymbols.Outlined.Add, null, Modifier.size(18.dp), tint = primary)
+                            Text("选择好友", color = primary, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    if (selected.isNotEmpty()) {
+                        OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            shape = RoundedCornerShape(16.dp), placeholder = { Text("搜索已关注好友") },
+                            leadingIcon = { Icon(MaterialSymbols.Outlined.Search, null, Modifier.size(18.dp)) })
+                    }
+                    if (shown.isEmpty()) Box(Modifier.fillMaxWidth().padding(vertical = 22.dp), contentAlignment = Alignment.Center) {
+                        Text(if (selected.isEmpty()) "尚未关注好友" else "未找到匹配的好友",
+                            color = foreground.copy(alpha = .65f), style = MaterialTheme.typography.bodySmall)
+                    }
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 270.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(shown, key = { it }) { id ->
+                            val contact = contacts[id]
+                            val name = contact?.displayName.orEmpty().ifBlank { id }
+                            val o = policies.optJSONObject(id)
+                            val policy = decodePolicy(o, defaults)
+                            val own = o != null
+                            val methods = listOfNotNull(
+                                "通知栏".takeIf { policy.bar }, "铃声".takeIf { policy.play }, "振动".takeIf { policy.bar && policy.vibrate }
+                            ).joinToString("、").ifBlank { "不提醒" }
+                            val subtitle = "${policy.events.size} 类事件 · $methods"
+                            Surface(Modifier.fillMaxWidth().clip(shape).clickable {
+                                editPolicy(context, name, policy, own) { updated ->
+                                    json = JSONObject(json).apply { if (updated == null) remove(id) else put(id, encodePolicy(updated)) }.toString()
+                                }
+                            }, shape = shape, color = WxPalette.cardBackground(),
+                                border = BorderStroke(1.dp, foreground.copy(alpha = .10f))) {
+                                Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 9.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                                        Surface(Modifier.fillMaxSize(), color = primary.copy(alpha = .10f)) {
+                                            Box(contentAlignment = Alignment.Center) { Text(name.take(1), color = primary, fontWeight = FontWeight.SemiBold) }
+                                        }
+                                        if (!contact?.avatarUrl.isNullOrBlank()) AsyncImage(model = contact?.avatarUrl,
+                                            contentDescription = null, imageLoader = GlobalImageLoader,
+                                            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = foreground.copy(alpha = .65f),
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Surface(shape = RoundedCornerShape(50), color = if (own) primary.copy(alpha = .13f) else foreground.copy(alpha = .05f)) {
+                                        Text(if (own) "独立规则" else "默认规则", Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                            color = if (own) primary else foreground.copy(alpha = .68f),
+                                            maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Icon(MaterialSymbols.Outlined.Chevron_right, null, Modifier.size(15.dp), tint = foreground.copy(alpha = .50f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = { Button({ save(selected, json); onDismiss() }) { Text("确定") } })
+        }
+    }
+
+    override fun onClick(context: ComponentActivity) {
+        showComposeDialog(context) {
+            var selected by remember { mutableStateOf(targets) }
+            var events by remember { mutableStateOf(kinds) }
+            var notifyBar by remember { mutableStateOf(bar) }
+            var onlyManual by remember { mutableStateOf(manualOnly) }
+            var localOverrides by remember { mutableStateOf(overrides) }
+            var play by remember { mutableStateOf(sound) }
+            var vibrate by remember { mutableStateOf(vibration) }
+            var begin by remember { mutableStateOf(from) }
+            var finish by remember { mutableStateOf(until) }
+            var preview by remember { mutableStateOf(showText) }
+            AlertDialogContent(title = { Text("通知提醒") }, text = {
+                MomentsSettingsColumn {
+                    MomentsSection("关注管理") {
+                        val overrideCount = runCatching { JSONObject(localOverrides).keys().asSequence().count { it in selected } }.getOrDefault(0)
+                        MomentsEntry("关注好友", "${selected.size} 人", "$overrideCount 人使用独立设置") {
+                            manageFriends(context, selected, localOverrides, Policy(events, notifyBar, play, vibrate, begin, finish)) { ids, json ->
+                                selected = ids; localOverrides = json
+                            }
+                        }
+                    }
+                    MomentsSection("默认提醒事件") {
+                        Kind.entries.forEach { kind ->
+                            MomentsSwitch(kind.label, kind.name in events) { checked ->
+                                events = if (checked) events + kind.name else events - kind.name
+                            }
+                        }
+                        MomentsSwitch("关联动态排除已知自动互动", onlyManual) { onlyManual = it }
+                    }
+                    MomentsSection("默认提醒方式") {
+                        MomentsSwitch("通知栏提醒", notifyBar) { notifyBar = it }
+                        MomentsSwitch("通知铃声", play) { play = it }
+                        MomentsSwitch("振动", vibrate, enabled = notifyBar) { vibrate = it }
+                        MomentsSwitch("显示动态或评论正文", preview) { preview = it }
+                        MomentsEntry("系统通知及铃声设置", "打开") {
+                            val channel = ensureChannel(play, vibrate)
+                            runCatching { context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, HostInfo.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, channel)) }
+                                .onFailure { showToast("无法打开通知设置") }
+                        }
+                    }
+                    MomentsSection("时间") { MomentsTimeEntry(context, begin, finish) { a,b -> begin = a; finish = b } }
+                    MomentsSection("提醒记录") { MomentsEntry("通知记录", "查看") { showRecords(context) } }
+                }
+            }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
+                Button(onClick = {
+                    if (!MomentsInteractionRules.validRange(begin, finish)) {
+                        showToast("请输入完整有效的提醒时段"); return@Button
+                    }
+                    gen.incrementAndGet()
+                    updateFollow(WeApi.selfWxId, selected)
+                    targets = selected; kinds = events; bar = notifyBar; manualOnly = onlyManual; overrides = JSONObject(localOverrides).apply { keys().asSequence().toList().filter { it !in selected }.forEach { remove(it) } }.toString(); sound = play; vibration = vibrate; from = begin; until = finish; showText = preview
+                    gen.incrementAndGet()
+                    showToast("已保存"); onDismiss()
+                }) { Text("保存") }
+            })
+        }
+    }
+}

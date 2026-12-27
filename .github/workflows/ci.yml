@@ -1,0 +1,353 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+      - dev
+    paths-ignore:
+      - '**/*.md'
+      - '**/*.txt'
+      - '.editorconfig'
+      - '.gitignore'
+      - '.idea/**'
+      - 'docs/**'
+  pull_request:
+    branches:
+      - master
+    paths-ignore:
+      - '**/*.md'
+      - '**/*.txt'
+      - '.editorconfig'
+      - '.gitignore'
+      - '.idea/**'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # 卡死保护：Hchat 整树后构建正常 30-45 分钟；R8 偶发跑到 85+ 分钟，
+    # 上限放到 150 分钟，避免正常长尾构建被误判取消。
+    timeout-minutes: 150
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name == 'workflow_dispatch' || 
+      (
+        !startsWith(github.event.head_commit.message, '[skip ci]') && 
+        (
+          github.ref == 'refs/heads/master' ||
+          github.ref == 'refs/heads/dev' ||
+          github.event_name == 'pull_request'
+        )
+      )
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Grant execute permission
+        run: chmod +x gradlew
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android,armv7-linux-androideabi,i686-linux-android
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          workspaces: . -> target
+
+      - name: Cache Gradle build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/configuration-cache
+          # 不把 build.gradle.kts 的 hash 放进 key：每版都会改 versionCode/versionName，
+          # 一旦进 key 就必然 miss，等于每次都丢掉上一次的编译产物（这是构建要 15-18 分钟的
+          # 主要原因）。按分支隔离 + restore-keys 兜底，同一分支上可复用上次缓存。
+          key: gradle-${{ runner.os }}-${{ github.ref_name }}-${{ hashFiles('**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Install system dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt update -qq
+          sudo apt install -y gcc-multilib || true
+
+      - name: Build native library
+        run: |
+          cargo xtask configure
+          # NDK r30 的 cdefs.h 要求显式 __ANDROID_API__；bindgen（含依赖 crate
+          # 如 silk-v3-sys）默认传入无版本 target 会重置 __ANDROID_API__，解析
+          # sysroot 头文件时报 "Unversioned target triples are not supported!"。
+          # 兜底改写 configure 生成的 .cargo/config.toml：追加 -D__ANDROID_API__
+          # 与带 API 版本的 --target（覆盖 bindgen 默认无版本 target）。
+          # 注：xtask configure 已生成同款参数，此处仅作旧 xtask 缓存时的兜底。
+          CFG_FILE="app/src/main/rust/weavex-native/.cargo/config.toml"
+          sed -i \
+            -e 's|BINDGEN_EXTRA_CLANG_ARGS_\([A-Za-z0-9_-]*\) = "--sysroot=\([^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_\1 = "--sysroot=\2 -D__ANDROID_API__=28"|' \
+            -e 's|BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = "\("[^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = "\1 --target=aarch64-linux-android28"|' \
+            -e 's|BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android = "\("[^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_x86_64_linux_android = "\1 --target=x86_64-linux-android28"|' \
+            -e 's|BINDGEN_EXTRA_CLANG_ARGS_armv7-linux-androideabi = "\("[^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_armv7-linux-androideabi = "\1 --target=armv7a-linux-androideabi28"|' \
+            -e 's|BINDGEN_EXTRA_CLANG_ARGS_i686-linux-android = "\("[^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_i686-linux-android = "\1 --target=i686-linux-android28"|' \
+            "$CFG_FILE"
+          grep 'BINDGEN_EXTRA' "$CFG_FILE"
+          cargo xtask build --native-only --abi arm64-v8a
+
+      - name: Prepare keystore
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          umask 077
+          KS_FILE="$RUNNER_TEMP/weavex-keystore.jks"
+
+          # ── Decode project keystore from GitHub Secrets ──────────────────
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "::group::Decoding project keystore from Secrets"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS_FILE"
+            KS_SIZE=$(stat -c%s "$KS_FILE" 2>/dev/null || echo 0)
+            echo "Keystore file size: ${KS_SIZE} bytes"
+
+            if [ "$KS_SIZE" -lt 100 ]; then
+              echo "::error::Decoded keystore is too small (${KS_SIZE} bytes) — Base64 decode may have failed"
+              exit 1
+            fi
+
+            # Try PKCS12 first, then JKS
+            KS_LOADED=false
+            for STORE_TYPE in PKCS12 JKS; do
+              if keytool -list -keystore "$KS_FILE" \
+                   -storetype "$STORE_TYPE" \
+                   -storepass "$STORE_PASSWORD" \
+                   -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+                echo "Keystore loaded successfully (type=${STORE_TYPE})"
+                KS_LOADED=true
+                break
+              fi
+            done
+
+            if [ "$KS_LOADED" = true ]; then
+              echo "Using project keystore from GitHub Secrets."
+              keytool -list -keystore "$KS_FILE" \
+                -storepass "$STORE_PASSWORD" \
+                -alias "$KEY_ALIAS" 2>&1 | head -5
+              echo "::endgroup::"
+              exit 0
+            fi
+
+            echo "::error::Project keystore present but unreadable — check STORE_PASSWORD / KEY_ALIAS"
+            echo "::endgroup::"
+            exit 1
+          fi
+
+          # 固定签名强约束（用户要求）：走到这里说明 Secrets 未提供可用的固定 keystore。
+          # 已禁用「临时 CI keystore」兜底 — 宁可不发版，也不产出无法覆盖安装的包。
+          echo "::error::固定签名不可用（KEYSTORE_BASE64 缺失或无效）— 已禁用临时签名兜底，拒绝构建。请检查 Secrets：KEYSTORE_BASE64 / STORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD"
+          exit 1
+
+      # 7GB runner 上跑 in-process Kotlin 编译（-Xmx6g）本身就贴着内存上限。
+      # dev 全量分支两个 variant 的 Kotlin 编译几乎同时启动，峰值叠加后会在
+      # compileStandardReleaseKotlin 里静默停滞（无 OOM、无异常，日志直接断掉）。
+      # 开一层 swap 让 JVM 有回旋余地：慢一点，但不会卡到超时。
+      # 注意：runner 自带的 /swapfile 可能正被占用（占用时 fallocate/dd 都会报
+      # 「Text file busy」），所以换独立路径 + 逐级降级；且整体不做硬失败 ——
+      # swap 只是缓解手段，拿不到就退回纯内存构建，不该让整条流水线挂掉。
+      - name: Enable swap buffer
+        shell: bash
+        run: |
+          set +e
+          SWAP_MB=$(free -m | awk '/^Swap:/{print $2}')
+          echo "existing swap (MB): ${SWAP_MB:-0}"
+          if [ "${SWAP_MB:-0}" -gt 0 ]; then
+            echo "swap already active, skip"
+            free -h
+            swapon --show
+            exit 0
+          fi
+          SWAPFILE=/mnt/swapfile-ci
+          sudo rm -f "$SWAPFILE" 2>/dev/null
+          if ! sudo fallocate -l 8G "$SWAPFILE" 2>/dev/null; then
+            SWAPFILE="$RUNNER_TEMP/swapfile-ci"
+            rm -f "$SWAPFILE" 2>/dev/null
+            fallocate -l 4G "$SWAPFILE" 2>/dev/null || dd if=/dev/zero of="$SWAPFILE" bs=1M count=4096 2>/dev/null
+          fi
+          if [ -f "$SWAPFILE" ] && sudo chmod 600 "$SWAPFILE" && sudo mkswap "$SWAPFILE" >/dev/null 2>&1 && sudo swapon "$SWAPFILE" 2>/dev/null; then
+            echo "swap enabled: $SWAPFILE"
+          else
+            echo "::warning::swap 未能启用，退回纯内存构建（可能更慢）"
+          fi
+          free -h
+          swapon --show
+
+      - name: Build Release (Signed)
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WEAVEX_KEYSTORE_FILE: ${{ runner.temp }}/weavex-keystore.jks
+          WEAVEX_KEYSTORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          WEAVEX_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          WEAVEX_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          WEAVEX_UPDATE_CHANNEL: ${{ github.ref == 'refs/heads/master' && 'stable' || 'dev' }}
+        run: |
+          ./gradlew assembleStandardRelease --warning-mode all --stacktrace --build-cache --parallel --max-workers=2
+
+      - name: Build Release (Unsigned)
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew assembleStandardRelease --warning-mode all --stacktrace --build-cache --parallel --max-workers=2
+
+      - name: Verify renamed native library
+        run: |
+          NATIVE=app/src/main/jniLibs/arm64-v8a/libweavex_native.so
+          test -s "$NATIVE" || { echo "::error::缺少 WeaveX ARM64 JNI 库"; exit 1; }
+          nm -D "$NATIVE" > "$RUNNER_TEMP/weavex-native-symbols.txt"
+          grep -Fq 'Java_com_binext_weavex_utils_crash_NativeCrashHandler_installNative' "$RUNNER_TEMP/weavex-native-symbols.txt" || { echo "::error::JNI 命名空间未迁移"; exit 1; }
+
+      - name: Collect APKs
+        run: |
+          mkdir -p dist/apk
+          # native 只编了 arm64-v8a，armeabi-v7a 包缺 .so 装上去会崩，这里直接不入产物。
+          AAPT=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name aapt -type f | sort -V | tail -1)
+          test -x "$AAPT"
+          shopt -s nullglob
+          for f in app/build/outputs/apk/standard/release/*arm64-v8a*.apk; do
+            BADGING=$("$AAPT" dump badging "$f")
+            grep -Fq "package: name='com.binext.weavex'" <<< "$BADGING"
+            VERSION=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -1)
+            test -n "$VERSION"
+            unzip -Z1 "$f" > "$RUNNER_TEMP/weavex-apk-entries.txt"
+            grep -Fxq 'lib/arm64-v8a/libweavex_native.so' "$RUNNER_TEMP/weavex-apk-entries.txt"
+            if grep -Fq 'libwekit_native.so' "$RUNNER_TEMP/weavex-apk-entries.txt"; then
+              echo "::error::APK 包含旧 JNI 库"; exit 1
+            fi
+            cp "$f" "dist/apk/WeaveX-$VERSION-standard-arm64-v8a.apk"
+          done
+          ls -1 dist/apk
+          compgen -G "dist/apk/*.apk" >/dev/null || { echo "::error::没有可发布 APK"; exit 1; }
+
+      - name: Verify APK signatures (fixed keystore)
+        if: github.event_name != 'pull_request'
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          # 用户要求：发布的 APK 必须使用仓库固定签名。用固定 keystore 反查证书 SHA-256，
+          # 与每个产物 APK 的签名逐一比对，不一致立即失败，杜绝临时/未知签名流出。
+          EXPECTED=$(keytool -list -v \
+            -keystore "$RUNNER_TEMP/weavex-keystore.jks" \
+            -storepass "$STORE_PASSWORD" \
+            -alias "$KEY_ALIAS" 2>/dev/null \
+            | grep -iE 'SHA256:' | head -1 | sed 's/.*SHA256:[[:space:]]*//' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "Expected cert SHA-256: $EXPECTED"
+          if [ "$EXPECTED" != "61416ae2fcccec1b1d33665adebed4afc2fd367361d75a079cf8813a8e2cb4d8" ]; then
+            echo "::error::固定 keystore 指纹与既有发布证书不一致"
+            exit 1
+          fi
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+          [ -n "$APKSIGNER" ] || APKSIGNER="apksigner"
+          echo "apksigner: $APKSIGNER"
+          FAIL=0
+          for f in dist/apk/*.apk; do
+            [ -f "$f" ] || continue
+            ACTUAL=$("$APKSIGNER" verify --print-certs "$f" 2>/dev/null | grep -iE 'certificate SHA-256 digest' | head -1 | sed 's/.*digest:[[:space:]]*//' | tr -d ':' | tr 'A-F' 'a-f')
+            echo "  $f -> $ACTUAL"
+            if [ "$ACTUAL" != "$EXPECTED" ]; then
+              echo "::error::APK 签名与固定签名不一致：$f"
+              FAIL=1
+            fi
+          done
+          if [ "$FAIL" != "0" ]; then
+            echo "::error::存在非固定签名的 APK，拒绝发布。"
+            exit 1
+          fi
+          echo "All APK signatures match the fixed keystore."
+
+
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/weavex-keystore.jks"
+
+      - name: Collect mappings
+        run: |
+          mkdir -p dist/mapping
+          # 关混淆（-PdisableMinify）时不会产出 mapping.txt，glob 不匹配会让 cp 直接失败。
+          shopt -s nullglob
+          for m in app/build/outputs/mapping/*/mapping.txt; do
+            flavorDir=$(basename "$(dirname "$m")")
+            cp -v "$m" "dist/mapping/mapping-${flavorDir}.txt"
+          done
+          ls -1 dist/mapping || echo "(no mappings)"
+
+      - name: Upload Release APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: weavex-apk
+          path: dist/apk/*.apk
+
+      - name: Upload Release Obfuscation Mapping
+        uses: actions/upload-artifact@v7
+        with:
+          name: weavex-mapping
+          path: dist/mapping/*.txt
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    if: ${{ success() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev') }}
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Download APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: weavex-apk
+          path: artifacts
+
+      - name: Generate release metadata and changelog
+        id: version
+        env:
+          RELEASE_CHANNEL: ${{ github.ref == 'refs/heads/master' && 'stable' || 'dev' }}
+        run: python3 .github/scripts/release_metadata.py
+
+      - name: Create Release and upload APK
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.version.outputs.name }}
+          body_path: artifacts/RELEASE_NOTES.md
+          files: |
+            artifacts/*.apk
+            artifacts/update.json
+            artifacts/CHANGELOG.md
+          fail_on_unmatched_files: true
+          prerelease: ${{ github.ref == 'refs/heads/dev' }}
+          make_latest: ${{ github.ref == 'refs/heads/master' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

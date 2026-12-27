@@ -1,0 +1,179 @@
+package com.binext.weavex.features.items.moments
+
+import com.binext.weavex.features.api.net.models.protobuf.TimelineObjectProto
+import com.binext.weavex.preferences.WePrefs
+import h.Hchat.hooks.api.sns.SnsContentKind
+import h.Hchat.hooks.api.sns.SnsContentTypes
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.Locale
+
+/** 空筛选条件保持现有点赞行为，屏蔽词优先。 */
+internal data class MomentsInteractionRules(
+    val blocked: String, val allowed: String, val types: Set<String>,
+    val start: String, val end: String, val ageHours: Int, val dailyLimit: Int
+) {
+    private fun words(s: String) = s.split(Regex("[\\r\\n,，;；]+"))
+        .map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct()
+    val needsProto get() = blocked.isNotBlank() || allowed.isNotBlank() || types.isNotEmpty() || ageHours > 0
+
+    fun skip(proto: TimelineObjectProto?, like: Boolean, now: LocalTime, seconds: Long): String? {
+        if (start.isNotBlank() || end.isNotBlank()) {
+            val a = parseTime(start) ?: return "生效时段无效"
+            val b = parseTime(end) ?: return "生效时段无效"
+            if (!(if (a == b) true else if (a < b) now >= a && now < b else now >= a || now < b))
+                return "不在生效时段"
+        }
+        if (ageHours > 0) {
+            val created = proto?.createTime?.toLong() ?: 0
+            if (created <= 0 || created > seconds) return "发布时间未知"
+            if (seconds - created > ageHours * 3600L) return "超过有效期"
+        }
+        if (types.isNotEmpty()) {
+            val raw = proto?.contentObj?.type ?: return "类型未知"
+            if (SnsContentTypes.classify(raw).name !in types) return "类型不匹配"
+        }
+        val block = words(blocked)
+        val allow = if (like) words(allowed) else emptyList()
+        if (block.isNotEmpty() || allow.isNotEmpty()) {
+            if (proto == null) return "正文解析失败"
+            val text = listOfNotNull(proto.contentDesc, proto.contentObj?.title).joinToString("\n").lowercase(Locale.ROOT)
+            if (block.any { it in text }) return "命中屏蔽关键词"
+            if (allow.isNotEmpty() && allow.none { it in text }) return "未命中点赞关键词"
+        }
+        return null
+    }
+
+    companion object {
+        val typeOptions = SnsContentKind.entries
+        private fun parseTime(v: String): LocalTime? = runCatching {
+            if (!Regex("[0-2]\\d:[0-5]\\d").matches(v)) return null
+            LocalTime.parse(v)
+        }.getOrNull()
+        fun validRange(a: String, b: String) =
+            (a.isBlank() && b.isBlank()) || (parseTime(a) != null && parseTime(b) != null)
+    }
+}
+
+/** 当前账号当日预算与展示日志分别持久化；清记录不清预算。 */
+internal object MomentsInteractionLedger {
+    private fun key(account: String) = "moments_interaction_records_$account"
+    private fun counter(account: String, action: String) = "moments_${action}_daily_$account"
+
+    private fun likeKey(account: String) = "moments_like_claims_$account"
+    @Synchronized
+    fun likeState(account: String, snsId: Long): String? = runCatching {
+        JSONObject(WePrefs.getStringOrDef(likeKey(account), "{}")).optJSONObject(snsId.toString())?.optString("state")
+    }.getOrElse { "unknown" }
+
+    @Synchronized
+    fun likePending(account: String, snsId: Long): Boolean = runCatching {
+        val entry = JSONObject(WePrefs.getStringOrDef(likeKey(account), "{}")).optJSONObject(snsId.toString())
+        entry != null && entry.optString("state") == "pending" && System.currentTimeMillis() - entry.optLong("time") in 0L..20000L
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun setLikeState(account: String, snsId: Long, state: String, onlyNew: Boolean = false): Boolean = runCatching {
+        val key = likeKey(account)
+        val map = JSONObject(WePrefs.getStringOrDef(key, "{}"))
+        val id = snsId.toString()
+        if (onlyNew && map.has(id)) return false
+        // 容量满时保守停止提交，清展示日志不影响去重。
+        if (!map.has(id) && map.length() >= 10000) return false
+        map.put(id, JSONObject().put("state", state).put("time", System.currentTimeMillis()))
+        val encoded = map.toString()
+        WePrefs.putString(key, encoded)
+        WePrefs.getString(key) == encoded
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun removeLikeState(account: String, snsId: Long) {
+        runCatching {
+            val key = likeKey(account)
+            val map = JSONObject(WePrefs.getStringOrDef(key, "{}"))
+            map.remove(snsId.toString())
+            WePrefs.putString(key, map.toString())
+        }
+    }
+
+    @Synchronized
+    fun reserve(account: String, owner: String, limit: Int, action: String = "like"): String? = runCatching {
+        val k = counter(account, action)
+        val date = LocalDate.now().toString()
+        val old = JSONObject(WePrefs.getStringOrDef(k, "{}"))
+        val counts = if (old.optString("date") == date) old.getJSONObject("counts") else JSONObject()
+        val n = counts.optInt(owner)
+        if (limit > 0 && n >= limit) return null
+        counts.put(owner, n + 1)
+        val encoded = JSONObject().put("date", date).put("counts", counts).toString()
+        WePrefs.putString(k, encoded)
+        if (WePrefs.getString(k) == encoded) date else null
+    }.getOrNull()
+
+    @Synchronized
+    fun release(account: String, owner: String, date: String, action: String = "like") {
+        runCatching {
+            val k = counter(account, action)
+            val old = JSONObject(WePrefs.getStringOrDef(k, "{}"))
+            if (old.optString("date") != date) return
+            val counts = old.getJSONObject("counts")
+            val n = counts.optInt(owner)
+            if (n <= 1) counts.remove(owner) else counts.put(owner, n - 1)
+            WePrefs.putString(k, old.toString())
+        }
+    }
+
+    /** 先落盘再发送；不允许日志清空、重启或超时造成重复评论。只清理已落在启用水位前的 ID。 */
+    @Synchronized
+    fun claimComment(account: String, snsId: Long, created: Long, watermark: Long): Boolean = runCatching {
+        val k = "moments_comment_claims_$account"
+        val old = JSONObject(WePrefs.getStringOrDef(k, "{}"))
+        val id = snsId.toString()
+        if (old.has(id)) return false
+        val keys = old.keys().asSequence().toList()
+        keys.filter { old.optLong(it, Long.MAX_VALUE) <= watermark }.forEach { old.remove(it) }
+        if (old.length() >= 10000) return false
+        old.put(id, created)
+        val encoded = old.toString()
+        WePrefs.putString(k, encoded)
+        WePrefs.getString(k) == encoded
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun hasCommentClaim(account: String, snsId: Long): Boolean = runCatching {
+        JSONObject(WePrefs.getStringOrDef("moments_comment_claims_$account", "{}")).has(snsId.toString())
+    }.getOrDefault(true)
+
+    @Synchronized
+    fun record(account: String, id: String, owner: String, action: String, status: String, reason: String, snsId: Long? = null, summary: String = "") {
+        if (account.isBlank()) return
+        runCatching {
+            val arr = JSONArray(WePrefs.getStringOrDef(key(account), "[]"))
+            if (status == "跳过") for (i in 0 until arr.length()) {
+                val r = arr.getJSONObject(i)
+                if (r.optString("id") == id && r.optString("action") == action &&
+                    r.optString("status") == status && r.optString("reason") == reason) return
+            }
+            val out = JSONArray().put(JSONObject().put("time", System.currentTimeMillis())
+                .put("id", id).put("snsId", snsId?.toString().orEmpty()).put("owner", owner).put("action", action).put("status", status).put("reason", reason).put("summary", summary.take(120)))
+            for (i in 0 until minOf(arr.length(), 299)) out.put(arr.get(i))
+            WePrefs.putString(key(account), out.toString())
+        }
+    }
+
+    @Synchronized
+    fun records(account: String): List<MomentsHistoryRow> = runCatching {
+        val arr = JSONArray(WePrefs.getStringOrDef(key(account), "[]"))
+        List(arr.length()) { i ->
+            val r = arr.getJSONObject(i)
+            val owner = r.optString("owner")
+            MomentsHistoryRow(r.optLong("time"), owner, owner, r.optString("action"), r.optString("status"),
+                r.optString("reason"), r.optString("snsId").ifBlank { r.optString("id") }, r.optString("summary"))
+        }
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    fun clear(account: String) { WePrefs.remove(key(account)) }
+}

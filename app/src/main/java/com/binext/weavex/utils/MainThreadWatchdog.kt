@@ -1,0 +1,211 @@
+package com.binext.weavex.utils
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 主线程心跳延迟取证看门狗。
+ *
+ * 背景：用户反馈「在主界面点某个会话，一下卡住，划任务栏也卡，最后强杀重启」。
+ * 微信进程主线程一旦进入死锁 / 死循环 / 超长同步 IO，模块自己的日志也写不出来
+ * （WeLogger 在主线程上调），现场完全没有证据。原先的实现依赖
+ * [Looper.setMessageLogging]，但它从未被安装，且每条消息都要走一遍字符串判断，
+ * 还会与微信自己的性能统计抢同一个全局回调。
+ *
+ * 现在改为「心跳」方案：
+ * - 主线程每 [BEAT_MS] 投递一次心跳，更新 [lastBeatAt]（一次赋值，几乎零开销）；
+ * - 独立后台线程每 [POLL_MS] 检查心跳时间，超过 [BLOCK_WARN_MS] 没有任何心跳
+ *   就记录心跳延迟，抓主线程堆栈落盘；不直接判定 ANR。
+ * - 抓栈放在**新起的临时线程**里，避免检测线程自己被 `Thread.getStackTrace()`
+ *   的 suspend 卡住；
+ * - 卡死恢复后补记一条「恢复」，能算出这次卡了多久（区分「卡 3 秒」和「卡 40 秒」）。
+ *
+ * 记录同时写进 WCX 运行日志（WeLogger，I 级会落盘）与 SharedPreferences，
+ * 后者供「模块自检」页展示（进程被杀后仍能看到）。
+ */
+object MainThreadWatchdog {
+
+    private const val TAG = "MainThreadWatchdog"
+
+    /** 心跳间隔：主线程每 500ms 更新一次时间戳。 */
+    private const val BEAT_MS = 500L
+
+    /** 心跳超过该时长未更新即记录可疑延迟。 */
+    private const val BLOCK_WARN_MS = 3_000L
+
+    /** 检测线程轮询间隔。 */
+    private const val POLL_MS = 1_000L
+
+    /** 同一次卡死内两次抓栈的最小间隔，避免刷屏。 */
+    private const val REPORT_GAP_MS = 5_000L
+
+    /** 同一次卡死最多抓几次栈（卡 40 秒也只需要几个快照就能看出卡在哪）。 */
+    private const val MAX_SNAPSHOT_PER_BLOCK = 3
+
+    /** importance 大于该值（后台服务 300 / 缓存 400）就不当成可疑卡死。 */
+    private const val IMPORTANCE_MAX_SUSPICIOUS = 200
+
+    private const val PREFS = "weavex_main_thread_watchdog"
+    private const val KEY_RECENT = "recent"
+    private const val MAX_KEEP = 8
+
+    @Volatile
+    private var installed = false
+
+    /** 主线程最后一次心跳时间（uptimeMillis）。 */
+    @Volatile
+    private var lastBeatAt = 0L
+
+    /** 当前是否处于（已上报的）卡死状态。 */
+    @Volatile
+    private var inBlock = false
+
+    /** 本次卡死开始时间。 */
+    @Volatile
+    private var blockStartAt = 0L
+
+    /** 本次卡死已抓栈次数。 */
+    @Volatile
+    private var snapshots = 0
+
+    @Volatile
+    private var lastReportAt = 0L
+
+    private var beatHandler: Handler? = null
+
+    private val beating = AtomicBoolean(false)
+
+    @Synchronized
+    fun install() {
+        if (installed) return
+        installed = true
+        runCatching {
+            val mainLooper = Looper.getMainLooper()
+            val mainThread = mainLooper.thread
+
+            // 不接管 Looper 的全局消息日志，避免覆盖宿主自己的诊断回调。
+            lastBeatAt = SystemClock.uptimeMillis()
+            beatHandler = Handler(mainLooper)
+            startBeating()
+
+            Thread({
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                while (true) {
+                    runCatching { Thread.sleep(POLL_MS) }
+                    runCatching { check(mainThread) }
+                }
+            }, "WeaveX-MainWatchdog").apply { isDaemon = true }.start()
+
+            WeLogger.i(TAG, "main thread watchdog installed (beat=${BEAT_MS}ms, warn=${BLOCK_WARN_MS}ms)")
+        }.onFailure {
+            WeLogger.w(TAG, "install failed: " + (it.message ?: it.javaClass.simpleName))
+        }
+    }
+
+    /** 主线程心跳链：卡死时这条 Runnable 排不到执行，心跳自然停摆。 */
+    private fun startBeating() {
+        if (!beating.compareAndSet(false, true)) return
+        val handler = beatHandler ?: return
+        val task = object : Runnable {
+            override fun run() {
+                lastBeatAt = SystemClock.uptimeMillis()
+                handler.postDelayed(this, BEAT_MS)
+            }
+        }
+        handler.postDelayed(task, BEAT_MS)
+        // 主线程恢复后重启心跳链（卡死期间 postDelayed 会积压，恢复后可能一次性跑一批）。
+        beating.set(true)
+    }
+
+    private fun check(mainThread: Thread) {
+        val now = SystemClock.uptimeMillis()
+        val silent = now - lastBeatAt
+
+        if (silent < BLOCK_WARN_MS) {
+            if (inBlock) {
+                // 恢复：补记一条，能算出这次卡了多久。
+                val total = now - blockStartAt
+                inBlock = false
+                snapshots = 0
+                runCatching { record("主线程心跳恢复，观察窗口约 ${total}ms（非 ANR 判定）") }
+                // 原心跳任务仍在自调度；不要再次启动第二条心跳链。
+            }
+            return
+        }
+
+        val importance = processImportance()
+        if (importance != null && importance > IMPORTANCE_MAX_SUSPICIOUS) {
+            // 后台冻结、调度延迟不视作前台卡顿，也不记录虚假的恢复事件。
+            inBlock = false
+            snapshots = 0
+            return
+        }
+        if (!inBlock) {
+            inBlock = true
+            blockStartAt = now - silent
+            snapshots = 0
+            lastReportAt = 0L
+        }
+        if (snapshots >= MAX_SNAPSHOT_PER_BLOCK) return
+        if (now - lastReportAt < REPORT_GAP_MS) return
+        lastReportAt = now
+        snapshots++
+
+        val no = snapshots
+        val sampledBeat = lastBeatAt
+
+        // 抓栈放到临时线程：Thread.getStackTrace 需要 suspend 目标线程，
+        // 目标卡在 native 时可能一起挂住，不能拖住检测线程。
+        Thread({
+            runCatching {
+                val stack = mainThread.stackTrace
+                val sb = StringBuilder()
+                val resumed = sampledBeat != lastBeatAt
+                sb.append("主线程心跳延迟 ≥").append(silent).append("ms（第 ").append(no).append(" 次快照，非 ANR 判定）")
+                sb.append("，抓栈时").append(if (resumed) "心跳已恢复" else "尚未观察到心跳恢复")
+                sb.append("，线程状态=").append(mainThread.state)
+                sb.append('\n')
+                stack.take(30).forEach { sb.append("  at ").append(it).append('\n') }
+                record(sb.toString().trimEnd())
+                WeLogger.w(TAG, sb.toString().trimEnd())
+            }
+        }, "WeaveX-MainWatchdogDump-$no").apply { isDaemon = true }.start()
+    }
+
+    /** 当前进程的 importance（拿不到返回 null，此时按旧逻辑照常报警）。 */
+    private fun processImportance(): Int? = runCatching {
+        // HostInfo 未初始化时会抛，正好被 runCatching 收成 null，按旧逻辑走。
+        val ctx: Context = HostInfo.application
+        val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
+        am.runningAppProcesses?.firstOrNull { it.pid == Process.myPid() }?.importance
+    }.getOrNull()
+
+    /** 落盘：SharedPreferences（供模块自检展示）+ 已由调用方写入运行日志。 */
+    private fun record(text: String) {
+        val ctx: Context = HostInfo.application ?: return
+        runCatching {
+            val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val head = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+            val entry = head + " " + text
+            val list = (prefs.getString(KEY_RECENT, "").orEmpty()
+                .split('\n').filter { it.isNotBlank() } + entry).takeLast(MAX_KEEP)
+            prefs.edit().putString(KEY_RECENT, list.joinToString("\n")).apply()
+        }
+    }
+
+    /** 供诊断页展示的最近卡死记录（新的在前）。 */
+    fun recent(context: Context): List<String> = runCatching {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_RECENT, "").orEmpty()
+            .split('\n').filter { it.isNotBlank() }
+            .reversed()
+    }.getOrDefault(emptyList())
+}

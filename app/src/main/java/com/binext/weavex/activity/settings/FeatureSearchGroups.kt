@@ -1,0 +1,98 @@
+package com.binext.weavex.activity.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.binext.weavex.features.core.BaseFeature
+import com.binext.weavex.features.core.SwitchFeature
+import com.binext.weavex.ui.style.WxPalette
+import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.outlined.Chevron_right
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+
+internal data class FeatureSearchGroup(val category: String, val features: List<BaseFeature>)
+
+@Composable
+internal fun rememberFeatureSearchGroups(query: String): List<FeatureSearchGroup> {
+    val term = query.trim()
+    return remember(term) {
+        if (term.isEmpty()) return@remember emptyList()
+        val matches = VisibleHookItems.filter { feature ->
+            feature.unavailableReason == null &&
+                "密友功能" !in feature.categories &&
+                (feature.name.contains(term, ignoreCase = true) ||
+                    feature.displayName.contains(term, ignoreCase = true) ||
+                    feature.description.contains(term, ignoreCase = true) ||
+                    feature.categories.any { it.contains(term, ignoreCase = true) })
+        }
+        FEATURE_CATEGORIES.mapNotNull { (category, _) ->
+            val members = matches.filter { category in it.categories }
+            if (members.isEmpty()) null else FeatureSearchGroup(category, members)
+        }
+    }
+}
+
+internal fun LazyListScope.featureSearchResults(
+    groups: List<FeatureSearchGroup>,
+    checkedStates: MutableMap<String, Boolean>,
+    onOpenCategory: (String) -> Unit,
+) {
+    if (groups.isEmpty()) {
+        item(key = "feature-search-empty") {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("没有找到匹配的功能", color = WxPalette.textSecondary(), fontSize = 13.sp)
+            }
+        }
+    }
+    for ((category, features) in groups) {
+        item(key = "feature-search-group:$category") {
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button) { onOpenCategory(category) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = category,
+                    modifier = Modifier.weight(1f),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = WxPalette.textPrimary(),
+                )
+                Icon(
+                    imageVector = MaterialSymbols.Outlined.Chevron_right,
+                    contentDescription = "打开$category",
+                    modifier = Modifier.size(18.dp),
+                    tint = WxPalette.textSecondary(),
+                )
+            }
+        }
+        itemsIndexed(features, key = { _, feature -> "feature-search-result:$category:${feature.name}" }) { index, feature ->
+            Column(Modifier.groupedCardItem(index, features.size)) {
+                FeatureRow(
+                    item = feature,
+                    checked = checkedStates[feature.name] ?: ((feature as? SwitchFeature)?.isEnabled == true),
+                    onCheckedChange = { checkedStates[feature.name] = it },
+                )
+            }
+        }
+    }
+}

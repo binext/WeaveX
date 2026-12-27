@@ -1,0 +1,13 @@
+# WeaveX 文档
+
+- [使用文档](https://github.com/binext/WeaveX/blob/master/docs/README.md)
+- [快速开始](https://github.com/binext/WeaveX/blob/master/docs/getting-started.md)
+- [安装指南](https://github.com/binext/WeaveX/blob/master/docs/installation.md)
+- [配置指南](https://github.com/binext/WeaveX/blob/master/docs/configuration.md)
+- [模块设置说明](https://github.com/binext/WeaveX/blob/master/docs/module-settings.md)
+- [功能目录](https://github.com/binext/WeaveX/blob/master/docs/SUMMARY.md)
+- [开发指南](https://github.com/binext/WeaveX/blob/master/docs/development.md)
+- [常见问题](https://github.com/binext/WeaveX/blob/master/docs/faq.md)
+- [问题反馈](https://github.com/binext/WeaveX/blob/master/docs/bug-report-guide.md)
+- [建议反馈](https://github.com/binext/WeaveX/blob/master/docs/feature-request-guide.md)
+- [脚本 API](https://github.com/binext/WeaveX/blob/master/docs/script-api.md)
