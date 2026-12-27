@@ -12,6 +12,7 @@ import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.matchers.MethodMatcher
 import java.lang.reflect.Constructor
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -197,20 +198,55 @@ internal class FinderFeedDetailResolver private constructor(
             val resolvedConstructor = constructor ?: return null
             val resolvedCallback = callback ?: return null
             val isCgi = resolvedCallback.parameterCount == 5
-            val cgiStart = if (isCgi) KavaReflector.findMethodRecursive(resolvedConstructor.declaringClass, "k")
-                ?.takeIf { it.returnType.name == "f06.g" } else null
-            val cgiSubscribe = cgiStart?.returnType?.declaredMethods?.singleOrNull {
-                it.name == "K" && it.returnType == cgiStart.returnType &&
-                    it.parameterTypes.singleOrNull()?.name == "ov5.a"
-            }
-            if (isCgi && cgiSubscribe == null) {
-                HLog.e("$TAG 找不到视频号详情 CGI 启动入口: owner=${resolvedConstructor.declaringClass.name}")
-                return null
-            }
+            val cgiEntry = if (isCgi) locateCgiEntry(resolvedConstructor.declaringClass) else null
+            if (isCgi && cgiEntry == null) return null
+            val cgiStart = cgiEntry?.first
+            val cgiSubscribe = cgiEntry?.second
             if (!installCallbackHook(resolvedCallback)) return null
             DexMethodCache.saveConstructor(prefs, runtimeKey, CACHE_CONSTRUCTOR, resolvedConstructor)
             DexMethodCache.save(prefs, runtimeKey, CACHE_CALLBACK, resolvedCallback)
             return FinderFeedDetailResolver(runtimeKey, resolvedConstructor, cgiStart, cgiSubscribe)
+        }
+
+        /**
+         * 旧版本 CGI 的 k() / K(listener) 语义不变时，不依赖 runner 和 listener 的混淆类名。
+         * 必须同时满足原有方法名、唯一返回类型和 call(T): T 单方法接口，歧义时不发送请求。
+         */
+        private fun locateCgiEntry(owner: Class<*>): Pair<Method, Method>? {
+            val start = KavaReflector.findMethodRecursive(owner, "k")
+                ?.takeIf { !Modifier.isStatic(it.modifiers) && !it.returnType.isPrimitive }
+            val runner = start?.returnType
+            val methods = if (runner != null) {
+                (KavaReflector.declaredMethods(runner) +
+                    runCatching { runner.methods.toList() }.getOrDefault(emptyList()))
+                    .distinct()
+                    .filter { method ->
+                        method.name == "K" && !Modifier.isStatic(method.modifiers) &&
+                            method.returnType == runner && method.parameterCount == 1
+                    }
+            } else emptyList()
+            // 保留此前已适配的入口；仅当旧类名不匹配时才走结构校验。
+            val legacy = methods.filter {
+                runner?.name == "f06.g" && it.parameterTypes[0].name == "ov5.a"
+            }
+            val candidates = legacy.ifEmpty { methods.filter { isCgiListener(it.parameterTypes[0]) } }
+            val subscribe = candidates.singleOrNull()
+            if (start == null || subscribe == null) {
+                HLog.e("$TAG 找不到视频号详情 CGI 启动入口: owner=${owner.name}, " +
+                    "k()=${runner?.name ?: "未找到"}, K(listener)候选=${candidates.size}")
+                return null
+            }
+            return start to subscribe
+        }
+
+        private fun isCgiListener(type: Class<*>): Boolean {
+            if (!type.isInterface) return false
+            val callback = runCatching { type.methods }.getOrNull()
+                ?.filter { Modifier.isAbstract(it.modifiers) && !Modifier.isStatic(it.modifiers) }
+                ?.singleOrNull() ?: return false
+            return callback.name == "call" && callback.parameterCount == 1 &&
+                !callback.returnType.isPrimitive &&
+                callback.returnType.isAssignableFrom(callback.parameterTypes[0])
         }
 
         private fun locateCallbackMethod(owner: Class<*>): Method? {

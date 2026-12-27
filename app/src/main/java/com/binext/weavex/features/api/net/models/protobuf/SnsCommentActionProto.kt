@@ -2,7 +2,9 @@
 
 package com.binext.weavex.features.api.net.models.protobuf
 
-import com.binext.weavex.features.api.net.models.protobuf.SnsCommentActionProto.Companion.decode
+import com.google.protobuf.CodedInputStream
+import com.google.protobuf.CodedOutputStream
+import java.io.ByteArrayOutputStream
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
@@ -17,10 +19,9 @@ import kotlinx.serialization.protobuf.ProtoNumber
  * Sub-message fields (14, 16) are held as raw [ByteArray]; repeated sub-message
  * fields (17, 25) as [List]<[ByteArray]>. Both wire-encode with wire type 2
  * (length-delimited), which is identical to the embedded-message wire type, so
- * bytes survive a [decode] → [copy] → [encode] round-trip without loss.
+ * their payloads can be decoded as opaque bytes.
  *
- * Re-encode with [encode] (which uses [WeProto.encodeWithDefaults]) so that
- * zero-valued integer fields are written explicitly, matching WeChat's own encoder.
+ * 修改宿主现有消息时应使用 [prependContentMarker]，避免重新编码丢失未知字段。
  */
 @Serializable
 data class SnsCommentActionProto(
@@ -54,13 +55,41 @@ data class SnsCommentActionProto(
 ) {
     companion object {
         fun decode(bytes: ByteArray): SnsCommentActionProto = WeProto.decode(bytes)
+
+        /** 仅替换最后一个有效的 field 1，原样保留其余字段（包括未知字段及贴纸数据）。 */
+        fun prependContentMarker(bytes: ByteArray, marker: String): ByteArray {
+            val input = CodedInputStream.newInstance(bytes)
+            var start = -1
+            var end = -1
+            var content: String? = null
+            while (!input.isAtEnd) {
+                val offset = input.totalBytesRead
+                val tag = input.readTag()
+                if (tag == 10) {
+                    content = input.readStringRequireUtf8()
+                    start = offset
+                    end = input.totalBytesRead
+                } else {
+                    // 非法或不完整的字段交给调用方处理，不输出部分修改的消息。
+                    require(tag != 0 && input.skipField(tag)) { "Invalid comment protobuf tag: $tag" }
+                }
+            }
+            val text = content ?: return bytes
+            if (text.isEmpty() || text.contains(marker)) return bytes
+            val buffer = ByteArrayOutputStream()
+            buffer.write(bytes, 0, start)
+            val output = CodedOutputStream.newInstance(buffer)
+            output.writeString(1, "$marker $text")
+            output.flush()
+            buffer.write(bytes, end, bytes.size - end)
+            return buffer.toByteArray()
+        }
     }
 
     /**
-     * Serializes using [WeProto.encodeWithDefaults] so that zero-valued integer
-     * fields are written explicitly, matching WeChat's encoder behaviour.
+     * 编码新建模型时省略默认值；ProtoBuf 不支持强制编码 null。
      */
-    fun encode(): ByteArray = WeProto.encodeWithDefaults(this)
+    fun encode(): ByteArray = WeProto.encode(this)
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

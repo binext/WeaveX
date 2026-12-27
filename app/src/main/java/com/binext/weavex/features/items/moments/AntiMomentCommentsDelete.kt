@@ -730,26 +730,13 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
     }
 
     /**
-     * Decodes [buf] as [SnsCommentActionProto], prepends [INTERCEPT_MARKER] to
-     * [SnsCommentActionProto.content] (field 1), and re-encodes.
-     *
-     * For sticker/emoji comments field 1 is null or absent — those return [buf] unchanged.
-     * WeChat renders stickers from the opaque sub-messages at fields 14/16, so a missing
-     * or modified field 1 has no effect on sticker display. The [INTERCEPTED_FLAG] bit in
-     * `commentflag` still marks the row in the DB.
-     *
-     * Returns [buf] unchanged on any parse or encode failure.
+     * 只修改 field 1 的文本，不重新序列化宿主消息，防止空值异常或未知字段丢失。
+     * 贴纸、空文本和已经带有标记的评论保持原样；解析失败时保留原始数据。
      */
     private fun injectMarkerIntoBuf(buf: ByteArray?): ByteArray {
         if (buf == null || buf.isEmpty()) return buf ?: ByteArray(0)
         return try {
-            val proto = SnsCommentActionProto.decode(buf)
-            val content = proto.content
-                ?: return buf  // field 1 absent — sticker/emoji comment, nothing to mark
-            if (content.contains(INTERCEPT_MARKER)) return buf
-            proto.copy(content = "$INTERCEPT_MARKER $content")
-                .encode()
-                .takeIf { it.isNotEmpty() } ?: buf
+            SnsCommentActionProto.prependContentMarker(buf, INTERCEPT_MARKER)
         } catch (e: Exception) {
             WeLogger.e(TAG, "injectMarkerIntoBuf failed", e)
             buf

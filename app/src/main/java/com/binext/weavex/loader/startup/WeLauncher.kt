@@ -10,7 +10,6 @@ import com.binext.weavex.constants.PackageNames
 import com.binext.weavex.constants.Preferences
 import com.binext.weavex.dexkit.cache.DexCacheManager
 import com.binext.weavex.features.core.FeaturesLoader
-import com.binext.weavex.dynamic.LocalAdaptationEngine
 import com.binext.weavex.dynamic.SelfHealingMonitor
 import com.binext.weavex.loader.utils.ActivityProxy
 import com.binext.weavex.loader.utils.ParcelableFixer
@@ -77,7 +76,8 @@ object WeLauncher {
         if (TargetProcesses.isInMain) {
             val appContext = context.applicationContext ?: context
             ActivityProxy.init(appContext)
-            LocalAdaptationEngine.init(appContext)
+            // DEX 适配由 FeaturesLoader 按缓存状态发起确认窗口。
+            // 不再启动没有 UI 确认回调的旧引擎，避免重复等待确认、重复全量扫描。
             SelfHealingMonitor.init()
 
             // 主线程卡死取证：心跳停摆 3 秒即抓主线程堆栈落盘（同时写 WCX 运行日志与

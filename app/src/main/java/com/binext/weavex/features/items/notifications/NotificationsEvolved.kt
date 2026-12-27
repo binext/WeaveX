@@ -232,15 +232,16 @@ object NotificationsEvolved : SwitchFeature(), IResolveDex {
                     return@hookBefore
                 }
 
-                val match = MESSAGE_REGEX.find(notifText)
+                // 私聊通知文本本身可能包含冒号；只有群聊才解析发送者前缀。
+                val isGroupChat = convWxId.isGroupChatWxId
+                val match = if (isGroupChat) MESSAGE_REGEX.find(notifText) else null
 
                 var senderName: String
                 var text: String
                 if (match == null) {
-                    WeLogger.w(
-                        TAG,
-                        "failed to match message regex, using raw sender name & text content"
-                    )
+                    if (isGroupChat) {
+                        WeLogger.w(TAG, "群聊通知未匹配发送者格式，保留原始通知文本")
+                    }
                     senderName = notifTitle
                     text = notifText
                 } else {
@@ -273,7 +274,7 @@ object NotificationsEvolved : SwitchFeature(), IResolveDex {
                     .build()
                 val messagingStyle = Notification.MessagingStyle(mePerson)
 
-                if (convWxId.isGroupChatWxId) {
+                if (isGroupChat) {
                     messagingStyle.isGroupConversation = true
                     messagingStyle.conversationTitle = notifTitle
                 } else {

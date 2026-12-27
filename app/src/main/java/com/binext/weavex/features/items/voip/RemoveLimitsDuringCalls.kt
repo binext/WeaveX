@@ -75,16 +75,13 @@ object RemoveLimitsDuringCalls : SwitchFeature(), IResolveDex {
         if (hooked == 0) {
             WeLogger.w(TAG, "一个都没 hook 上，功能不会生效（微信可能改了这个类的日志串）")
         }
-        // 微信 8.0.80 起这三项的特征串被整条删除（string_ids 里都不存在，不是孤儿串），
-        // 无法重描锚点；这里显式告警，避免用户以为"开了没效果"是模块 bug。
-        val removedIn8080 = skipped.filter { label ->
-            REMOVED_IN_8_0_80.any { label.startsWith(it) }
-        }
-        if (removedIn8080.isNotEmpty()) {
+        // 8.0.80 已确认旧特征串不存在，不能据此推断其他版本的方法已删除。
+        val missingLegacy = skipped.filter { it in REMOVED_IN_8_0_80 }.distinct()
+        if (missingLegacy.isNotEmpty()) {
             WeLogger.w(
                 TAG,
-                "微信 8.0.80 已删除 ${removedIn8080.joinToString("、")}（DeviceOccupyHelper 里这三条日志串在 dex " +
-                        "string_ids 中完全不存在，其余 ${targets().size - removedIn8080.size} 项不受影响，正常生效）"
+                "旧版占用检查未定位：${missingLegacy.joinToString("、")}。" +
+                    "8.0.80 已确认旧日志锚点消失；当前版本以实际 Hook 结果为准。"
             )
         }
     }
