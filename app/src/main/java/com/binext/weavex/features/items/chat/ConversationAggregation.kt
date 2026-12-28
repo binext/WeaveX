@@ -919,7 +919,7 @@ object ConversationAggregation : ClickableFeature(),
     }
 
     private fun hookNativeFolderRowBackground() {
-        if (HostInfo.versionCode != 3220L) return
+        if (HostInfo.versionCode != 3220L && HostInfo.versionCode != 3240L) return
         val adapter = runCatching {
             Class.forName("com.tencent.mm.ui.conversation.t2", false, ConvBoxServiceConversationUI::class.java.classLoader)
         }.getOrNull() ?: return
