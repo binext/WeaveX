@@ -285,7 +285,7 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
     }
 
     override fun getMenuItems() = listOf(
-        WeMomentsContextMenuApi.MenuItem(MENU_ID, "伪评论", EditIcon, { _, _ -> true }) { moment ->
+        WeMomentsContextMenuApi.MenuItem(MENU_ID, "伪评论", EditIcon, { moment, _ -> moment.snsInfo != null }) { moment ->
             val snsInfo = moment.snsInfo ?: return@MenuItem
             val snsId = runCatching {
                 (snsInfo.reflekt().getField("field_snsId", true) as Number).toLong()
