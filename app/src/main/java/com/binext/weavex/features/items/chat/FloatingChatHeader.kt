@@ -32,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.core.view.doOnPreDraw
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -243,6 +244,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
 
     private val convBoxHeaderMargins = WeakHashMap<View, ConvBoxHeaderMargins>()
     private val folderHeaders = WeakHashMap<Activity, View>()
+    private val folderHeaderMissing = java.util.Collections.newSetFromMap(WeakHashMap<Activity, Boolean>())
     private val folderTransitions = WeakHashMap<Activity, Boolean>()
     private val folderHeaderLayoutListeners = WeakHashMap<View, View.OnLayoutChangeListener>()
 
@@ -467,18 +469,29 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         private var suspendedElevation: Float? = null
         private var folderWindowHeader = false
         private var folderTransitioning = false
+        private var folderTransitionElevation: Float? = null
 
         fun setFolderTransitioning(value: Boolean) {
             if (folderTransitioning == value) return
             folderTransitioning = value
+            if (folderWindowHeader) {
+                if (value) {
+                    folderTransitionElevation = host.elevation
+                    host.elevation = 0f
+                } else {
+                    folderTransitionElevation?.let { if (!suspended && host.elevation == 0f) host.elevation = it }
+                    folderTransitionElevation = null
+                }
+            }
             shadow.clear()
+            host.invalidateOutline()
             host.invalidate()
         }
 
         fun setFolderWindowHeader(value: Boolean) {
             if (folderWindowHeader == value) return
+            setFolderTransitioning(false)
             folderWindowHeader = value
-            folderTransitioning = false
             shadow.clear()
             host.invalidate()
         }
@@ -2850,36 +2863,56 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
 
     private fun folderContent(activity: Activity): View? = runCatching {
         val base = BASE_CONVERSATION_ACTIVITY_CLASS.toClass()
-        val fragment = base.getField("conversationFm").get(activity) ?: return@runCatching null
-        fragment.javaClass.getMethod("getView").invoke(fragment) as? View
+        val fragment = base.getField("conversationFm").get(activity)
+        val fragmentView = fragment?.javaClass?.getMethod("getView")?.invoke(fragment) as? View
+        fragmentView ?: activity.javaClass.getDeclaredField("contentView").apply { isAccessible = true }
+            .get(activity) as? View
     }.getOrNull()
 
     private fun reconcileFolderHeader(activity: Activity) {
         if (!isActive || !isConvBoxFolder(activity) || activity.isFinishing || activity.isDestroyed) return
         val decor = activity.window.decorView
         if (folderTransitions[activity] == true || hasVisibleFolderChat(decor)) return
-        val owner = folderContent(activity) ?: return
+        val owner = folderContent(activity) ?: run {
+            // Fragment 尚在提交时不接管其它窗口的标题。
+            return
+        }
         if (!owner.isShown) return
-        // 优先从原生 ActionBar 的自定义视图反查容器，而非扫描到任意同名预加载标题栏。
+        // getActionBarCustomView() 是布局工厂，每次返回未挂载的新 View。
+        // 从宿主已经持有的 ActionBar 获取窗口真正挂载的 custom view。
         val nativeTitle = runCatching {
-            activity.javaClass.getMethod("getActionBarCustomView").invoke(activity) as? View
-        }.getOrNull()?.let { custom ->
+            val field = BASE_CONVERSATION_ACTIVITY_CLASS.toClass().getDeclaredField("mActionBar")
+                .apply { isAccessible = true }
+            val actionBar = field.get(activity) ?: return@runCatching null
+            val custom = field.type.methods.firstOrNull {
+                it.parameterCount == 0 && View::class.java.isAssignableFrom(it.returnType) &&
+                    it.name == if (HostInfo.versionCode == 3240L) "j" else "getCustomView"
+            }?.invoke(actionBar) as? View
             generateSequence(custom) { it.parent as? View }
                 .firstOrNull { it.javaClass.name == ACTION_BAR_CONTAINER_CLASS }
-        }
+        }.getOrNull()
         fun valid(view: View): Boolean = view.isAttachedToWindow && view.isShown &&
             view.rootView === decor.rootView && view.findAncestorChattingUILayout() == null &&
             headerViews.values.none { it === view }
         val title = nativeTitle?.takeIf(::valid) ?: folderHeaders[activity]?.takeIf(::valid)
-            ?: decor.findViewWhich<View> { it.javaClass.name == ACTION_BAR_CONTAINER_CLASS && valid(it) }
-            ?: return
+            ?: if (HostInfo.versionCode != 3240L) {
+                decor.findViewWhich<View> { it.javaClass.name == ACTION_BAR_CONTAINER_CLASS && valid(it) }
+            } else null
+        if (title == null) {
+            if (folderHeaderMissing.add(activity)) WeLogger.w(TAG, "归拢标题栏：原生窗口标题尚未挂载")
+            return
+        }
+        folderHeaderMissing.remove(activity)
         folderHeaders.put(activity, title)?.takeIf { it !== title }?.let { old ->
             folderHeaderLayoutListeners.remove(old)?.let(old::removeOnLayoutChangeListener)
             headerBackgrounds[old]?.setSuspended(true)
         }
-        val list = owner.findViewWhich<View> { it is android.widget.ListView }
-        applyConvBoxHeader(title, owner, list)
+        val list = owner.findViewWhich<View> { it is android.widget.ListView ||
+            it.javaClass.name.contains("RecyclerView") }
+        applyConvBoxHeader(title, owner, list ?: owner)
         if (folderHeaderLayoutListeners[title] == null) {
+            WeLogger.i(TAG, "归拢标题栏已接管：title=${title.javaClass.simpleName}, " +
+                "parent=${title.parent?.javaClass?.simpleName}, params=${title.layoutParams?.javaClass?.simpleName}")
             val activityRef = java.lang.ref.WeakReference(activity)
             val listener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
                 val current = activityRef.get() ?: return@OnLayoutChangeListener
@@ -2894,7 +2927,14 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
 
     private fun applyConvBoxCardWhenReady(activity: Activity) {
         if (!isActive || !isConvBoxFolder(activity)) return
-        activity.window.decorView.post { reconcileFolderHeader(activity) }
+        val decor = activity.window.decorView
+        decor.post {
+            reconcileFolderHeader(activity)
+            // Fragment 事务和 ActionBar 挂载可能发生于首帧布局，补一次真实绘制前检查。
+            if (folderHeaders[activity] == null && decor.isAttachedToWindow) {
+                decor.doOnPreDraw { reconcileFolderHeader(activity) }
+            }
+        }
     }
 
     /**
@@ -3274,6 +3314,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         folderHeaderLayoutListeners.forEach { (view, listener) -> view.removeOnLayoutChangeListener(listener) }
         folderHeaderLayoutListeners.clear()
         folderHeaders.clear()
+        folderHeaderMissing.clear()
         folderTransitions.clear()
         headerTopOffsets.clear()
         chatListRecyclers.clear()

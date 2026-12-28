@@ -749,6 +749,22 @@ object CustomLocalFriendAvatars : ClickableFeature(), IContactInfoProvider, IRes
 
     fun removeAvatar(wxId: String): Boolean = commitAvatar(wxId, null)
 
+    /** 只清理退役虚拟文件夹的映射，不影响联系人头像或共享的本地图片。 */
+    internal fun removeRetiredFolderAvatars(prefix: String): Boolean {
+        val changed = synchronized(avatarLock) {
+            val current = loadAvatarMap() ?: return false
+            val retired = current.filterKeys { it.startsWith(prefix) }
+            if (retired.isEmpty()) return true
+            val next = current - retired.keys
+            if (!saveAvatarMap(next)) return false
+            avatarMapCache = next
+            retired.values.distinct().forEach { if (it !in next.values) ownedAvatar(it)?.delete() }
+            true
+        }
+        if (changed) refreshAvatars()
+        return true
+    }
+
     private fun migrateLegacyAvatars(entries: Map<String, String>) {
         for ((id, uri) in entries) {
             if (ownedAvatar(uri) != null) continue

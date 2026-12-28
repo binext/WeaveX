@@ -127,7 +127,10 @@ object ConversationAggregation : ClickableFeature(),
     IResolveDex {
 
     private const val TAG = "AggregateChats"
-    const val FOLDER_PREFIX = "wekit_folder_"
+    const val FOLDER_PREFIX = "weavex_folder_"
+    // 仅供首次清理旧虚拟记录使用，新文件夹的识别和创建均使用新前缀。
+    private const val RETIRED_FOLDER_PREFIX = "wekit_folder_"
+    private val cleanedFolderDatabases = java.util.WeakHashMap<com.tencent.wcdb.database.SQLiteDatabase, Boolean>()
     private const val FOLDER_CONFIG_MENU_ID = 0x0721C0DE
     private const val EDIT_FOLDER_MENU_ID = 777032
     private const val MOVE_TO_FOLDER_MENU_ID = 777021
@@ -238,7 +241,7 @@ object ConversationAggregation : ClickableFeature(),
     // SelectConversationUI#doClickUser(username) — the single entry point for all conversation
     // taps in the "share to conversation" picker. WeChat only intercepts known virtual usernames
     // ("conversationboxservice", "opencustomerservicemsg") before forwarding to its share logic.
-    // Our folder rows (wekit_folder_XXX) pass those guards and reach the share machinery, which
+    // Our folder rows (weavex_folder_XXX) pass those guards and reach the share machinery, which
     // tries to open a chat thread for a non-existent contact → crash.
     private val methodSelectConversationDoClickUser by dexMethod(allowFailure = true) {
         matcher {
@@ -252,7 +255,7 @@ object ConversationAggregation : ClickableFeature(),
     // forwarding routes every row tap through its list item-click listener cj5.g2#g(View, item, int)
     // (interface in5.u). A tap on a normal conversation dispatches wi5.c0(listOf(username)) to the
     // state center, which sets the "Select_Conv_User" result extra and finishes. Our folder rows
-    // (wekit_folder_XXX) reach that same path with a non-existent username → crash downstream.
+    // (weavex_folder_XXX) reach that same path with a non-existent username → crash downstream.
     // We match the two concrete listeners (main list + search results) by their unique log tags.
     private val methodMvvmMainListItemClick by dexMethod {
         matcher {
@@ -454,6 +457,7 @@ object ConversationAggregation : ClickableFeature(),
             withQueryRewriteSuppressed {
                 if (!isFolderSchemaReady()) return@withQueryRewriteSuppressed
                 val account = currentAccountWxid()
+                if (!account.isNullOrBlank()) cleanupRetiredFolders(account)
                 val folders = loadFolders()
                 persistChangedPinFlags(folders, readStoredFolderRows().mapValues { it.value.flag }, account)
                 WeDatabaseApi.transaction { clearStaleFolderMappings() }
@@ -1904,6 +1908,8 @@ object ConversationAggregation : ClickableFeature(),
         runCatching {
             withQueryRewriteSuppressed {
                 if (!isFolderSchemaReady()) return@withQueryRewriteSuppressed
+                // 成员先解除旧归属，再移除虚拟行；失败时不继续创建新文件夹。
+                databaseChanged = cleanupRetiredFolders(account)
                 folderMembersCache.clear()
                 val desiredMembers = resolveOwnedMembers(folders)
                 val desiredOwners = reverseMemberIndex(desiredMembers)
@@ -1938,13 +1944,14 @@ object ConversationAggregation : ClickableFeature(),
                         null
                     }
                 }
-                databaseChanged = changedBindings.isNotEmpty() || changedSummaries.isNotEmpty() ||
+                val reconcileChanged = changedBindings.isNotEmpty() || changedSummaries.isNotEmpty() ||
                         removedMembers.isNotEmpty() || removedFolderIds.isNotEmpty() ||
                         folders.any { it.id !in storedRows || existingContacts[it.id] != it.name } ||
                         desiredFolderIds.any { it !in existingAvatarRows }
 
                 if (account != currentAccountWxid()) return@withQueryRewriteSuppressed
-                if (databaseChanged) {
+                databaseChanged = databaseChanged || reconcileChanged
+                if (reconcileChanged) {
                     WeDatabaseApi.transaction {
                         deleteEmptyPlaceholderRows(removedMembers)
                         unbindMembers(removedMembers)
@@ -2102,6 +2109,45 @@ object ConversationAggregation : ClickableFeature(),
         if (changed) saveFolders(updated, folders, account)
     }
 
+    /**
+     * 首次访问每个账号数据库时清除退役前缀。使用同一数据库实例与精确 GLOB，
+     * 先释放真实会话，后删虚拟行；中断后可以安全重试，不删除任何真实会话或消息。
+     * 旧版未记录成员加入文件夹前的 parentRef，无法可靠推断原生折叠归属，按原生根会话释放。
+     */
+    private fun cleanupRetiredFolders(account: String): Boolean {
+        val db = WeDatabaseApi.db
+        synchronized(cleanedFolderDatabases) {
+            if (cleanedFolderDatabases[db] == true) return false
+            if (account != currentAccountWxid() || db !== WeDatabaseApi.db) return false
+            val pattern = "${RETIRED_FOLDER_PREFIX}[0-9]*"
+            val ids = linkedSetOf<String>()
+            for (table in listOf(ConversationTable.NAME, ContactTable.NAME, "img_flag")) {
+                db.rawQuery("SELECT username FROM $table WHERE username GLOB ?", arrayOf<Any>(pattern)).use {
+                    while (it.moveToNext()) ids.add(it.getString(0))
+                }
+            }
+            val hasBindings = db.rawQuery(
+                "SELECT 1 FROM ${ConversationTable.NAME} WHERE ${ConversationTable.PARENT_REF} GLOB ? LIMIT 1",
+                arrayOf<Any>(pattern)
+            ).use { it.moveToFirst() }
+            if (hasBindings) {
+                db.execSQL("UPDATE ${ConversationTable.NAME} SET ${ConversationTable.PARENT_REF}='' " +
+                    "WHERE ${ConversationTable.PARENT_REF} GLOB ?", arrayOf<Any>(pattern))
+            }
+            for (table in listOf(ConversationTable.NAME, ContactTable.NAME, "img_flag")) {
+                if (ids.isNotEmpty()) db.execSQL("DELETE FROM $table WHERE username GLOB ?", arrayOf<Any>(pattern))
+            }
+            // 配置中的旧 ID 在读取时即丢弃；头像与置顶单独持久化，按前缀清除映射。
+            val avatarsCleaned = CustomLocalFriendAvatars.removeRetiredFolderAvatars(RETIRED_FOLDER_PREFIX)
+            SuperConversationPinning.removeRetiredFolderPriorities(RETIRED_FOLDER_PREFIX)
+            if (avatarsCleaned) cleanedFolderDatabases[db] = true
+            else WeLogger.w(TAG, "退役文件夹头像配置暂不可用，下次对账重试清理")
+            if (hasBindings || ids.isNotEmpty()) WeLogger.i(TAG,
+                "退役文件夹清理完成：虚拟记录=${ids.size}，成员已释放=$hasBindings")
+            return hasBindings || ids.isNotEmpty()
+        }
+    }
+
     private fun clearStaleFolderMappings() {
         listOf(FOLDER_PREFIX).forEach { prefix ->
             WeDatabaseApi.execStatement(
@@ -2248,7 +2294,7 @@ object ConversationAggregation : ClickableFeature(),
             INSERT OR IGNORE INTO img_flag (username, imgflag, lastupdatetime, reserved1, reserved2)
             VALUES (?, 3, ?, 0, ?)
             """.trimIndent(),
-            arrayOf(folderId, System.currentTimeMillis() / 1000, "http://wekit.local/avatar/$folderId")
+            arrayOf(folderId, System.currentTimeMillis() / 1000, "http://weavex.local/avatar/$folderId")
         )
     }
 
@@ -3203,11 +3249,15 @@ object ConversationAggregation : ClickableFeature(),
     }
 
     private fun decodeFoldersFrom(file: Path): List<ChatFolder> {
-        return DefaultJson.decodeFromString<List<ChatFolder>>(file.readText())
-            .map { folder ->
-                folder.copy(members = folder.members.filter { it.isNotBlank() })
-            }
-            .filter { isFolderId(it.id) && it.name.isNotBlank() }
+        val decoded = DefaultJson.decodeFromString<List<ChatFolder>>(file.readText())
+        val filtered = decoded.map { folder ->
+            folder.copy(members = folder.members.filter { it.isNotBlank() && !it.startsWith(RETIRED_FOLDER_PREFIX) })
+        }.filter { isFolderId(it.id) && it.name.isNotBlank() }
+        if (decoded.any { it.id.startsWith(RETIRED_FOLDER_PREFIX) ||
+                it.members.any { member -> member.startsWith(RETIRED_FOLDER_PREFIX) } }) {
+            check(saveFoldersTo(file, filtered)) { "无法保存清理后的文件夹配置" }
+        }
+        return filtered
     }
 
     private fun saveFoldersTo(file: Path, folders: List<ChatFolder>): Boolean {

@@ -149,6 +149,7 @@ object SuperConversationPinning : SwitchFeature(),
 
     private fun priorityOf(talker: String): Int = priorities[talker] ?: 0
 
+    @Synchronized
     private fun setPriority(talker: String, priority: Int) {
         val updated = priorities.toMutableMap()
         if (priority == 0) {
@@ -264,6 +265,17 @@ object SuperConversationPinning : SwitchFeature(),
                 )
             }
         }
+    }
+
+    @Synchronized
+    internal fun removeRetiredFolderPriorities(prefix: String) {
+        // 开关关闭时也从持久化配置读取，不能以空的运行时地图覆盖其它会话。
+        val current = loadPriorities()
+        val updated = current.filterKeys { !it.startsWith(prefix) }
+        if (updated == current) return
+        storedPriorities = DefaultJson.encodeToString(updated)
+        priorities = updated
+        mvvmOrderingApplied.set(false)
     }
 
     private fun loadPriorities(): Map<String, Int> = runCatching {
