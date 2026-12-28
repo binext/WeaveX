@@ -5,7 +5,10 @@ import com.binext.weavex.ui.content.AppearanceSettingsSegments
 import android.content.ContentValues
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,23 +20,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.binext.weavex.ui.content.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -52,6 +58,9 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.DefaultColumn
+import com.binext.weavex.ui.content.SettingsGroupStyle
+import com.binext.weavex.ui.content.SettingsSelectionMark
+import com.binext.weavex.ui.content.SettingsSurfaces
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.EditIcon
 import com.binext.weavex.ui.utils.showComposeDialog
@@ -135,8 +144,9 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
             var selected by remember { mutableStateOf(emptySet<String>()) }
             var randomMode by remember { mutableStateOf(loadAssignMode() == MODE_RANDOM) }
             var draft by remember { mutableStateOf("") }
-            var showImport by remember { mutableStateOf(false) }
-            var importText by remember { mutableStateOf("") }
+            val pending = remember(draft) { draft.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList() }
+            val hasOverlong = pending.any { it.length > MAX_TEMPLATE_LENGTH }
+            val additions = pending.filterNot { it in templates }
 
             AlertDialogContent(
                 title = { Text("伪评论模板") },
@@ -162,97 +172,45 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
                             )
                         }
 
-                        HorizontalDivider()
-
-                        if (templates.isEmpty()) {
-                            Text("还没有模板，可在下面新增或批量导入", style = MaterialTheme.typography.bodySmall)
-                        } else {
-                            Text(
-                                "共 ${templates.size} 条，勾选后可批量删除",
-                                style = MaterialTheme.typography.labelSmall,
+                        AppearanceSettingsSection("添加评论", style = SettingsGroupStyle.Plain) {
+                            OutlinedTextField(
+                                value = draft, onValueChange = { draft = it },
+                                placeholder = { Text("每行一条评论，支持一次粘贴多条") },
+                                minLines = 3, maxLines = 6,
+                                modifier = Modifier.fillMaxWidth(),
+                                isError = hasOverlong,
+                                supportingText = if (hasOverlong) ({ Text("每条最多 $MAX_TEMPLATE_LENGTH 字，请修改超长内容") }) else null,
                             )
-                            ScrollableList(maxHeight = 160.dp) {
-                                templates.forEach { item ->
-                                    CompactTemplateRow(
-                                        text = item,
-                                        checked = item in selected,
-                                        onToggle = {
-                                            selected = if (item in selected) selected - item else selected + item
-                                        },
-                                    )
-                                }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("待添加 ${additions.size} 条", style = MaterialTheme.typography.labelMedium,
+                                    color = SettingsSurfaces.secondary(), modifier = Modifier.weight(1f))
+                                Button(enabled = additions.isNotEmpty() && !hasOverlong, onClick = {
+                                    templates = (templates + additions).distinct()
+                                    draft = ""
+                                }) { Text("添加评论") }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = {
-                                    selected =
-                                        if (selected.size == templates.size) emptySet() else templates.toSet()
-                                }) {
-                                    Text(if (selected.size == templates.size) "取消全选" else "全选")
-                                }
-                                TextButton(
-                                    enabled = selected.isNotEmpty(),
-                                    onClick = {
+                        }
+
+                        AppearanceSettingsSection("评论模板库", style = SettingsGroupStyle.Plain) {
+                            Text("共 ${templates.size} 条", style = MaterialTheme.typography.labelMedium,
+                                color = SettingsSurfaces.secondary())
+                            if (templates.isEmpty()) {
+                                Text("暂无模板，在上方输入后添加。", style = MaterialTheme.typography.bodySmall,
+                                    color = SettingsSurfaces.secondary())
+                            } else {
+                                TemplateList(maxHeight = 208.dp, items = templates, isChecked = { _, item -> item in selected },
+                                    onToggle = { _, item -> selected = if (item in selected) selected - item else selected + item })
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = {
+                                        selected = if (selected.size == templates.size) emptySet() else templates.toSet()
+                                    }) { Text(if (selected.size == templates.size) "取消全选" else "全选") }
+                                    Spacer(Modifier.weight(1f))
+                                    TextButton(enabled = selected.isNotEmpty(), onClick = {
                                         templates = templates.filterNot { it in selected }
                                         selected = emptySet()
-                                    },
-                                ) { Text("删除选中（${selected.size}）") }
-                            }
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            com.binext.weavex.ui.content.OutlinedTextField(
-                                value = draft,
-                                onValueChange = { draft = it },
-                                placeholder = { Text("新增一条评论语") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Button(onClick = {
-                                val text = draft.trim()
-                                if (text.isEmpty()) {
-                                    showToast("请输入内容")
-                                    return@Button
+                                    }) { Text("删除选中（${selected.size}）", color = if (selected.isNotEmpty()) MaterialTheme.colorScheme.error else SettingsSurfaces.secondary()) }
                                 }
-                                if (text.length > MAX_TEMPLATE_LENGTH) {
-                                    showToast("单条最多 $MAX_TEMPLATE_LENGTH 字")
-                                    return@Button
-                                }
-                                if (text !in templates) templates = templates + text
-                                draft = ""
-                            }) { Text("添加") }
-                        }
-
-                        if (showImport) {
-                            com.binext.weavex.ui.content.OutlinedTextField(
-                                value = importText,
-                                onValueChange = { importText = it },
-                                placeholder = { Text("一行一条，粘贴后点导入") },
-                                minLines = 5,
-                                maxLines = 8,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Button(onClick = {
-                                    val parsed = parseImport(importText)
-                                    if (parsed.isEmpty()) {
-                                        showToast("没有可导入的内容")
-                                        return@Button
-                                    }
-                                    templates = (templates + parsed).distinct()
-                                    showToast("已导入，共 ${templates.size} 条")
-                                    importText = ""
-                                    showImport = false
-                                }) { Text("导入") }
-                                TextButton(onClick = {
-                                    showImport = false
-                                    importText = ""
-                                }) { Text("收起") }
                             }
-                        } else {
-                            Button(
-                                onClick = { showImport = true },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text("批量导入") }
                         }
                     }
                 },
@@ -507,28 +465,41 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
         }
     }
 
-    /** 紧凑模板行：整行点击切换，替代 material3 ListItem 的 56dp 最小行高。 */
+    /** 列表作为一组，行间弱分隔；选中仅有轻主题色，不逐项套灰卡。 */
     @Composable
-    private fun CompactTemplateRow(text: String, checked: Boolean, onToggle: () -> Unit) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 38.dp)
-                .clickable(onClick = onToggle),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 4.dp),
-            )
+    private fun TemplateList(
+        maxHeight: Dp,
+        items: List<String>,
+        isChecked: (Int, String) -> Boolean,
+        onToggle: (Int, String) -> Unit,
+    ) {
+        Surface(shape = RoundedCornerShape(14.dp), color = SettingsSurfaces.card(),
+            border = BorderStroke(1.dp, SettingsSurfaces.divider())) {
+            ScrollableList(maxHeight = maxHeight) {
+                items.forEachIndexed { index, item ->
+                    key(item) {
+                        val checked = isChecked(index, item)
+                        val color by animateColorAsState(
+                            if (checked) MaterialTheme.colorScheme.primary.copy(alpha = .09f) else Color.Transparent,
+                            tween(130), label = "TemplateSelection",
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 5.dp)
+                                .clip(RoundedCornerShape(9.dp)).background(color)
+                                .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle(index, item) })
+                                .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(item, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            SettingsSelectionMark(selected = checked)
+                        }
+                        if (index < items.lastIndex) {
+                            HorizontalDivider(Modifier.padding(horizontal = 15.dp), color = SettingsSurfaces.divider())
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -550,7 +521,6 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (templates.isNotEmpty()) {
-                        HorizontalDivider()
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -568,18 +538,9 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
                                 Text(if (picked.size == templates.size) "取消全选" else "全选")
                             }
                         }
-                        ScrollableList(maxHeight = 200.dp) {
-                            templates.forEachIndexed { index, item ->
-                                CompactTemplateRow(
-                                    text = item,
-                                    checked = index in picked,
-                                    onToggle = {
-                                        picked = if (index in picked) picked - index else picked + index
-                                    },
-                                )
-                            }
-                        }
-                        Text("列表可上下滑动", style = MaterialTheme.typography.labelSmall)
+                        TemplateList(maxHeight = 224.dp, items = templates,
+                            isChecked = { index, _ -> index in picked },
+                            onToggle = { index, _ -> picked = if (index in picked) picked - index else picked + index })
                     }
                     if (existing.isNotEmpty()) {
                         TextButton(onClick = {
@@ -950,12 +911,5 @@ object FakeMomentsComments : ClickableFeature(), WeMomentsContextMenuApi.IMenuIt
             .onFailure { WeLogger.e(TAG, "保存评论分配方式失败", it) }
     }
 
-    /** 批量导入：一行一条，去空行、去重，超长处截断。 */
-    private fun parseImport(raw: String): List<String> =
-        raw.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { if (it.length > MAX_TEMPLATE_LENGTH) it.take(MAX_TEMPLATE_LENGTH) else it }
-            .distinct()
-            .toList()
+
 }

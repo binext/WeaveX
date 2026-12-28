@@ -147,6 +147,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
@@ -178,7 +179,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -479,7 +479,6 @@ import top.yukonga.miuix.kmp.basic.BreadcrumbBar
 import top.yukonga.miuix.kmp.basic.BreadcrumbItem
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -7412,21 +7411,14 @@ internal fun OptionChoiceRow(
 
 @Composable
 internal fun SelectionMark(selected: Boolean, multiSelect: Boolean) {
-    Box(
-        modifier = Modifier.size(30.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        if (LocalWcxRuleStyle.current) {
-            androidx.compose.material3.Checkbox(
-                checked = selected, onCheckedChange = null,
-                colors = androidx.compose.material3.CheckboxDefaults.colors(
-                    checkedColor = androidx.compose.material3.MaterialTheme.colorScheme.primary, uncheckedColor = WxPalette.textSecondary()
-                )
-            )
-        } else Checkbox(
-            modifier = Modifier.size(22.dp),
-            state = if (selected) ToggleableState.On else ToggleableState.Off,
-            onClick = null
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        val accent = if (LocalWcxRuleStyle.current) androidx.compose.material3.MaterialTheme.colorScheme.primary else MiuixTheme.colorScheme.primary
+        com.binext.weavex.ui.content.SettingsSelectionMark(
+            selected = selected,
+            multiSelect = multiSelect,
+            accent = accent,
+            onAccent = if (LocalWcxRuleStyle.current) androidx.compose.material3.MaterialTheme.colorScheme.onPrimary
+                else if (accent.luminance() > .179f) Color.Black else Color.White,
         )
     }
 }

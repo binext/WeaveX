@@ -3,6 +3,7 @@ package com.binext.weavex.ui.content
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.binext.weavex.ui.style.WxPalette
 import com.binext.weavex.ui.style.isWxDark
 import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.outlined.Check
 import com.composables.icons.materialsymbols.outlined.Chevron_right
 import kotlin.math.roundToInt
 
@@ -70,6 +73,38 @@ internal object SettingsSurfaces {
     @Composable fun divider() = if (isWxDark()) Color(0xFF303B4B) else Color(0xFFE6EBF2)
     @Composable fun inputBorder() = if (isWxDark()) Color(0xFF465468) else Color(0xFFDCE4EF)
     @Composable fun secondary() = if (isWxDark()) Color(0xFFA7B4C5) else Color(0xFF59687A)
+}
+
+/** 列表行负责点击和无障碍选中语义；标记本身只绘制，不拦截整行点击。 */
+@Composable
+internal fun SettingsSelectionMark(
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    multiSelect: Boolean = true,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    onAccent: Color = MaterialTheme.colorScheme.onPrimary,
+) {
+    val shape = if (multiSelect) RoundedCornerShape(5.dp) else CircleShape
+    val outline = lerp(SettingsSurfaces.inputBorder(), SettingsSurfaces.secondary(), .55f)
+    val fill by animateColorAsState(
+        if (selected && multiSelect) accent else Color.Transparent,
+        tween(130), label = "SettingsSelectionFill",
+    )
+    val edge by animateColorAsState(
+        if (selected) accent else outline,
+        tween(130), label = "SettingsSelectionEdge",
+    )
+    Box(modifier.size(22.dp).background(fill, shape).border(1.5.dp, edge, shape),
+        contentAlignment = Alignment.Center) {
+        if (selected) {
+            if (multiSelect) {
+                Icon(MaterialSymbols.Outlined.Check, contentDescription = null,
+                    tint = onAccent, modifier = Modifier.size(16.dp))
+            } else {
+                Box(Modifier.size(10.dp).background(accent, CircleShape))
+            }
+        }
+    }
 }
 
 private val LocalSettingsGroup = staticCompositionLocalOf { false }

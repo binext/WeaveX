@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -194,6 +194,7 @@ fun BaseContactSelector(
     onSelectAll: ((List<IWeContact>) -> Unit)? = null,
     onDeselectAll: ((List<IWeContact>) -> Unit)? = null,
     onInvertSelection: ((List<IWeContact>) -> Unit)? = null,
+    multiSelect: Boolean = false,
 ) {
     if (fullScreen) RequestFullScreenDialog()
 
@@ -850,7 +851,8 @@ fun BaseContactSelector(
                                                     cornerRadius = CornerRadius(10.dp.toPx()),
                                                 )
                                             } else Modifier)
-                                            .selectable(selected = selected, onClick = { onItemClick(contact) })
+                                            .then(if (multiSelect) Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = { onItemClick(contact) })
+                                                else Modifier.selectable(selected = selected, role = if (leadingControl != null) Role.RadioButton else null, onClick = { onItemClick(contact) }))
                                             .heightIn(min = 48.dp)
                                             .padding(vertical = 3.dp, horizontal = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -1162,12 +1164,10 @@ fun ContactsSelector(
         onDismiss = onDismiss,
         onConfirm = { onConfirm(selectedWxIds) },
         selectionKey = selectedWxIds,
+        multiSelect = true,
         isSelected = { it.wxId in selectedWxIds },
         leadingControl = { contact ->
-            Checkbox(
-                checked = contact.wxId in selectedWxIds,
-                onCheckedChange = null
-            )
+            SettingsSelectionMark(selected = contact.wxId in selectedWxIds)
         },
         onItemClick = { contact ->
             selectedWxIds = if (contact.wxId in selectedWxIds) {
