@@ -369,7 +369,7 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
 
     /**
      * 8.0.81 以实际 presenter 区分汇总通知与单来源通知，不能仅凭 Intent 参数判断。
-     * 两者均提供原生 SCENE=1 消息定位，但最新记录来源不同。
+     * 部分 presenter 使用 SCENE=1 消息 ID 定位，ECS 汇总通知使用 SCENE=2 位置定位。
      */
     private fun scrollServiceNotificationToLatest(context: Any): Boolean {
         val loader = runCatching { context.javaClass.getMethod("h").invoke(context) }.getOrNull()
@@ -377,6 +377,39 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
         val talker = runCatching {
             methodChattingContextGetTalker.method.invoke(context) as? String
         }.getOrNull()
+        if (loaderName == "gs5.l" && loader != null) {
+            // BrandEcsTmpl 汇总服务通知：独立的原生计数与位置定位，不读普通会话的消息表。
+            runCatching {
+                val classLoader = loader.javaClass.classLoader
+                val serviceType = Class.forName("hx.j", false, classLoader)
+                val provider = Class.forName("dn5.n0", false, classLoader)
+                    .getMethod("c", Class::class.java).invoke(null, serviceType)
+                val count = (Class.forName("fx.u0", false, classLoader)
+                    .getMethod("Yj").invoke(provider) as Number).toInt()
+                if (count <= 0) {
+                    WeLogger.w(TAG, "汇总服务通知回底：原生消息计数为空 (loader=$loaderName)")
+                    return true
+                }
+                val actionClass = Class.forName("dr5.n", false, classLoader)
+                val action = actionClass.enumConstants?.firstOrNull { (it as Enum<*>).name == "ACTION_POSITION" }
+                    ?: error("原生通知定位动作不可用")
+                val args = Bundle().apply {
+                    putInt("SCENE", 2)
+                    putInt("MSG_POSITION", count - 1)
+                    putBoolean("IS_HIGHLIGHT_ITEM", false)
+                    putBoolean("IS_LOAD_ALL", false)
+                }
+                suppressHistoryMsgTipUntil = SystemClock.elapsedRealtime() + SUPPRESS_HISTORY_MSG_TIP_WINDOW_MS
+                Class.forName("gs5.g0", false, classLoader)
+                    .getMethod("d", actionClass, Boolean::class.javaPrimitiveType, Bundle::class.java)
+                    .invoke(loader, action, false, args)
+                WeLogger.i(TAG, "汇总服务通知回底：已提交原生位置定位 (count=$count)")
+            }.onFailure {
+                suppressHistoryMsgTipUntil = 0L
+                WeLogger.w(TAG, "汇总服务通知回底定位失败", it)
+            }
+            return true
+        }
         if (loaderName != "gs5.y" && loaderName != "gs5.z") {
             if (talker == "notifymessage" || talker == "notification_messages") {
                 WeLogger.w(TAG, "服务通知回底：未匹配原生加载器 $loaderName")

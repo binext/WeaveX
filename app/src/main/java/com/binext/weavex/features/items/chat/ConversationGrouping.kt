@@ -7,7 +7,6 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.ListView
 import androidx.activity.ComponentActivity
-import androidx.core.view.doOnPreDraw
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -173,7 +172,9 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     private var selectionJob: Job? = null
     private var selectionGeneration = 0L
     @Volatile private var groupSwitchGeneration = 0L
-    @Volatile private var pendingAnchorGeneration: Long? = null
+    private var groupSwitchObserver: ViewTreeObserver? = null
+    private var groupSwitchListener: ViewTreeObserver.OnPreDrawListener? = null
+    @Volatile private var groupRowsRevision = 0L
 
     override fun onEnable() {
         hookConversationListQuery()
@@ -218,7 +219,11 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
 
     private fun cancelGroupSwitchReset() {
         groupSwitchGeneration++
-        pendingAnchorGeneration = null
+        groupSwitchListener?.let { listener ->
+            groupSwitchObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
+        }
+        groupSwitchObserver = null
+        groupSwitchListener = null
     }
 
     private fun removeGroupHeader() {
@@ -483,51 +488,82 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     private fun prepareGroupSwitchReset() {
         cancelGroupSwitchReset()
         if (HostInfo.versionCode != 3240L) return
-        if (restoreHomeAnchor(stopExistingScroll = true)) pendingAnchorGeneration = groupSwitchGeneration
-    }
-
-    // 原生行索引完成更新后仅校正一次，不再在 OnPreDraw 里取消帧或按行数反复复位。
-    private fun finishGroupSwitchReset() {
-        val generation = pendingAnchorGeneration ?: return
+        val host = headerListHost ?: return
         val header = headerComposeView ?: return
-        header.post {
-            if (pendingAnchorGeneration != generation || groupSwitchGeneration != generation ||
-                headerComposeView !== header || !isEnabled) return@post
-            pendingAnchorGeneration = null
-            if (!restoreHomeAnchor()) return@post
-            val host = headerListHost ?: return@post
-            val list = host.javaClass.getMethod("d").invoke(host) as? View ?: return@post
-            // 标题复位不包含原生滚动监听器的遮罩/备用底色状态。
-            // 等目标列表真正完成布局，调用宿主自己的滚动状态同步；不取消绘制。
-            list.doOnPreDraw {
-                if (groupSwitchGeneration != generation || headerListHost !== host ||
-                    !isEnabled || !list.isShown) return@doOnPreDraw
-                syncCollapsedHomeVisuals(list)
-            }
-        }
-    }
-
-    private fun syncCollapsedHomeVisuals(list: View) {
+        if (host.javaClass.name != "eu5.p0") return
         runCatching {
+            val list = host.javaClass.getMethod("d").invoke(host) as? View ?: return
+            if (list.javaClass.name != "com.tencent.mm.ui.conversation.recycler.ConversationRecyclerView" ||
+                !list.isAttachedToWindow || !list.isShown) return
             val type = list.javaClass
-            if (type.name != "com.tencent.mm.ui.conversation.recycler.ConversationRecyclerView" ||
-                type.getMethod("getScrollState").invoke(list) != 0) return
-            val manager = type.getMethod("getLayoutManager").invoke(list) ?: return
-            val first = manager.javaClass.getMethod("w").invoke(manager) as? Int ?: return
-            // 位置 0 是微信下拉小程序区。仅校正已回到常规会话列表的状态。
-            if (first < 1) return
-            val listener = type.getDeclaredField("n3").apply { isAccessible = true }.get(list)
-            val recyclerClass = Class.forName("androidx.recyclerview.widget.RecyclerView", false, type.classLoader)
-            listener.javaClass.getMethod("onScrolled", recyclerClass,
-                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(listener, list, 0, 0)
-            // onDraw 只将 R2 用作备用底色的透明度。正常首页无需该下拉底色。
+            val countMethod = host.javaClass.getMethod("getCount")
+            val stateMethod = type.getMethod("getScrollState")
+            val managerMethod = type.getMethod("getLayoutManager")
             val footerAlpha = type.getDeclaredField("R2").apply { isAccessible = true }
-            if (footerAlpha.getInt(list) != 0) {
-                footerAlpha.setInt(list, 0)
-                list.invalidate()
-                WeLogger.d(TAG, "切组后已清除残留的下拉备用底色")
+            val initialCount = countMethod.invoke(host) as Int
+            val generation = groupSwitchGeneration
+            val initialRevision = groupRowsRevision
+            if (!restoreHomeAnchor(stopExistingScroll = true)) return
+            val observer = list.viewTreeObserver
+            val listener = object : ViewTreeObserver.OnPreDrawListener {
+                private var lastCount = initialCount
+                private var lastRevision = initialRevision
+                private var corrections = 0
+                private var maskCleared = false
+
+                override fun onPreDraw(): Boolean {
+                    if (generation != groupSwitchGeneration || headerListHost !== host ||
+                        headerComposeView !== header || !isEnabled ||
+                        !list.isShown || !list.isAttachedToWindow) {
+                        if (groupSwitchListener === this) cancelGroupSwitchReset()
+                        return true
+                    }
+                    return runCatching {
+                        // 用户主动拖动时立即退出；不拦截正常下拉。
+                        if (stateMethod.invoke(list) != 0) {
+                            cancelGroupSwitchReset()
+                            return true
+                        }
+                        val count = countMethod.invoke(host) as Int
+                        val revision = groupRowsRevision
+                        val manager = managerMethod.invoke(list) ?: return true
+                        val first = manager.javaClass.getMethod("w").invoke(manager) as Int
+                        val dataChanged = count != lastCount || revision != lastRevision
+                        lastCount = count
+                        lastRevision = revision
+                        // 行索引只是数据更新信号，真正的校正放在 RecyclerView 布局后的绘制前。
+                        // 短列表或相同行数切组均需要检查，最多修正三次，避免循环阻断绘制。
+                        if (corrections < 3 && first >= 0 && (first < 1 || dataChanged)) {
+                            corrections++
+                            if (restoreHomeAnchor()) {
+                                WeLogger.i(TAG, "切组锚点校正：first=$first, count=$count, pass=$corrections")
+                                return false
+                            }
+                        }
+                        // R2 是宿主 onDraw 的下拉备用底色，只在已折叠的首页清理。
+                        if (first >= 1 && footerAlpha.getInt(list) != 0) {
+                            footerAlpha.setInt(list, 0)
+                            list.invalidate()
+                            if (!maskCleared) WeLogger.i(TAG, "切组后清除下拉残留底色")
+                            maskCleared = true
+                        }
+                        true
+                    }.getOrElse {
+                        cancelGroupSwitchReset()
+                        WeLogger.w(TAG, "切组后的列表定位校验失败", it)
+                        true
+                    }
+                }
             }
-        }.onFailure { WeLogger.w(TAG, "切组后同步原生遮罩状态失败", it) }
+            groupSwitchObserver = observer
+            groupSwitchListener = listener
+            observer.addOnPreDrawListener(listener)
+            list.postDelayed({
+                if (generation == groupSwitchGeneration && groupSwitchListener === listener) {
+                    cancelGroupSwitchReset()
+                }
+            }, 900L)
+        }.onFailure { WeLogger.w(TAG, "切组时复位首页列表失败", it) }
     }
 
     private fun restoreHomeAnchor(stopExistingScroll: Boolean = false): Boolean {
@@ -879,7 +915,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
 
         if (version != 3240L) return
         updateRowIndex.hookAfter {
-            if (isEnabled && homeRowIndex?.get() === thisObject) finishGroupSwitchReset()
+            if (isEnabled && homeRowIndex?.get() === thisObject) groupRowsRevision++
         }
         // 新版首页的分页查询与单行增量更新走同一数据源，必须同时处理。
         val source = Class.forName("eu5.m", false, loader)
