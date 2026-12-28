@@ -19,6 +19,7 @@ import com.binext.weavex.dexkit.abc.IResolveDex
 import com.binext.weavex.dexkit.dsl.data
 import com.binext.weavex.dexkit.dsl.dexClass
 import com.binext.weavex.dexkit.dsl.dexMethod
+import com.binext.weavex.features.api.core.WeServiceApi
 import com.binext.weavex.features.core.Feature
 
 import com.binext.weavex.features.core.SwitchFeature
@@ -73,9 +74,6 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
 
     /** 每个会话的 ChattingContext 实例, key 是它的气泡 View。 */
     private val contexts = WeakHashMap<View, Any>()
-
-    /** 微信存储的全量消息数 (S7/Xa 结果), key 是 talker。 */
-    private val msgCounts = WeakHashMap<String, Int>()
 
     // View 上这三个方法是 protected，桩类外部访问不到，只能反射（见 distanceToBottom）。
     private val scrollRangeMethod: java.lang.reflect.Method by lazy {
@@ -191,9 +189,6 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
                 suppressHistoryMsgTipUntil = 0
                 result = null
             }
-        }
-        methodGetMsgCount.hookAfter {
-            msgCounts[args[0] as String] = result as Int
         }
         methodComponentInit.hookAfter {
             val component = thisObject!!
@@ -335,16 +330,31 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
             WeLogger.w(TAG, "component/context not captured, click ignored")
             return
         }
-        val talker = methodChattingContextGetTalker.method.invoke(context) as String
-        val totalCount = msgCounts[talker] ?: run {
-            WeLogger.w(TAG, "total message count not captured, click ignored")
+        if (methodLocationByMsgId.isPlaceholder || methodGetMsgCount.isPlaceholder) {
+            WeLogger.w(TAG, "原生消息定位入口不可用")
             return
         }
-        // 原生舌头链路会在加载完成后给最新消息前插"以下为新消息"分隔条, 这里挂起抑制开关,
-        // 下一次 setShowHistoryMsgTipId 调用 (异步到达) 会被跳过并自动消费掉。
-        suppressHistoryMsgTipUntil = SystemClock.elapsedRealtime() + SUPPRESS_HISTORY_MSG_TIP_WINDOW_MS
-        // m0/p0 是静态方法: receiver 传 null, 组件实例和位置都进参数数组
-        methodLocationByMsgId.method.invoke(null, component, totalCount - 1)
+        // 独立聊天页未必会预先查询消息总数；点击时直接向原生存储查询当前会话，
+        // 不依赖可能尚未捕获、被回收或已经过期的计数缓存。
+        runCatching {
+            val talker = methodChattingContextGetTalker.method.invoke(context) as? String
+            if (talker.isNullOrBlank()) return
+            val countMethod = methodGetMsgCount.method
+            val storage = WeServiceApi.msgInfoStorage
+            if (!countMethod.declaringClass.isInstance(storage)) {
+                WeLogger.w(TAG, "消息存储类型不匹配，已跳过回底")
+                return
+            }
+            val totalCount = (countMethod.invoke(storage, talker) as? Number)?.toInt() ?: return
+            if (totalCount <= 0) return
+            val target = methodLocationByMsgId.method
+            // 复用原生深历史加载链路，不把已加载窗口的最后一条误当成全量末尾。
+            suppressHistoryMsgTipUntil = SystemClock.elapsedRealtime() + SUPPRESS_HISTORY_MSG_TIP_WINDOW_MS
+            target.invoke(null, component, totalCount - 1)
+        }.onFailure {
+            suppressHistoryMsgTipUntil = 0L
+            WeLogger.w(TAG, "快捷回底原生定位失败", it)
+        }
     }
 
     /**
