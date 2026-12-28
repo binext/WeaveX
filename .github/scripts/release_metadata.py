@@ -63,6 +63,9 @@ def main():
                 raise RuntimeError(f"Build code must exceed previous release: {other}")
     merged = git("tag", "--merged", "HEAD", "--sort=-creatordate").splitlines()
     previous = previous_tag(merged, channel, head)
+    # 首次正式发行也应列出独立开发基线之后的实际变更。
+    if channel == "stable" and previous is None and baseline != head:
+        previous = baseline
     title = f"WeaveX {version}" + (" 测试版" if channel == "dev" else " 正式版")
     label = "测试版（dev）" if channel == "dev" else "正式版（master）"
     changes = changelog(previous)

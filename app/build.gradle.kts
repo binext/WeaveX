@@ -27,7 +27,7 @@ fun gitValue(vararg args: String): String? = runCatching {
 // 新历史从单一根提交开始。旧 WeaveX 已用过 1–8，保留偏移量以避免 APK 降级。
 // 根提交计为 1；后续提交（包括合并提交）计入构建号。
 val weaveXVersionCodeOffset = 8
-val weaveXBaseVersion = "1.0.0"
+val weaveXBaseVersion = "1.1.0"
 fun getCommitCount(): Int = gitValue("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
 
 fun getGitHash(): String = gitValue("rev-parse", "--short", "HEAD") ?: "source-zip"
