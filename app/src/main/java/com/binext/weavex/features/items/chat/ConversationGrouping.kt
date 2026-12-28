@@ -129,15 +129,7 @@ import java.lang.reflect.Modifier as JavaModifier
 @Feature(name = "对话分组", categories = ["聊天"], description = "向主页顶部添加 Tab 栏, 将对话分组\n建议同时启用「界面美化/隐藏主页下滑「最近」页」")
 object ConversationGrouping : ClickableFeature(), IResolveDex {
 
-    const val GROUP_PREFIX = "wcxlc_group_"
-
-    /**
-     * 分组 id 的历史前缀（旧品牌时期写入 `conversation_groups.json` 的值）。
-     * [loadGroups] 读到旧前缀时会就地改写为新前缀并回写，避免用户已存的分组
-     * 被 `isGroupId` 过滤器滤掉（表现为升级后分组全部消失）。
-     * 固定的「全部」tab id（`wekit_group_all`）同样以该前缀开头，一并被升级。
-     */
-    private const val LEGACY_GROUP_PREFIX = "wekit_group_"
+    const val GROUP_PREFIX = "weavex_group_"
 
     // The fixed "全部" tab. It behaves like a group for ordering purposes — it can be dragged to any
     // position and that position is persisted alongside the real groups — but it can never be
@@ -154,15 +146,14 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     // conversation-list query. null = "全部" (no filtering). We resolve the predicate once, when the
     // tab is tapped (on the main thread), so the query hook itself never runs nested DB reads while
     // WeChat is mid-query. Switching tabs then just asks WeChat to reload the cursor.
-    @Volatile
-    private var activePredicate: String? = null
+    private val activePredicate: String? get() = rowFilter?.predicate
 
     /** 当前选中的分组 id / 类型。ComposeView 重建后靠它把谓词与选中态补回来。 */
     @Volatile
     private var activeGroupId: String? = null
 
-    @Volatile
-    private var activeGroupType: GroupType? = null
+    private data class RowFilter(val type: GroupType, val members: Set<String>, val predicate: String)
+    @Volatile private var rowFilter: RowFilter? = null
 
     private val groupsFile by lazy { KnownPaths.moduleData / "conversation_groups.json" }
 
@@ -244,6 +235,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         headerComposeView = null
         headerListHost = null
         homeRowIndex = null
+        homeAdapter = null
     }
 
     /**
@@ -273,7 +265,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         val hadFilter = activePredicate != null
         reapplyActiveFilterIfLost()
         if (headerListHost === host && headerComposeView != null) {
-            if (!hadFilter && activePredicate != null) WeConversationApi.reloadConversations()
+            if (!hadFilter && activePredicate != null) refreshHomeList()
             return
         }
         val context = resolveHostContext(host) ?: run {
@@ -329,12 +321,16 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         }
         headerComposeView = composeView
         headerListHost = host
+        homeAdapter = if (HostInfo.versionCode == 3240L) runCatching {
+            mainUi.javaClass.getDeclaredField("z").apply { isAccessible = true }.get(mainUi)
+                ?.let { WeakReference(it) }
+        }.getOrNull() else null
         homeRowIndex = runCatching { getHomeRowIndex?.invoke(mainUi)?.let { WeakReference(it) } }
             .onFailure { WeLogger.w(TAG, "未取得首页会话行索引", it) }.getOrNull()
         composeView.post {
             if (headerComposeView === composeView) observeHomeList(composeView)
         }
-        if (restoredGroupId != ALL_TAB_ID) WeConversationApi.reloadConversations()
+        if (restoredGroupId != ALL_TAB_ID) refreshHomeList()
         WeLogger.i(TAG, "分组栏已插入: ${host.javaClass.name}")
     }
 
@@ -359,7 +355,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                     return@post
                 }
                 reapplyActiveFilterIfLost()
-                WeConversationApi.reloadConversations()
+                refreshHomeList()
             }
         }
         observer.addOnGlobalLayoutListener(listener)
@@ -369,20 +365,18 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
 
     override fun onDisable() {
         // Clear the active predicate so the conversation list shows all conversations.
-        activePredicate = null
         activeGroupId = null
-        activeGroupType = null
+        rowFilter = null
         // Remove the tab bar header view from the ListView to clean up the UI.
         // Must run on the UI thread since it manipulates the View hierarchy.
         runOnUiThread {
+            refreshHomeList()
             selectedGroupId = ALL_TAB_ID
             removeGroupHeader()
         }
         // Invalidate the cache so loadGroups re-reads from disk next time.
         groupsCache = null
         groupMembersCache.clear()
-        // Reload the conversation list to reflect the removed filter.
-        WeConversationApi.reloadConversations()
     }
 
     // =========================================================================
@@ -432,17 +426,11 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                 dismissButton = { TextButton(onDismiss) { Text("取消") } },
                 confirmButton = {
                     Button(onClick = {
-                        val wasEnabled = isEnabled
                         isEnabled = masterEnabled
                         tabTextSp = textSpInput
                         tabPadHDp = padHInput
                         tabPadVDp = padVInput
                         tabStyleVersion.value += 1
-                        // When disabling the master switch, reload the conversation list so the
-                        // tab bar and filter are removed in real-time without requiring a restart.
-                        if (wasEnabled && !masterEnabled) {
-                            WeConversationApi.reloadConversations()
-                        }
                         showToast("设置已保存")
                         onDismiss()
                     }) { Text("保存") }
@@ -460,6 +448,17 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         if (changed) prepareGroupSwitchReset()
         // No DB writes: reloadConversations re-runs the list query on the main thread, and our
         // query hook injects the new filter, so the visible rows change without touching any row.
+        refreshHomeList()
+    }
+
+    private fun refreshHomeList() {
+        val adapter = homeAdapter?.get()
+        if (HostInfo.versionCode == 3240L && adapter != null &&
+            adapter.javaClass.name in setOf("eu5.x", "zt5.a1")
+        ) {
+            if (runCatching { adapter.javaClass.getMethod("U2").invoke(adapter) }
+                .onFailure { WeLogger.w(TAG, "首页原生刷新失败，回退存储通知", it) }.isSuccess) return
+        }
         WeConversationApi.reloadConversations()
     }
 
@@ -485,9 +484,9 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                 reset.invoke(host)
                 select.invoke(host, 1)
             }
-            val count = list.javaClass.getMethod("getRealCount")
+            val count = host.javaClass.getMethod("getCount")
             val scrollState = list.javaClass.getMethod("getScrollState")
-            val previousCount = count.invoke(list) as Int
+            val previousCount = count.invoke(host) as Int
             // 清理旧锚点，再在筛选通知后的布局绘制前校正。
             restoreAnchor()
             val generation = groupSwitchGeneration
@@ -509,7 +508,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                             cancelGroupSwitchReset()
                             return true
                         }
-                        val countChanged = count.invoke(list) != previousCount
+                        val countChanged = count.invoke(host) != previousCount
                         if (corrected && !countChanged) return true
                         corrected = true
                         // 存储通知可能异步更新 adapter，最多再校正一次实际行数变化后的布局。
@@ -539,12 +538,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     private fun setActiveGroup(group: ChatGroup?) {
         activeGroupId = group?.id
         selectedGroupId = group?.id ?: ALL_TAB_ID
-        activeGroupType = group?.type
-        activePredicate = if (group == null || isAllTab(group.id)) {
-            null
-        } else {
-            buildGroupPredicate(group)
-        }
+        rowFilter = if (group == null || isAllTab(group.id)) null else buildGroupFilter(group)
     }
 
     /**
@@ -560,8 +554,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
             setActiveGroup(null)
             return
         }
-        activeGroupType = group.type
-        activePredicate = buildGroupPredicate(group)
+        rowFilter = buildGroupFilter(group)
     }
 
     /**
@@ -570,15 +563,22 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
      * resolve to an explicit username set. A missing group or an empty member set yields "0" (match
      * nothing) rather than null, so an empty group shows an empty list instead of everything.
      */
-    private fun buildGroupPredicate(group: ChatGroup?): String {
-        group ?: return "0"
-        return when (group.type) {
+    private fun buildGroupFilter(group: ChatGroup): RowFilter {
+        val members = when (group.type) {
+            GroupType.MANUAL -> normalizeMemberIds(group.members)
+            GroupType.SQL -> resolveGroupMembers(group)
+            else -> emptyList()
+        }.filter { it.isNotBlank() }.distinct()
+        if (group.type in setOf(GroupType.MANUAL, GroupType.SQL) && members.isEmpty()) {
+            WeLogger.d(TAG, "分组无匹配成员: type=${group.type}, configured=${group.members.size}")
+        }
+        val predicate = when (group.type) {
             GroupType.PRESET_UNREAD -> "rconversation.unReadCount>0 OR rconversation.unReadMuteCount>0"
             GroupType.PRESET_GROUPS -> "rconversation.username LIKE '%@chatroom'"
             GroupType.PRESET_OFFICIALS -> officialAccountsPredicate()
-            GroupType.MANUAL -> membersInClause(normalizeMemberIds(group.members))
-            GroupType.SQL -> membersInClause(resolveGroupMembers(group))
+            GroupType.MANUAL, GroupType.SQL -> membersInClause(members)
         }
+        return RowFilter(group.type, members.toSet(), predicate)
     }
 
     /**
@@ -633,7 +633,10 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                 }
                 ids.map { resolved[it] ?: it }
             }.distinct()
-        }.getOrElse { cleaned }
+        }.getOrElse {
+            WeLogger.w(TAG, "分组成员归一化查询失败，保留原始成员 ID", it)
+            cleaned
+        }
     }
 
     // The homepage conversation-list cursor does NOT flow through the standard
@@ -654,12 +657,11 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     }
 
     // Returns the rewritten SQL, or null to leave it untouched (all non-list queries and "全部").
-    private fun rewriteConversationListSql(sql: String): String? {
-        val predicate = activePredicate ?: return null
-        if (predicate == "0") {
-            WeLogger.w(TAG, "当前分组谓词为空集合（members 解析不到），列表将显示为空: group=${activeGroupId}")
-        }
-        if (!looksLikeConversationListQuery(sql)) {
+    private fun rewriteConversationListSql(sql: String, nativePage: Boolean = false): String? {
+        if (sql.contains("/*weavex-group*/")) return null
+        val filter = rowFilter ?: return null
+        val predicate = filter.predicate
+        if (!nativePage && !looksLikeConversationListQuery(sql)) {
             // 谓词在但这条 SQL 不像主页列表查询：原样放过，不注入过滤。
             return null
         }
@@ -676,7 +678,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         // ((parentRef is null) or (parentRef in (...))) 会先把它们排除，后面追加的
         // AND username IN (...) 只能收窄、捞不回来。只在根级查询时把 WHERE 里的 parentRef
         // 投影成「折叠容器当作 NULL」，让手选成员重新出现；盒内查询（parentRef = 'xxx'）原样放过。
-        val groupType = activeGroupType
+        val groupType = filter.type
         val expanded = if ((groupType == GroupType.MANUAL || groupType == GroupType.SQL) &&
             isRootListQuery(sql)
         ) {
@@ -685,7 +687,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
             sql
         }
 
-        return injectCondition(expanded, "($predicate)$hiddenClause")
+        return injectCondition(expanded, "($predicate)$hiddenClause /*weavex-group*/")
     }
 
     private fun isRootListQuery(sql: String): Boolean {
@@ -765,7 +767,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         val lower = sql.lowercase()
         if (!lower.contains("select")) return false
         if (!lower.contains("from rconversation")) return false
-        // Don't touch AggregateChats folder-container queries (scoped to a wcxlc_folder_ parentRef)
+        // Don't touch AggregateChats folder-container queries (scoped to a folder parentRef)
         // or WeChat's own conversation-box container; the tabs only apply to the homepage list.
         if (lower.contains(ConversationAggregation.FOLDER_PREFIX) ||
             lower.contains("conversationboxservice")) return false
@@ -803,55 +805,125 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     }
 
     private val sqlTokens = Regex("""--[^\r\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|\[[^\]]*\]|[()]|[a-zA-Z_][a-zA-Z_0-9]*""")
+    private var homeAdapter: WeakReference<Any>? = null
     private var homeRowIndex: WeakReference<Any>? = null
     private var getHomeRowIndex: ((Any) -> Any?)? = null
 
     private fun hookHomeAdapterRows() {
-        if (HostInfo.versionCode != 3220L) return
-        runCatching {
-            val main = methodOnTabCreate.method.declaringClass
-            val loader = main.classLoader
-            val adapter = Class.forName("cp5.a1", false, loader)
-            val rowIndex = Class.forName("cp5.f", false, loader)
-            val adapterField = main.getDeclaredField("v").apply { isAccessible = true }
-            val indexField = adapter.getDeclaredField("r").apply { isAccessible = true }
-            val model = Class.forName("cp5.a0", false, loader)
-            val conversationField = model.getDeclaredField("d").apply { isAccessible = true }
-            val conversation = conversationField.type
-            val getUsername = conversation.getMethod("h1")
-            val unread = generateSequence(conversation) { it.superclass }.mapNotNull { type ->
-                runCatching { type.getDeclaredField("field_unReadCount") }.getOrNull()
-            }.first().apply { isAccessible = true }
-            val unreadMute = generateSequence(conversation) { it.superclass }.mapNotNull { type ->
-                runCatching { type.getDeclaredField("field_unReadMuteCount") }.getOrNull()
-            }.first().apply { isAccessible = true }
-            getHomeRowIndex = { ui ->
-                adapterField.get(ui)?.takeIf(adapter::isInstance)?.let(indexField::get)
+        val version = HostInfo.versionCode
+        if (version != 3220L && version != 3240L) return
+        val main = methodOnTabCreate.method.declaringClass
+        val loader = main.classLoader
+        val pkg = if (version == 3240L) "zt5" else "cp5"
+        val model = Class.forName("$pkg.a0", false, loader)
+        val conversationField = model.getDeclaredField("d").apply { isAccessible = true }
+        val conversation = conversationField.type
+        val getUsername = conversation.getMethod(if (version == 3240L) "e1" else "h1")
+        fun countField(name: String) = generateSequence(conversation) { it.superclass }.mapNotNull {
+            runCatching { it.getDeclaredField(name) }.getOrNull()
+        }.first().apply { isAccessible = true }
+
+        val unread = countField("field_unReadCount")
+        val unreadMute = countField("field_unReadMuteCount")
+        fun allowed(row: Any?, filter: RowFilter): Boolean {
+            if (!model.isInstance(row)) return true
+            val entry = conversationField.get(row) ?: return true
+            val username = getUsername.invoke(entry) as? String ?: return true
+            // 置顶折叠等宿主结构行仍由原生逻辑处理。
+            if (username == "message_fold") return true
+            return when (filter.type) {
+                GroupType.PRESET_OFFICIALS -> username.startsWith("gh_") || username in OFFICIAL_FOLD_CONTAINERS
+                GroupType.PRESET_UNREAD -> unread.getInt(entry) > 0 || unreadMute.getInt(entry) > 0
+                GroupType.PRESET_GROUPS -> username.endsWith("@chatroom")
+                GroupType.MANUAL, GroupType.SQL -> username in filter.members
             }
-            rowIndex.getDeclaredMethod("a", List::class.java).hookBefore {
-                if (!isEnabled || homeRowIndex?.get() !== thisObject) return@hookBefore
-                val predicate = activePredicate ?: return@hookBefore
-                val type = activeGroupType
-                if (type == GroupType.PRESET_OFFICIALS) return@hookBefore
-                val rows = args.firstOrNull() as? List<*> ?: return@hookBefore
-                // 先筛原生聚合条目，再让宿主一起重建数量、位置表和渲染列表。
-                val filtered = runCatching {
-                    rows.filterNot { row ->
-                        if (!model.isInstance(row)) return@filterNot false
-                        val entry = conversationField.get(row) ?: return@filterNot false
-                        val username = getUsername.invoke(entry) as? String
-                        username in OFFICIAL_FOLD_CONTAINERS && when (type) {
-                            GroupType.PRESET_UNREAD -> unread.getInt(entry) <= 0 && unreadMute.getInt(entry) <= 0
-                            GroupType.MANUAL, GroupType.SQL -> !predicate.contains("'$username'")
-                            else -> true
-                        }
+        }
+        val adapter = Class.forName("$pkg.a1", false, loader)
+        val rowIndex = Class.forName("$pkg.f", false, loader)
+        val adapterField = main.getDeclaredField(if (version == 3240L) "z" else "v").apply { isAccessible = true }
+        val indexField = adapter.getDeclaredField("r").apply { isAccessible = true }
+        getHomeRowIndex = { ui ->
+            adapterField.get(ui)?.takeIf(adapter::isInstance)?.let(indexField::get)
+        }
+        rowIndex.getDeclaredMethod("a", List::class.java).hookBefore {
+            if (!isEnabled || homeRowIndex?.get() !== thisObject) return@hookBefore
+            val filter = rowFilter ?: return@hookBefore
+            val rows = args.firstOrNull() as? List<*> ?: return@hookBefore
+            val filtered = runCatching {
+                rows.filter { row ->
+                    // 旧版 SQL 已过滤普通会话，只拦截原生补入的聚合容器。
+                    if (version == 3220L && model.isInstance(row)) {
+                        val entry = conversationField.get(row)
+                        val username = entry?.let { getUsername.invoke(it) as? String }
+                        if (username !in OFFICIAL_FOLD_CONTAINERS) return@filter true
                     }
-                }.getOrElse { return@hookBefore }
-                if (filtered.size != rows.size) {
-                    args[0] = filtered
+                    allowed(row, filter)
                 }
-            }
-        }.onFailure { WeLogger.w(TAG, "未安装首页会话行索引过滤", it) }
+            }.getOrElse { return@hookBefore }
+            if (filtered.size != rows.size) args[0] = filtered
+        }
+
+        if (version != 3240L) return
+        // 新版首页的分页查询与单行增量更新走同一数据源，必须同时处理。
+        val source = Class.forName("eu5.m", false, loader)
+        val base = Class.forName("zt5.e", false, loader)
+        val request = Class.forName("zt5.n0", false, loader)
+        val page = Class.forName("zt5.o0", false, loader)
+        val rowsField = page.getDeclaredField("b").apply { isAccessible = true }
+        val listField = source.getDeclaredField("r").apply { isAccessible = true }
+        val remove = listField.type.getMethod("g", String::class.java)
+        fun isHomeSource(obj: Any?) = obj?.javaClass == source
+        // ORM 会在 LIMIT 前构建查询。先过滤 SQL，防止整页过滤后留下空页、无法继续分页。
+        // 线程范围仅限首页数据源的原生分页调用，不影响联系人或其他会话容器。
+        val pageQuery = ThreadLocal<Boolean>()
+        val nativeQuery = Class.forName("il5.l0", false, loader)
+        val conversationTable = Regex("""(?i)\bfrom\s+[`"\[]?rconversation[`"\]]?(?=\s|$)""")
+        nativeQuery.getDeclaredConstructor(String::class.java, Array<String>::class.java,
+            Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType
+        ).hookBefore {
+            if (pageQuery.get() != true || !isEnabled) return@hookBefore
+            val sql = args.firstOrNull() as? String ?: return@hookBefore
+            if (!conversationTable.containsMatchIn(sql)) return@hookBefore
+            rewriteConversationListSql(sql, nativePage = true)?.let { args[0] = it }
+        }
+        val loadPage = base.getDeclaredMethod("g", request)
+        loadPage.hookBefore {
+            if (isEnabled && isHomeSource(thisObject) && rowFilter != null) pageQuery.set(true)
+        }
+        loadPage.hookAfter {
+            if (isHomeSource(thisObject)) pageQuery.remove()
+            val filter = rowFilter ?: return@hookAfter
+            if (!isEnabled || !isHomeSource(thisObject)) return@hookAfter
+            val response = result ?: return@hookAfter
+            runCatching {
+                val rows = rowsField.get(response) as? List<*> ?: return@runCatching
+                val filtered = rows.filter { allowed(it, filter) }
+                if (filtered.size != rows.size) rowsField.set(response, ArrayList(filtered))
+            }.onFailure { WeLogger.w(TAG, "首页分页会话筛选失败", it) }
+        }
+        // 展开原生折叠时可能直接从数据源缓存取行，仍需经过原生准入判断。
+        base.getDeclaredMethod("l", model).hookAfter {
+            val filter = rowFilter ?: return@hookAfter
+            if (!isEnabled || !isHomeSource(thisObject) || result != true) return@hookAfter
+            runCatching { allowed(args.firstOrNull(), filter) }
+                .onSuccess { if (!it) result = false }
+                .onFailure { WeLogger.w(TAG, "首页缓存会话筛选失败", it) }
+        }
+        base.getDeclaredMethod("h", String::class.java).hookAfter {
+            val filter = rowFilter ?: return@hookAfter
+            if (!isEnabled || !isHomeSource(thisObject)) return@hookAfter
+            val row = result ?: return@hookAfter
+            runCatching {
+                if (!allowed(row, filter)) {
+                    val username = args.firstOrNull() as? String
+                    val list = listField.get(thisObject)
+                    // 已在列表中的不匹配行也必须移除，不能只拒绝新增。
+                    if (username != null && list != null) remove.invoke(list, username)
+                    result = null
+                }
+            }.onFailure { WeLogger.w(TAG, "首页增量会话筛选失败", it) }
+        }
+        WeLogger.d(TAG, "首页双列表会话筛选已安装")
     }
 
     private const val TAG = "ConversationGrouping"
@@ -1706,33 +1778,19 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
             saveGroups(defaults)
             return defaults
         }
-        // 记录解码过程中是否真的升级了旧前缀，供下方决定是否回写。
-        var migratedLegacyPrefix = false
         val groups = runCatching {
             val raw = file.readText()
-            DefaultJson.decodeFromString<List<ChatGroup>>(raw)
-                .map { group ->
-                    group.copy(members = group.members.filter { it.isNotBlank() })
-                }
-                // 旧品牌时期写入的 id 前缀（wekit_group_*）必须先升级为新前缀，
-                // 否则下一行的 isGroupId 判定失败，用户已存的分组会被整批滤掉。
-                .map { group ->
-                    if (group.id.startsWith(LEGACY_GROUP_PREFIX)) {
-                        migratedLegacyPrefix = true
-                        group.copy(id = GROUP_PREFIX + group.id.removePrefix(LEGACY_GROUP_PREFIX))
-                    } else {
-                        group
-                    }
-                }
-                .filter { (isGroupId(it.id) || isAllTab(it.id)) && it.name.isNotBlank() }
+            val decoded = DefaultJson.decodeFromString<List<ChatGroup>>(raw)
+            val valid = decoded.map { group ->
+                group.copy(members = group.members.filter { it.isNotBlank() })
+            }.filter { isGroupId(it.id) && it.name.isNotBlank() }
+            if (decoded.isNotEmpty() && valid.isEmpty()) {
+                // 与当前标识不匹配的配置不再使用，恢复初始分组。
+                defaultGroups().also(::saveGroups)
+            } else valid
         }.onFailure {
-            WeLogger.w(TAG, "failed to decode groups config from $groupsFile", it)
+            WeLogger.w(TAG, "读取分组配置失败", it)
         }.getOrDefault(emptyList())
-        // 发生过前缀升级才回写，使之只执行一次（幂等）。
-        if (migratedLegacyPrefix) {
-            WeLogger.i(TAG, "migrated legacy group id prefix to $GROUP_PREFIX")
-            saveGroups(groups)
-        }
         // Guarantee the fixed "全部" tab is present. Configs written before this tab was orderable
         // won't contain it, so inject it at the front; once the user reorders, its slot persists.
         val withAll = if (groups.any { isAllTab(it.id) }) groups else listOf(allTab()) + groups
