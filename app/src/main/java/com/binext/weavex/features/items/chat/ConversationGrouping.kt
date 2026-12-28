@@ -485,26 +485,39 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                 reset.invoke(host)
                 select.invoke(host, 1)
             }
-            // 清理旧锚点，再在筛选通知后的首次布局绘制前校正一次。
+            val count = list.javaClass.getMethod("getRealCount")
+            val scrollState = list.javaClass.getMethod("getScrollState")
+            val previousCount = count.invoke(list) as Int
+            // 清理旧锚点，再在筛选通知后的布局绘制前校正。
             restoreAnchor()
             val generation = groupSwitchGeneration
             val observer = list.viewTreeObserver
             val listener = object : ViewTreeObserver.OnPreDrawListener {
+                private var corrected = false
+
                 override fun onPreDraw(): Boolean {
-                    if (observer.isAlive) observer.removeOnPreDrawListener(this)
-                    if (groupSwitchListener === this) {
-                        groupSwitchObserver = null
-                        groupSwitchListener = null
-                    }
                     if (!isEnabled || generation != groupSwitchGeneration ||
                         headerListHost !== host || headerComposeView !== header ||
                         !list.isAttachedToWindow || !list.isShown
-                    ) return true
+                    ) {
+                        if (groupSwitchListener === this) cancelGroupSwitchReset()
+                        return true
+                    }
                     return runCatching {
+                        // 用户开始滚动后不再强行修改列表位置。
+                        if (scrollState.invoke(list) != 0) {
+                            cancelGroupSwitchReset()
+                            return true
+                        }
+                        val countChanged = count.invoke(list) != previousCount
+                        if (corrected && !countChanged) return true
+                        corrected = true
+                        // 存储通知可能异步更新 adapter，最多再校正一次实际行数变化后的布局。
+                        if (countChanged) cancelGroupSwitchReset()
                         restoreAnchor()
-                        // 让新锚点先完成布局再显示，避免展示一帧旧位置。
                         false
                     }.getOrElse {
+                        cancelGroupSwitchReset()
                         WeLogger.w(TAG, "切组后的列表定位校正失败", it)
                         true
                     }

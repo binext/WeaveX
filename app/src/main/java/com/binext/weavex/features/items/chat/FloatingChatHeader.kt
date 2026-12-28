@@ -1469,6 +1469,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
     private fun applyIfReady(layout: View): Int {
         val folderActivity = layout.context.activityOrNull()?.takeIf(::isConvBoxFolder)
         if (folderActivity != null && !layout.isShown) {
+            headerViews[layout]?.let { headerBackgrounds[it]?.setSuspended(true) }
             reconcileFolderHeader(folderActivity)
             return 0
         }
@@ -2814,9 +2815,11 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         }
         applyConvBoxHeader(title)
         if (folderHeaderLayoutListeners[title] == null) {
+            val owner = java.lang.ref.WeakReference(activity)
             val listener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-                if (isActive && folderHeaders[activity] === view && view.isShown &&
-                    !hasVisibleFolderChat(decor)
+                val current = owner.get() ?: return@OnLayoutChangeListener
+                if (isActive && folderHeaders[current] === view && view.isShown &&
+                    !hasVisibleFolderChat(current.window.decorView)
                 ) {
                     // 宿主重新测量 / 复制边距时补齐用户的侧边距与顶部间距。
                     val density = view.resources.displayMetrics.density
