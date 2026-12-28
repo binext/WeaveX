@@ -175,6 +175,9 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     private var headerListHost: Any? = null
     private var homeListObserver: ViewTreeObserver? = null
     private var homeListLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    private var groupSwitchObserver: ViewTreeObserver? = null
+    private var groupSwitchListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var groupSwitchGeneration = 0L
 
     override fun onEnable() {
         hookConversationListQuery()
@@ -217,7 +220,17 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         return null
     }
 
+    private fun cancelGroupSwitchReset() {
+        groupSwitchGeneration++
+        groupSwitchListener?.let { listener ->
+            groupSwitchObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
+        }
+        groupSwitchObserver = null
+        groupSwitchListener = null
+    }
+
     private fun removeGroupHeader() {
+        cancelGroupSwitchReset()
         homeListLayoutListener?.let { listener ->
             homeListObserver?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(listener)
         }
@@ -442,10 +455,71 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         // Resolve the predicate here, on the main thread, NOT inside the query hook: preset/SQL
         // groups need a DB read to materialize their member list, and doing that while WeChat is
         // already running the list query would nest reads on the same path.
+        val changed = selectedGroupId != (group?.id ?: ALL_TAB_ID)
         setActiveGroup(group)
+        if (changed) prepareGroupSwitchReset()
         // No DB writes: reloadConversations re-runs the list query on the main thread, and our
         // query hook injects the new filter, so the visible rows change without touching any row.
         WeConversationApi.reloadConversations()
+    }
+
+    /**
+     * 8.0.81 的首页列表把最近小程序区作为原生头部；短列表切换时旧锚点
+     * 会让标题栏、下拉遮罩与新列表错位。只在用户主动切组时使用宿主自己的
+     * 标题栏复位及正常首页锚点(1)，不影响正常下拉，也不接管数据库筛选。
+     */
+    private fun prepareGroupSwitchReset() {
+        cancelGroupSwitchReset()
+        if (HostInfo.versionCode != 3240L) return
+        val host = headerListHost ?: return
+        val header = headerComposeView ?: return
+        if (host.javaClass.name != "eu5.p0") return
+        runCatching {
+            val reset = host.javaClass.getMethod("t")
+            val select = host.javaClass.getMethod("setSelection", Int::class.javaPrimitiveType)
+            val list = host.javaClass.getMethod("d").invoke(host) as? View ?: return
+            if (list.javaClass.name != "com.tencent.mm.ui.conversation.recycler.ConversationRecyclerView" ||
+                !list.isAttachedToWindow || !list.isShown
+            ) return
+            fun restoreAnchor() {
+                reset.invoke(host)
+                select.invoke(host, 1)
+            }
+            // 清理旧锚点，再在筛选通知后的首次布局绘制前校正一次。
+            restoreAnchor()
+            val generation = groupSwitchGeneration
+            val observer = list.viewTreeObserver
+            val listener = object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (observer.isAlive) observer.removeOnPreDrawListener(this)
+                    if (groupSwitchListener === this) {
+                        groupSwitchObserver = null
+                        groupSwitchListener = null
+                    }
+                    if (!isEnabled || generation != groupSwitchGeneration ||
+                        headerListHost !== host || headerComposeView !== header ||
+                        !list.isAttachedToWindow || !list.isShown
+                    ) return true
+                    return runCatching {
+                        restoreAnchor()
+                        // 让新锚点先完成布局再显示，避免展示一帧旧位置。
+                        false
+                    }.getOrElse {
+                        WeLogger.w(TAG, "切组后的列表定位校正失败", it)
+                        true
+                    }
+                }
+            }
+            groupSwitchObserver = observer
+            groupSwitchListener = listener
+            observer.addOnPreDrawListener(listener)
+            // 若切组时窗口离开前台、没有发生绘制，不把复位留到下次进入首页。
+            list.postDelayed({
+                if (generation == groupSwitchGeneration && groupSwitchListener === listener) {
+                    cancelGroupSwitchReset()
+                }
+            }, 500L)
+        }.onFailure { WeLogger.w(TAG, "切组时复位首页列表失败", it) }
     }
 
     /** 统一同步「选中 id + 类型 + 谓词」，三者不能各说各话。 */
