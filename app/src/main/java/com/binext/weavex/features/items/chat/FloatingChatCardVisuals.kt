@@ -423,8 +423,11 @@ internal class FloatingChatShadow(
     private var overlayHost: View? = null
     private var x = 0
     private var y = 0
+    private var localOverlay = false
 
-    fun update(shapes: List<Piece>, elevationDp: Int, softened: Boolean = false, lightGlass: Boolean = false) {
+    fun update(shapes: List<Piece>, elevationDp: Int, softened: Boolean = false, lightGlass: Boolean = false,
+               localOverlay: Boolean = false) {
+        this.localOverlay = localOverlay
         if (elevationDp <= 0 || shapes.isEmpty() || !host.isAttachedToWindow) {
             clear()
             return
@@ -465,7 +468,7 @@ internal class FloatingChatShadow(
     }
 
     private fun syncPosition() {
-        val root = host.rootView
+        val root = if (localOverlay) (host.parent as? View ?: host) else host.rootView
         if (!host.isShown || area.isEmpty) {
             overlayHost?.overlay?.remove(this)
             overlayHost = null
