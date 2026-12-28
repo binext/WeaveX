@@ -1,6 +1,10 @@
 package com.binext.weavex.features.items.chat
 
 import android.os.SystemClock
+import android.os.Bundle
+import android.content.Intent
+import android.database.Cursor
+import com.binext.weavex.utils.HostInfo
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -330,6 +334,7 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
             WeLogger.w(TAG, "component/context not captured, click ignored")
             return
         }
+        if (HostInfo.versionCode == 3240L && scrollServiceNotificationToLatest(context)) return
         if (methodLocationByMsgId.isPlaceholder || methodGetMsgCount.isPlaceholder) {
             WeLogger.w(TAG, "原生消息定位入口不可用")
             return
@@ -346,7 +351,10 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
                 return
             }
             val totalCount = (countMethod.invoke(storage, talker) as? Number)?.toInt() ?: return
-            if (totalCount <= 0) return
+            if (totalCount <= 0) {
+                WeLogger.w(TAG, "普通会话消息计数为空，未执行回底")
+                return
+            }
             val target = methodLocationByMsgId.method
             // 复用原生深历史加载链路，不把已加载窗口的最后一条误当成全量末尾。
             suppressHistoryMsgTipUntil = SystemClock.elapsedRealtime() + SUPPRESS_HISTORY_MSG_TIP_WINDOW_MS
@@ -355,6 +363,58 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
             suppressHistoryMsgTipUntil = 0L
             WeLogger.w(TAG, "快捷回底原生定位失败", it)
         }
+    }
+
+    /**
+     * 单服务通知由独立的通知记录 presenter 加载，普通消息总数和位置入口均不适用。
+     * 复用原生按消息 ID 定位的入口，只传当前通知来源最新记录。
+     */
+    private fun scrollServiceNotificationToLatest(context: Any): Boolean {
+        val intent = runCatching { context.javaClass.getMethod("n").invoke(context) as? Intent }.getOrNull()
+        val realTalker = intent?.getStringExtra("key_notify_message_real_username")
+        if (realTalker.isNullOrBlank()) return false
+        runCatching {
+            val loader = context.javaClass.getMethod("h").invoke(context)
+            if (loader == null || loader.javaClass.name != "gs5.z") {
+                WeLogger.w(TAG, "服务通知回底：通知加载器类型不匹配: ${loader?.javaClass?.name}")
+                return true
+            }
+            val classLoader = context.javaClass.classLoader
+            val storageProvider = Class.forName("o61.i9", false, classLoader).getMethod("b").invoke(null)
+            val storage = storageProvider.javaClass.getMethod("w").apply { isAccessible = true }.invoke(storageProvider)
+            val database = Class.forName("com.tencent.mm.storage.ha", false, classLoader)
+                .getDeclaredField("d").apply { isAccessible = true }.get(storage)
+            val query = Class.forName("el5.k0", false, classLoader)
+                .getMethod("C", String::class.java, Array<String>::class.java)
+            val latest = (query.invoke(database,
+                "SELECT n.msgId, m.talker FROM NotifyMessageRecord n JOIN message m ON n.msgId=m.msgId " +
+                    "WHERE n.talker=? ORDER BY n.createTime DESC, n.msgId DESC LIMIT 1",
+                arrayOf(realTalker)) as Cursor).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getLong(0) to cursor.getString(1) else null
+            }
+            if (latest == null || latest.first <= 0 || latest.second.isNullOrBlank()) {
+                WeLogger.w(TAG, "服务通知回底：未找到有效的最新通知记录")
+                return true
+            }
+            val actionClass = Class.forName("dr5.n", false, classLoader)
+            val action = actionClass.enumConstants.first { (it as Enum<*>).name == "ACTION_POSITION" }
+            val args = Bundle().apply {
+                // 单服务通知 presenter 的 SCENE=1 为原生按消息 ID 定位。
+                putInt("SCENE", 1)
+                putLong("MSG_ID", latest.first)
+                putString("MSG_TALKER", latest.second)
+                putBoolean("IS_LOAD_ALL", false)
+            }
+            suppressHistoryMsgTipUntil = SystemClock.elapsedRealtime() + SUPPRESS_HISTORY_MSG_TIP_WINDOW_MS
+            Class.forName("gs5.g0", false, classLoader)
+                .getMethod("d", actionClass, Boolean::class.javaPrimitiveType, Bundle::class.java)
+                .invoke(loader, action, false, args)
+            WeLogger.d(TAG, "服务通知回底：已提交原生消息定位")
+        }.onFailure {
+            suppressHistoryMsgTipUntil = 0L
+            WeLogger.w(TAG, "服务通知回底定位失败", it)
+        }
+        return true
     }
 
     /**
