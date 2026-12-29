@@ -171,11 +171,6 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     private val selectionScope = CoroutineScope(Dispatchers.Main.immediate)
     private var selectionJob: Job? = null
     private var selectionGeneration = 0L
-    @Volatile private var groupSwitchGeneration = 0L
-    private var groupSwitchObserver: ViewTreeObserver? = null
-    private var groupSwitchListener: ViewTreeObserver.OnPreDrawListener? = null
-    @Volatile private var groupRowsRevision = 0L
-
     override fun onEnable() {
         hookConversationListQuery()
         hookHomeAdapterRows()
@@ -217,17 +212,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         return null
     }
 
-    private fun cancelGroupSwitchReset() {
-        groupSwitchGeneration++
-        groupSwitchListener?.let { listener ->
-            groupSwitchObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
-        }
-        groupSwitchObserver = null
-        groupSwitchListener = null
-    }
-
     private fun removeGroupHeader() {
-        cancelGroupSwitchReset()
         homeListLayoutListener?.let { listener ->
             homeListObserver?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(listener)
         }
@@ -454,7 +439,6 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         if (!force && selectedGroupId == id) return
         val generation = ++selectionGeneration
         selectionJob?.cancel()
-        cancelGroupSwitchReset()
         selectedGroupId = id
         // 点击立即反馈；成员解析不阻塞合成与触摸，也不在宿主查询内部递归读库。
         selectionJob = selectionScope.launch {
@@ -462,10 +446,8 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                 withContext(Dispatchers.IO) { buildGroupFilter(group) }
             }
             if (!isEnabled || generation != selectionGeneration) return@launch
-            val changed = (activeGroupId ?: ALL_TAB_ID) != id
             activeGroupId = id
             rowFilter = filter
-            if (changed) prepareGroupSwitchReset()
             refreshHomeList()
         }
     }
@@ -481,67 +463,31 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         WeConversationApi.reloadConversations()
     }
 
-    /**
-     * 新版首页的下拉区由 TaskBarAnimController 管理。首项索引 0 在折叠态也合法，
-     * 不用索引反复强制滚动，也不直接写 RecyclerView 的遮罩字段。
-     * 待新分组行索引更新后的绘制前，走宿主完整的 closeHeader 流程一次。
-     */
-    private fun prepareGroupSwitchReset() {
-        cancelGroupSwitchReset()
-        if (HostInfo.versionCode != 3240L) return
-        val host = headerListHost ?: return
-        val header = headerComposeView ?: return
-        if (host.javaClass.name != "eu5.p0") return
-        runCatching {
-            val list = host.javaClass.getMethod("d").invoke(host) as? View ?: return
-            if (list.javaClass.name != "com.tencent.mm.ui.conversation.recycler.ConversationRecyclerView" ||
-                !list.isAttachedToWindow || !list.isShown) return
-            val type = list.javaClass
-            val controllerField = type.getDeclaredField("d3").apply { isAccessible = true }
-            val controller = controllerField.get(list) ?: return
-            if (controller.javaClass.name != "com.tencent.mm.plugin.taskbar.ui.b0") return
-            val visible = controller.javaClass.getMethod("i")
-            val close = controller.javaClass.getMethod("a", Int::class.javaPrimitiveType)
-            val closeFast = controller.javaClass.getMethod("b", Long::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
-            val stateMethod = type.getMethod("getScrollState")
-            val initialRevision = groupRowsRevision
-            val generation = groupSwitchGeneration
-            val observer = list.viewTreeObserver
-            val listener = object : ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    if (generation != groupSwitchGeneration || headerListHost !== host ||
-                        headerComposeView !== header || !isEnabled ||
-                        !list.isShown || !list.isAttachedToWindow) {
-                        if (groupSwitchListener === this) cancelGroupSwitchReset()
-                        return true
-                    }
-                    if (groupRowsRevision == initialRevision) return true
-                    cancelGroupSwitchReset()
-                    runCatching {
-                        // 拖动由宿主接管；不打断用户主动的下拉手势。
-                        if (stateMethod.invoke(list) == 1) return true
-                        val open = visible.invoke(controller) == true
-                        if (open) {
-                            closeFast.invoke(controller, 0L, 1, true)
-                        } else {
-                            // 折叠态也走 closeHeader -> onDragReset，清除残留动画和遮罩。
-                            close.invoke(controller, 1)
-                        }
-                        WeLogger.i(TAG, "切组原生下拉复位：open=$open")
-                    }.onFailure { WeLogger.w(TAG, "切组原生下拉复位失败", it) }
-                    return true
-                }
-            }
-            groupSwitchObserver = observer
-            groupSwitchListener = listener
-            observer.addOnPreDrawListener(listener)
-            list.postDelayed({
-                if (generation == groupSwitchGeneration && groupSwitchListener === listener) {
-                    cancelGroupSwitchReset()
-                }
-            }, 900L)
-        }.onFailure { WeLogger.w(TAG, "切组原生下拉控制器不可用", it) }
+    /** 长列表切短时，宿主按上一轮行数决定是否预先测量尾部，可能迟一帧才补足高度。 */
+    private fun hookFilteredFooter(loader: ClassLoader?) {
+        val type = Class.forName("com.tencent.mm.ui.conversation.recycler.ConversationRecyclerView", false, loader)
+        val previous = type.getDeclaredField("Z2").apply { isAccessible = true }
+        val current = type.getDeclaredMethod("getRealCount").apply { isAccessible = true }
+        val expanded = type.getDeclaredField("h3").apply { isAccessible = true }
+        val folding = type.getDeclaredField("o3").apply { isAccessible = true }
+        val scroll = type.getMethod("getScrollState")
+        val calculate = type.getDeclaredMethod("m1")
+        val applyFooter = type.getDeclaredMethod("k1", Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+        val anchor = type.getDeclaredMethod("setSelectionWithOffset", Int::class.javaPrimitiveType)
+        val int = Int::class.javaPrimitiveType
+        type.getDeclaredMethod("onLayout", Boolean::class.javaPrimitiveType, int, int, int, int).hookBefore {
+            val list = thisObject as? View ?: return@hookBefore
+            if (!isEnabled || rowFilter == null || !list.isShown || list.measuredHeight <= 0 ||
+                expanded.getBoolean(list) || folding.getBoolean(list) || scroll.invoke(list) != 0) return@hookBefore
+            val host = headerListHost ?: return@hookBefore
+            if (host.javaClass.name != "eu5.p0" || host.javaClass.getMethod("d").invoke(host) !== list) return@hookBefore
+            val old = previous.getInt(list)
+            // 3240 的 onLayout 已对旧行数小于 16 的变化走同步测量分支。
+            if (old < 16 || (current.invoke(list) as Int) >= old) return@hookBefore
+            val extra = calculate.invoke(list) as Float
+            // 保留原生折叠、底栏及行高算法，在 RecyclerView 布局前一次性提交高度与锚点。
+            if (extra > 0f && applyFooter.invoke(list, extra, true) == true) anchor.invoke(list, 1)
+        }
     }
 
     /** 统一同步「选中 id + 类型 + 谓词」，三者不能各说各话。 */
@@ -875,9 +821,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         }
 
         if (version != 3240L) return
-        updateRowIndex.hookAfter {
-            if (isEnabled && homeRowIndex?.get() === thisObject) groupRowsRevision++
-        }
+        hookFilteredFooter(loader)
         // 新版首页的分页查询与单行增量更新走同一数据源，必须同时处理。
         val source = Class.forName("eu5.m", false, loader)
         val base = Class.forName("zt5.e", false, loader)
