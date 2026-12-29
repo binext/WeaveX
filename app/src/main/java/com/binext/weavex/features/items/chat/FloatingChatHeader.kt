@@ -1151,7 +1151,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         }?.hookAfter {
             val activity = thisObject as Activity
             folderTransitions.remove(activity)
-            folderHeaders[activity]?.let(::restoreFolderTransitionHeader)
+            // 等正文重新可见、内嵌聊天退出后，由 reconcileFolderHeader 恢复外层标题。
             applyConvBoxCardWhenReady(activity)
         } ?: WeLogger.w(TAG, "BaseConversationUI.resumeMainFragment hook target not found")
 
@@ -1166,6 +1166,19 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
             // 宿主 fitSystemWindows 会重写 ActionBarContainer 的三边 margin。
             // 在原生写入之后及本轮测量之前恢复用户值，限定已认领的文件夹窗口。
             val overlayClass = "androidx.appcompat.widget.ActionBarOverlayLayout".toClass()
+            // 3240 的 onMeasure 在 w 的副本上叠加标题高度，再分发给 ContentFrameLayout。
+            // 仅还原已接管窗口的原始 inset，不改宿主的 Rect 或其它窗口。
+            val baseInsets = overlayClass.getDeclaredField("w").apply { isAccessible = true }
+            "androidx.appcompat.widget.ContentFrameLayout".toClass()
+                .getDeclaredMethod("a", Rect::class.java).hookBefore {
+                    val overlay = (thisObject as? View)?.parent as? View ?: return@hookBefore
+                    if (!isActive || !folderOverlayModes.containsKey(overlay)) return@hookBefore
+                    val header = folderHeaders[overlay.context.activityOrNull()] ?: return@hookBefore
+                    if (header.parent !== overlay) return@hookBefore
+                    val raw = baseInsets.get(overlay) as Rect
+                    val sent = args[0] as Rect
+                    if (sent.top > raw.top) args[0] = Rect(sent).apply { top = raw.top }
+                }
             overlayClass.getDeclaredMethod("fitSystemWindows", Rect::class.java).hookAfter {
                 val overlay = thisObject as? View ?: return@hookAfter
                 reapplyFolderWindowMargins(overlay, requestLayout = true)
@@ -1181,15 +1194,6 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
                 Boolean::class.javaPrimitiveType).hookBefore {
                 val activity = args[0] as? Activity ?: return@hookBefore
                 if (isActive && isConvBoxFolder(activity)) suspendFolderTransitionHeader(activity)
-            }
-            // PixelCopy 可能读到尚未提交的新一帧之前的画面。文件夹已接管时使用宿主自己的
-            // 同步 View.draw 截图分支，使快照不含已隐藏的旧标题栏。
-            CONV_BOX_ACTIVITY_CLASS.toClass().getDeclaredMethod("getMagicDrawingByPixelCopy").hookBefore {
-                val activity = thisObject as? Activity ?: return@hookBefore
-                if (isActive && folderTransitions[activity] == true &&
-                    folderHeaders[activity]?.let { folderTransitionAlphas.containsKey(it) } == true) {
-                    result = false
-                }
             }
             base.getDeclaredMethod("startChattingViewAnimation").hookBefore {
                 val activity = thisObject as? Activity ?: return@hookBefore
@@ -1411,8 +1415,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         if (!isActive) return
         val activity = overlay.context.activityOrNull() ?: return
         val header = folderHeaders[activity] ?: return
-        if (header.parent !== overlay || !header.isAttachedToWindow ||
-            folderTransitions[activity] == true || hasVisibleFolderChat(activity.window.decorView)) return
+        if (header.parent !== overlay || !header.isAttachedToWindow) return
         val margins = convBoxHeaderMargins[header] ?: return
         val density = header.resources.displayMetrics.density
         margins.apply(header, (sideMarginDp * density).toInt(), (topGapDp * density).toInt(),
@@ -2928,17 +2931,29 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         headerBackgrounds[header]?.setFolderTransitioning(false)
     }
 
+    private fun refreshFolderInsets(overlay: View) {
+        // setOverlayMode 本身不触发布局，z 缓存的是上次分发前的矩形。
+        if (HostInfo.versionCode == 3240L) runCatching {
+            val cache = overlay.javaClass.getDeclaredField("z").apply { isAccessible = true }
+            (cache.get(overlay) as Rect).top = Int.MIN_VALUE
+        }
+        overlay.requestLayout()
+    }
+
     /** 窗口级文件夹标题与普通独立聊天使用同一 overlay，正文首行只补实际遮挡量。 */
     private fun applyFolderWindowOverlay(header: View, owner: View, list: ViewGroup?) {
         val overlay = header.parent as? View ?: return
         if (overlay.javaClass.name != "androidx.appcompat.widget.ActionBarOverlayLayout") return
-        if (!folderOverlayModes.containsKey(overlay)) {
-            val oldMode = runCatching {
-                overlay.javaClass.getMethod("isInOverlayMode").invoke(overlay) as Boolean
+        val first = !folderOverlayModes.containsKey(overlay)
+        if (first) {
+            folderOverlayModes[overlay] = runCatching {
+                if (HostInfo.versionCode == 3240L) {
+                    overlay.javaClass.getDeclaredField("n").apply { isAccessible = true }.getBoolean(overlay)
+                } else overlay.javaClass.getMethod("isInOverlayMode").invoke(overlay) as Boolean
             }.getOrDefault(false)
-            folderOverlayModes[overlay] = oldMode
         }
         ensureWindowBarOverlay(owner, header)
+        if (first) refreshFolderInsets(overlay)
         if (windowBarOverlays[header] == null || list == null || header.height <= 0 || list.height <= 0) return
         val barLocation = IntArray(2)
         val listLocation = IntArray(2)
@@ -3033,7 +3048,8 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         decor.post {
             reconcileFolderHeader(activity)
             // Fragment 事务和 ActionBar 挂载可能发生于首帧布局，补一次真实绘制前检查。
-            if (folderHeaders[activity] == null && decor.isAttachedToWindow) {
+            if (decor.isAttachedToWindow && (folderHeaders[activity] == null ||
+                    folderHeaders[activity]?.let { folderTransitionAlphas.containsKey(it) } == true)) {
                 decor.doOnPreDraw { reconcileFolderHeader(activity) }
             }
         }
@@ -3426,6 +3442,7 @@ object FloatingChatHeader : ClickableFeature(), IResolveDex, ILateAttach {
         folderOverlayModes.forEach { (overlay, original) ->
             runCatching {
                 overlay.javaClass.getMethod("setOverlayMode", Boolean::class.javaPrimitiveType).invoke(overlay, original)
+                refreshFolderInsets(overlay)
             }
         }
         folderOverlayModes.clear()
