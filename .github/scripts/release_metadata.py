@@ -41,26 +41,21 @@ def main():
         raise ValueError(f"Invalid release channel: {channel}")
     head = git("rev-parse", "HEAD")
     config = Path("app/build.gradle.kts").read_text()
-    offset = int(re.search(r'val weaveXVersionCodeOffset = ([0-9]+)', config)[1])
     base_version = re.search(r'val weaveXBaseVersion = "([0-9]+\.[0-9]+\.[0-9]+)"', config)[1]
     roots = git("rev-list", "--max-parents=0", "HEAD").splitlines()
     if len(roots) != 1:
         raise RuntimeError("WeaveX requires one independent root commit")
     baseline = roots[0]
-    count = offset + int(git("rev-list", "--count", "HEAD"))
-    version = f"{base_version}-dev.{count}" if channel == "dev" else base_version
+    count = int(os.environ["APK_CODE"])
+    version = os.environ["APK_VERSION"]
+    expected = f"{base_version}-dev.{count}" if channel == "dev" else base_version
+    if not 42 <= count <= 2_100_000_000 or version != expected:
+        raise ValueError("APK version does not match channel and build number")
+    if not Path(f"artifacts/WeaveX-{version}-standard-arm64-v8a.apk").is_file():
+        raise FileNotFoundError("Missing versioned release APK")
     tag = f"v{version}"
-    all_tags = git("tag", "--list").splitlines()
-    if tag in all_tags and git("rev-parse", f"{tag}^{{commit}}") != head:
-        raise RuntimeError(f"Tag {tag} already points to a different commit")
-    # Reject versions older than an existing WeaveX release across either channel.
-    for other in all_tags:
-        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-dev\.[0-9]+)?", other) or other == tag:
-            continue
-        other_head = git("rev-parse", f"{other}^{{commit}}")
-        if subprocess.run(["git", "merge-base", "--is-ancestor", baseline, other_head]).returncode == 0:
-            if count <= offset + int(git("rev-list", "--count", other_head)):
-                raise RuntimeError(f"Build code must exceed previous release: {other}")
+    if tag in git("tag", "--list").splitlines():
+        raise RuntimeError(f"Tag already published: {tag}")
     merged = git("tag", "--merged", "HEAD", "--sort=-creatordate").splitlines()
     previous = previous_tag(merged, channel, head)
     # 首次正式发行也应列出独立开发基线之后的实际变更。
@@ -71,9 +66,6 @@ def main():
     changes = changelog(previous)
     artifacts = Path("artifacts")
     artifacts.mkdir(exist_ok=True)
-    for apk in artifacts.glob("app-*-release.apk"):
-        variant = apk.name.removeprefix("app-").removesuffix("-release.apk")
-        apk.rename(artifacts / f"WeaveX-{version}-{variant}.apk")
     (artifacts / "update.json").write_text(json.dumps({
         "versionCode": count, "versionName": version, "commit": git("rev-parse", "--short", "HEAD"),
         "channel": channel, "tag": tag

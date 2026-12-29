@@ -127,7 +127,7 @@ object ConversationAggregation : ClickableFeature(),
     IResolveDex {
 
     private const val TAG = "AggregateChats"
-    const val FOLDER_PREFIX = "wekit_folder_"
+    const val FOLDER_PREFIX = "weavex_folder_"
     private const val FOLDER_CONFIG_MENU_ID = 0x0721C0DE
     private const val EDIT_FOLDER_MENU_ID = 777032
     private const val MOVE_TO_FOLDER_MENU_ID = 777021
@@ -238,7 +238,7 @@ object ConversationAggregation : ClickableFeature(),
     // SelectConversationUI#doClickUser(username) — the single entry point for all conversation
     // taps in the "share to conversation" picker. WeChat only intercepts known virtual usernames
     // ("conversationboxservice", "opencustomerservicemsg") before forwarding to its share logic.
-    // Our folder rows (wekit_folder_XXX) pass those guards and reach the share machinery, which
+    // Our folder rows (weavex_folder_XXX) pass those guards and reach the share machinery, which
     // tries to open a chat thread for a non-existent contact → crash.
     private val methodSelectConversationDoClickUser by dexMethod(allowFailure = true) {
         matcher {
@@ -252,7 +252,7 @@ object ConversationAggregation : ClickableFeature(),
     // forwarding routes every row tap through its list item-click listener cj5.g2#g(View, item, int)
     // (interface in5.u). A tap on a normal conversation dispatches wi5.c0(listOf(username)) to the
     // state center, which sets the "Select_Conv_User" result extra and finishes. Our folder rows
-    // (wekit_folder_XXX) reach that same path with a non-existent username → crash downstream.
+    // (weavex_folder_XXX) reach that same path with a non-existent username → crash downstream.
     // We match the two concrete listeners (main list + search results) by their unique log tags.
     private val methodMvvmMainListItemClick by dexMethod {
         matcher {
@@ -919,7 +919,7 @@ object ConversationAggregation : ClickableFeature(),
     }
 
     private fun hookNativeFolderRowBackground() {
-        if (HostInfo.versionCode != 3220L) return
+        if (HostInfo.versionCode != 3220L && HostInfo.versionCode != 3240L) return
         val adapter = runCatching {
             Class.forName("com.tencent.mm.ui.conversation.t2", false, ConvBoxServiceConversationUI::class.java.classLoader)
         }.getOrNull() ?: return
@@ -1938,13 +1938,14 @@ object ConversationAggregation : ClickableFeature(),
                         null
                     }
                 }
-                databaseChanged = changedBindings.isNotEmpty() || changedSummaries.isNotEmpty() ||
+                val reconcileChanged = changedBindings.isNotEmpty() || changedSummaries.isNotEmpty() ||
                         removedMembers.isNotEmpty() || removedFolderIds.isNotEmpty() ||
                         folders.any { it.id !in storedRows || existingContacts[it.id] != it.name } ||
                         desiredFolderIds.any { it !in existingAvatarRows }
 
                 if (account != currentAccountWxid()) return@withQueryRewriteSuppressed
-                if (databaseChanged) {
+                databaseChanged = reconcileChanged
+                if (reconcileChanged) {
                     WeDatabaseApi.transaction {
                         deleteEmptyPlaceholderRows(removedMembers)
                         unbindMembers(removedMembers)
@@ -2248,7 +2249,7 @@ object ConversationAggregation : ClickableFeature(),
             INSERT OR IGNORE INTO img_flag (username, imgflag, lastupdatetime, reserved1, reserved2)
             VALUES (?, 3, ?, 0, ?)
             """.trimIndent(),
-            arrayOf(folderId, System.currentTimeMillis() / 1000, "http://wekit.local/avatar/$folderId")
+            arrayOf(folderId, System.currentTimeMillis() / 1000, "http://weavex.local/avatar/$folderId")
         )
     }
 

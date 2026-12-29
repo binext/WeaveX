@@ -423,8 +423,25 @@ internal class FloatingChatShadow(
     private var overlayHost: View? = null
     private var x = 0
     private var y = 0
+    private var localOverlay = false
+    private val folderWindow by lazy(LazyThreadSafetyMode.NONE) { FloatingChatHeader.isFolderWindow(host) }
 
-    fun update(shapes: List<Piece>, elevationDp: Int, softened: Boolean = false, lightGlass: Boolean = false) {
+    // 内嵌聊天由宿主平移整个页面，窗口根叠层不会跟随。选能容纳投影的最近父层，
+    // 避免与标题或输入栏等高的容器裁掉阴影。外层文件夹标题仍沿用原有父层。
+    private fun shadowRoot(): View {
+        if (localOverlay) return host.parent as? View ?: host
+        if (!folderWindow) return host.rootView
+        var parent = host.parent as? View ?: return host
+        val margin = ceil(spread * 1.4f).toInt() + 1
+        while (parent.height < host.height + 2 * margin) {
+            parent = parent.parent as? View ?: break
+        }
+        return parent
+    }
+
+    fun update(shapes: List<Piece>, elevationDp: Int, softened: Boolean = false, lightGlass: Boolean = false,
+               localOverlay: Boolean = false) {
+        this.localOverlay = localOverlay
         if (elevationDp <= 0 || shapes.isEmpty() || !host.isAttachedToWindow) {
             clear()
             return
@@ -465,7 +482,7 @@ internal class FloatingChatShadow(
     }
 
     private fun syncPosition() {
-        val root = host.rootView
+        val root = shadowRoot()
         if (!host.isShown || area.isEmpty) {
             overlayHost?.overlay?.remove(this)
             overlayHost = null

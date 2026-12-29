@@ -128,7 +128,7 @@ object CustomDetails : ClickableFeature(), WeMomentsContextMenuApi.IMenuItemsPro
                 777017,
                 "自定义底部详细信息",
                 EditIcon,
-                { _, _ -> true }
+                { moment, _ -> moment.snsInfo != null }
             ) click@{ moment ->
                 val snsId = resolveSnsId(moment.snsInfo)
                 if (snsId == null) {

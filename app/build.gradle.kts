@@ -24,11 +24,12 @@ fun gitValue(vararg args: String): String? = runCatching {
     }
 }.getOrNull()
 
-// 新历史从单一根提交开始。旧 WeaveX 已用过 1–8，保留偏移量以避免 APK 降级。
-// 根提交计为 1；后续提交（包括合并提交）计入构建号。
-val weaveXVersionCodeOffset = 8
-val weaveXBaseVersion = "1.1.0"
-fun getCommitCount(): Int = gitValue("rev-list", "--count", "HEAD")?.toIntOrNull() ?: 1
+val weaveXBaseVersion = "1.1.1"
+val allocatedBuild = providers.environmentVariable("WEAVEX_BUILD_NUMBER").orNull?.let {
+    requireNotNull(it.toIntOrNull()?.takeIf { code -> code in 42..2_100_000_000 }) {
+        "Invalid WEAVEX_BUILD_NUMBER"
+    }
+}
 
 fun getGitHash(): String = gitValue("rev-parse", "--short", "HEAD") ?: "source-zip"
 
@@ -41,7 +42,6 @@ android {
     }
     ndkVersion = libs.versions.ndk.get()
 
-    val commitCount = getCommitCount()
     val gitHash = getGitHash()
 
     defaultConfig {
@@ -51,8 +51,12 @@ android {
         // dev 与专项分支默认测试渠道；CI 显式设置，master 为正式渠道。
         val updateChannel = providers.environmentVariable("WEAVEX_UPDATE_CHANNEL").orNull
             ?: if (gitValue("branch", "--show-current") == "master") "stable" else "dev"
-        versionCode = weaveXVersionCodeOffset + maxOf(1, commitCount)
-        versionName = if (updateChannel == "stable") weaveXBaseVersion else "$weaveXBaseVersion-dev.$versionCode"
+        versionCode = allocatedBuild ?: 1
+        versionName = when {
+            allocatedBuild == null -> "$weaveXBaseVersion-local.$gitHash"
+            updateChannel == "stable" -> weaveXBaseVersion
+            else -> "$weaveXBaseVersion-dev.$allocatedBuild"
+        }
         buildConfigField("String", "UPDATE_CHANNEL", if (updateChannel == "stable") "\"stable\"" else "\"dev\"")
         buildConfigField("String", "COMMIT_HASH", "\"${gitHash}\"")
         buildConfigField("String", "TAG", "\"WeaveX\"")
@@ -138,7 +142,7 @@ android {
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName(if (foundKeystore) "release" else "debug")
+            signingConfig = signingConfigs.getByName(if (foundKeystore && allocatedBuild != null) "release" else "debug")
         }
 
         release {
@@ -151,10 +155,10 @@ android {
             // 用户要求：release 永远使用固定签名，禁止回退 debug keystore
             // （避免产出无法覆盖安装的包）。未找到固定签名时不设 signingConfig
             // （产物未签名），并由 CI 的「Verify APK signatures」步骤兜底拦下。
-            if (foundKeystore) {
+            if (foundKeystore && allocatedBuild != null) {
                 signingConfig = signingConfigs.getByName("release")
             } else {
-                logger.warn("未找到固定签名 keystore：release 将不签名（已禁用 debug 兜底）。请检查 WEAVEX_KEYSTORE_FILE 或项目根 weavex-keystore.jks。\n")
+                logger.warn("缺少固定签名或 WEAVEX_BUILD_NUMBER，release 仅供未签名检查。详见 VERSIONING.md。\n")
             }
         }
     }
