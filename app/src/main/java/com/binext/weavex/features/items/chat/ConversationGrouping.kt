@@ -454,6 +454,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
         if (!force && selectedGroupId == id) return
         val generation = ++selectionGeneration
         selectionJob?.cancel()
+        cancelGroupSwitchReset()
         selectedGroupId = id
         // 点击立即反馈；成员解析不阻塞合成与触摸，也不在宿主查询内部递归读库。
         selectionJob = selectionScope.launch {
@@ -481,9 +482,9 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
     }
 
     /**
-     * 8.0.81 的首页列表把最近小程序区作为原生头部；短列表切换时旧锚点
-     * 会让标题栏、下拉遮罩与新列表错位。只在用户主动切组时使用宿主自己的
-     * 标题栏复位及正常首页锚点(1)，不影响正常下拉，也不接管数据库筛选。
+     * 新版首页的下拉区由 TaskBarAnimController 管理。首项索引 0 在折叠态也合法，
+     * 不用索引反复强制滚动，也不直接写 RecyclerView 的遮罩字段。
+     * 待新分组行索引更新后的绘制前，走宿主完整的 closeHeader 流程一次。
      */
     private fun prepareGroupSwitchReset() {
         cancelGroupSwitchReset()
@@ -496,21 +497,18 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
             if (list.javaClass.name != "com.tencent.mm.ui.conversation.recycler.ConversationRecyclerView" ||
                 !list.isAttachedToWindow || !list.isShown) return
             val type = list.javaClass
-            val countMethod = host.javaClass.getMethod("getCount")
+            val controllerField = type.getDeclaredField("d3").apply { isAccessible = true }
+            val controller = controllerField.get(list) ?: return
+            if (controller.javaClass.name != "com.tencent.mm.plugin.taskbar.ui.b0") return
+            val visible = controller.javaClass.getMethod("i")
+            val close = controller.javaClass.getMethod("a", Int::class.javaPrimitiveType)
+            val closeFast = controller.javaClass.getMethod("b", Long::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
             val stateMethod = type.getMethod("getScrollState")
-            val managerMethod = type.getMethod("getLayoutManager")
-            val footerAlpha = type.getDeclaredField("R2").apply { isAccessible = true }
-            val initialCount = countMethod.invoke(host) as Int
-            val generation = groupSwitchGeneration
             val initialRevision = groupRowsRevision
-            if (!restoreHomeAnchor(stopExistingScroll = true)) return
+            val generation = groupSwitchGeneration
             val observer = list.viewTreeObserver
             val listener = object : ViewTreeObserver.OnPreDrawListener {
-                private var lastCount = initialCount
-                private var lastRevision = initialRevision
-                private var corrections = 0
-                private var maskCleared = false
-
                 override fun onPreDraw(): Boolean {
                     if (generation != groupSwitchGeneration || headerListHost !== host ||
                         headerComposeView !== header || !isEnabled ||
@@ -518,41 +516,21 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                         if (groupSwitchListener === this) cancelGroupSwitchReset()
                         return true
                     }
-                    return runCatching {
-                        // 用户主动拖动时立即退出；不拦截正常下拉。
-                        if (stateMethod.invoke(list) != 0) {
-                            cancelGroupSwitchReset()
-                            return true
+                    if (groupRowsRevision == initialRevision) return true
+                    cancelGroupSwitchReset()
+                    runCatching {
+                        // 拖动由宿主接管；不打断用户主动的下拉手势。
+                        if (stateMethod.invoke(list) == 1) return true
+                        val open = visible.invoke(controller) == true
+                        if (open) {
+                            closeFast.invoke(controller, 0L, 1, true)
+                        } else {
+                            // 折叠态也走 closeHeader -> onDragReset，清除残留动画和遮罩。
+                            close.invoke(controller, 1)
                         }
-                        val count = countMethod.invoke(host) as Int
-                        val revision = groupRowsRevision
-                        val manager = managerMethod.invoke(list) ?: return true
-                        val first = manager.javaClass.getMethod("w").invoke(manager) as Int
-                        val dataChanged = count != lastCount || revision != lastRevision
-                        lastCount = count
-                        lastRevision = revision
-                        // 行索引只是数据更新信号，真正的校正放在 RecyclerView 布局后的绘制前。
-                        // 短列表或相同行数切组均需要检查，最多修正三次，避免循环阻断绘制。
-                        if (corrections < 3 && first >= 0 && (first < 1 || dataChanged)) {
-                            corrections++
-                            if (restoreHomeAnchor()) {
-                                WeLogger.i(TAG, "切组锚点校正：first=$first, count=$count, pass=$corrections")
-                                return false
-                            }
-                        }
-                        // R2 是宿主 onDraw 的下拉备用底色，只在已折叠的首页清理。
-                        if (first >= 1 && footerAlpha.getInt(list) != 0) {
-                            footerAlpha.setInt(list, 0)
-                            list.invalidate()
-                            if (!maskCleared) WeLogger.i(TAG, "切组后清除下拉残留底色")
-                            maskCleared = true
-                        }
-                        true
-                    }.getOrElse {
-                        cancelGroupSwitchReset()
-                        WeLogger.w(TAG, "切组后的列表定位校验失败", it)
-                        true
-                    }
+                        WeLogger.i(TAG, "切组原生下拉复位：open=$open")
+                    }.onFailure { WeLogger.w(TAG, "切组原生下拉复位失败", it) }
+                    return true
                 }
             }
             groupSwitchObserver = observer
@@ -563,24 +541,7 @@ object ConversationGrouping : ClickableFeature(), IResolveDex {
                     cancelGroupSwitchReset()
                 }
             }, 900L)
-        }.onFailure { WeLogger.w(TAG, "切组时复位首页列表失败", it) }
-    }
-
-    private fun restoreHomeAnchor(stopExistingScroll: Boolean = false): Boolean {
-        val host = headerListHost ?: return false
-        if (host.javaClass.name != "eu5.p0") return false
-        return runCatching {
-            val list = host.javaClass.getMethod("d").invoke(host) as? View ?: return false
-            if (!list.isAttachedToWindow || !list.isShown) return false
-            if (list.javaClass.getMethod("getScrollState").invoke(list) != 0) {
-                if (!stopExistingScroll) return false
-                // 8.0.81 的 RecyclerView.stopScroll 原生入口。
-                list.javaClass.getMethod("j1").invoke(list)
-            }
-            host.javaClass.getMethod("t").invoke(host)
-            host.javaClass.getMethod("setSelection", Int::class.javaPrimitiveType).invoke(host, 1)
-            true
-        }.onFailure { WeLogger.w(TAG, "切组时复位首页列表失败", it) }.getOrDefault(false)
+        }.onFailure { WeLogger.w(TAG, "切组原生下拉控制器不可用", it) }
     }
 
     /** 统一同步「选中 id + 类型 + 谓词」，三者不能各说各话。 */

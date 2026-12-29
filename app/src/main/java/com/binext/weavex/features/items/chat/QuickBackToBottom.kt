@@ -52,6 +52,8 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
     private const val BUBBLE_ICON_ROTATION = 180f
 
     private const val BUBBLE_TEXT = "回到最新"
+    private const val INSTANT_AGGREGATE_POSITION = "com.binext.weavex.INSTANT_AGGREGATE_POSITION"
+    private val aggregatePositionScope = ThreadLocal<Boolean>()
 
     /** 点击后的原生加载链路完成窗口, 期间抑制「以下为新消息」分隔条。 */
     // TODO: rewrite this ai slop
@@ -187,6 +189,7 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
     }
 
     override fun onEnable() {
+        if (HostInfo.versionCode == 3240L) installAggregateInstantPosition()
         methodSetShowHistoryMsgTipId.hookBefore {
             if (SystemClock.elapsedRealtime() < suppressHistoryMsgTipUntil) {
                 suppressHistoryMsgTipUntil = 0
@@ -206,6 +209,37 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
         }
         ChatFooter::class.reflekt().firstMethod { name = "onAttachedToWindow" }.hookAfter {
             attachToChat(thisObject as ChatFooter)
+        }
+    }
+
+    /**
+     * 汇总通知的 SCENE=2 最终进入 sp5.d.R，再由 ChattingRecyclerView 调用 smoothScroll。
+     * 保留宿主加载、位置换算与气泡状态，只把本模块此次定位的末端滚动换成即时定位。
+     */
+    private fun installAggregateInstantPosition() {
+        val loader = ChattingRecyclerView::class.java.classLoader
+        val task = Class.forName("gs5.k", false, loader)
+        val argsField = task.getDeclaredField("d").apply { isAccessible = true }
+        val taskRun = task.getDeclaredMethod("run")
+        val listClass = ChattingRecyclerView::class.java
+        val select = listClass.getMethod("setSelectionFromTop", Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType)
+        taskRun.hookBefore {
+            val bundle = argsField.get(thisObject) as? Bundle
+            if (bundle?.getBoolean(INSTANT_AGGREGATE_POSITION, false) == true) {
+                aggregatePositionScope.set(true)
+            }
+        }
+        taskRun.hookAfter { aggregatePositionScope.remove() }
+        listClass.getDeclaredMethod("smoothScrollToPositionFromTop", Int::class.javaPrimitiveType,
+            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).hookBefore {
+            if (aggregatePositionScope.get() != true) return@hookBefore
+            val list = thisObject as? ChattingRecyclerView ?: return@hookBefore
+            if (!list.isAttachedToWindow) return@hookBefore
+            // 该位置已由原生 R() 加上消息列表头部数量，直接复用，不重复换算。
+            select.invoke(list, args[0], args[1])
+            result = null
+            WeLogger.i(TAG, "汇总服务通知回底：即时定位 (position=${args[0]})")
         }
     }
 
@@ -396,6 +430,8 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
                 val args = Bundle().apply {
                     putInt("SCENE", 2)
                     putInt("MSG_POSITION", count - 1)
+                    putBoolean(INSTANT_AGGREGATE_POSITION, true)
+                    putBoolean("IS_SMOOTH_SCROLL", false)
                     putBoolean("IS_HIGHLIGHT_ITEM", false)
                     putBoolean("IS_LOAD_ALL", false)
                 }
