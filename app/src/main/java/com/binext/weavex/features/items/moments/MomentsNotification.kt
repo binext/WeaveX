@@ -465,14 +465,14 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
 
     @androidx.compose.runtime.Composable
     private fun channelControls(context: ComponentActivity, actor: String, p: Policy) {
-        MomentsEntry("系统通知及铃声设置", "打开", "铃声由系统通知渠道管理，改变响铃或振动组合会切换渠道") {
+        MomentsEntry("系统通知设置", "选铃声", if (p.ownChannel) "只调整该好友当前使用的渠道" else "同一渠道的好友共用铃声") {
             runCatching {
                 val channel = ensureChannel(WeApi.selfWxId, actor, p)
                 context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, HostInfo.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, channel))
             }.onFailure { showToast("无法打开通知设置") }
         }
-        MomentsEntry("测试提醒", "测试", "按当前通知方式测试，忽略时段，不写入通知记录") {
+        MomentsEntry("测试提醒", "试一下", "使用当前设置，忽略时段，不写记录") {
             showToast(deliver(WeApi.selfWxId, actor, p, "朋友圈提醒测试", "请检查通知、铃声和振动", now(), 1, null))
         }
     }
@@ -505,37 +505,70 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         }, { selected -> synchronized(this) { removeHistorySnapshots(key, selected) } })
     }
 
+    @Composable
+    private fun eventEntry(context: ComponentActivity, events: Set<String>, change: (Set<String>) -> Unit) {
+        val active = availableKinds.filter { it.name in events }
+        val summary = active.take(2).joinToString("、") { it.label } + if (active.size > 2) "等" else ""
+        MomentsEntry("提醒事件", "已选 ${active.size} 项", summary.ifBlank { "未选择事件，不会提醒" }) {
+            showSettingsDialog(context) {
+                var draft by remember { mutableStateOf(events) }
+                val groups = listOf(
+                    "好友动态" to listOf(Kind.POST, Kind.DELETE_POST),
+                    "与我相关" to listOf(Kind.MY_LIKE, Kind.MY_COMMENT, Kind.REPLY),
+                    "参与过的动态" to listOf(Kind.RELATED_LIKE, Kind.RELATED_COMMENT),
+                    "评论变化" to listOf(Kind.DELETE_COMMENT)
+                )
+                AlertDialogContent(title = { Text("提醒事件") }, text = {
+                    MomentsSettingsColumn {
+                        for ((name, entries) in groups) {
+                            val visible = entries.filter { it in availableKinds }
+                            if (visible.isEmpty()) continue
+                            MomentsSection(name, style = SettingsGroupStyle.Grouped) {
+                                visible.forEach { kind ->
+                                    MomentsSwitch(kind.label, kind.name in draft) { checked ->
+                                        draft = if (checked) draft + kind.name else draft - kind.name
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
+                    Button({ change(draft); onDismiss() }) { Text("确定") }
+                })
+            }
+        }
+    }
+
     private fun editPolicy(context: ComponentActivity, actor: String, name: String, original: Policy, independent: Boolean, defaultTypes: Set<String>, save: (Policy?) -> Unit) {
         showSettingsDialog(context) {
             var p by remember { mutableStateOf(original) }
             var own by remember { mutableStateOf(independent) }
             AlertDialogContent(title = { Text(name) }, text = {
-                MomentsSettingsColumn {
-                    MomentsSwitch("使用独立设置", own, description = "关闭时沿用默认提醒规则") { own = it }
-                    if (own) {
-                        MomentsSection("提醒事件") {
-                            availableKinds.forEach { kind ->
-                                MomentsSwitch(kind.label, kind.name in p.events) { checked ->
-                                    p = p.copy(events = if (checked) p.events + kind.name else p.events - kind.name)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MomentsSwitch("使用独立设置", own, description = if (own) null else "当前沿用默认提醒规则") { own = it }
+                    if (own) MomentsPages(listOf("提醒规则", "通知方式")) { page ->
+                        if (page == 0) {
+                            MomentsSection("接收范围", style = SettingsGroupStyle.Grouped) {
+                                eventEntry(context, p.events) { p = p.copy(events = it) }
+                                if (Kind.POST.name in p.events) {
+                                    MomentsSwitch("跟随默认动态类型", p.types == null) { follow ->
+                                        p = p.copy(types = if (follow) null else defaultTypes)
+                                    }
+                                    p.types?.let { types -> MomentsTypes(context, types) { p = p.copy(types = it) } }
                                 }
+                                MomentsTimeEntry(context, p.start, p.end) { a, b -> p = p.copy(start = a, end = b) }
                             }
-                        }
-                        if (Kind.POST.name in p.events) MomentsSection("好友发布新动态") {
-                            MomentsSwitch("跟随默认类型", p.types == null) { follow ->
-                                p = p.copy(types = if (follow) null else defaultTypes)
-                            }
-                            p.types?.let { types -> MomentsTypes(types) { p = p.copy(types = it) } }
-                        }
-                        MomentsSection("通知方式", style = SettingsGroupStyle.Grouped) {
-                            MomentsSwitch("通知栏提醒", p.bar) { p = p.copy(bar = it) }
-                            MomentsSwitch("通知铃声", p.play) { p = p.copy(play = it) }
-                            MomentsSwitch("振动", p.vibrate) { p = p.copy(vibrate = it) }
-                            MomentsSwitch("独立通知渠道", p.ownChannel, description = "开启后可在系统设置中为该好友单独选铃声") {
-                                p = p.copy(ownChannel = it)
+                        } else {
+                            MomentsSection("提醒方式", style = SettingsGroupStyle.Grouped) {
+                                MomentsSwitch("通知栏提醒", p.bar) { p = p.copy(bar = it) }
+                                MomentsSwitch("响铃", p.play) { p = p.copy(play = it) }
+                                MomentsSwitch("振动", p.vibrate) { p = p.copy(vibrate = it) }
+                                MomentsSwitch("独立通知渠道", p.ownChannel, description = "开启后可为该好友单独选铃声") {
+                                    p = p.copy(ownChannel = it)
+                                }
                             }
                             channelControls(context, actor, p)
                         }
-                        MomentsSection("时间") { MomentsTimeEntry(context, p.start, p.end) { a,b -> p = p.copy(start = a,end = b) } }
                     }
                 }
             }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
@@ -661,36 +694,32 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
             var begin by remember { mutableStateOf(from) }
             var finish by remember { mutableStateOf(until) }
             var preview by remember { mutableStateOf(showText) }
-            AlertDialogContent(title = { Text("通知提醒") }, text = {
-                MomentsSettingsColumn {
-                    MomentsSection("关注管理") {
-                        val overrideCount = runCatching { JSONObject(localOverrides).keys().asSequence().count { it in selected } }.getOrDefault(0)
-                        MomentsEntry("关注好友", "${selected.size} 人", "$overrideCount 人使用独立设置") {
-                            manageFriends(context, selected, localOverrides, Policy(events, notifyBar, play, vibrate, begin, finish), types) { ids, json ->
-                                selected = ids; localOverrides = json
+            AlertDialogContent(title = { MomentsTitle("通知提醒") { showRecords(context) } }, text = {
+                MomentsPages(listOf("关注与规则", "通知方式")) { page ->
+                    if (page == 0) {
+                        MomentsSection("接收范围", style = SettingsGroupStyle.Grouped) {
+                            val overrideCount = runCatching { JSONObject(localOverrides).keys().asSequence().count { it in selected } }.getOrDefault(0)
+                            MomentsEntry("关注好友", "${selected.size} 人", if (selected.isEmpty()) "先选择需要关注的好友" else "$overrideCount 人使用独立设置") {
+                                manageFriends(context, selected, localOverrides, Policy(events, notifyBar, play, vibrate, begin, finish), types) { ids, json ->
+                                    selected = ids; localOverrides = json
+                                }
                             }
                         }
-                    }
-                    MomentsSection("默认提醒事件") {
-                        availableKinds.forEach { kind ->
-                            MomentsSwitch(kind.label, kind.name in events) { checked ->
-                                events = if (checked) events + kind.name else events - kind.name
-                            }
+                        MomentsSection("默认规则", style = SettingsGroupStyle.Grouped) {
+                            eventEntry(context, events) { events = it }
+                            if (Kind.POST.name in events) MomentsTypes(context, types) { types = it }
+                            MomentsTimeEntry(context, begin, finish) { a, b -> begin = a; finish = b }
                         }
-                        MomentsSwitch("关联动态排除已知自动互动", onlyManual) { onlyManual = it }
-                    }
-                    if (Kind.POST.name in events) MomentsSection("好友发布新动态 · 默认类型") {
-                        MomentsTypes(types) { types = it }
-                    }
-                    MomentsSection("默认提醒方式", style = SettingsGroupStyle.Grouped) {
-                        MomentsSwitch("通知栏提醒", notifyBar) { notifyBar = it }
-                        MomentsSwitch("通知铃声", play) { play = it }
-                        MomentsSwitch("振动", vibrate) { vibrate = it }
-                        MomentsSwitch("显示动态或评论正文", preview) { preview = it }
+                        MomentsSwitch("关联动态排除自动互动", onlyManual, description = "对所有关注好友生效") { onlyManual = it }
+                    } else {
+                        MomentsSection("默认方式", style = SettingsGroupStyle.Grouped) {
+                            MomentsSwitch("通知栏提醒", notifyBar) { notifyBar = it }
+                            MomentsSwitch("响铃", play) { play = it }
+                            MomentsSwitch("振动", vibrate) { vibrate = it }
+                        }
+                        MomentsSwitch("显示动态或评论正文", preview, description = "对所有通知栏提醒生效") { preview = it }
                         channelControls(context, "", Policy(events, notifyBar, play, vibrate, begin, finish))
                     }
-                    MomentsSection("时间") { MomentsTimeEntry(context, begin, finish) { a,b -> begin = a; finish = b } }
-                    MomentsSection("提醒记录") { MomentsEntry("通知记录", "查看") { showRecords(context) } }
                 }
             }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
                 Button(onClick = {

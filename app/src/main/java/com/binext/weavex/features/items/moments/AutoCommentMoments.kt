@@ -304,74 +304,80 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             var skip by remember { mutableStateOf(skipOwn) }
             var linked by remember { mutableStateOf(alsoLike) }
             var liked by remember { mutableStateOf(onlyLiked) }
-            AlertDialogContent(title = { Text("自动评论") }, text = {
-                MomentsSettingsColumn {
-                    MomentsSection("基础设置", contentTopSpacing = 6.dp) {
-                        MomentsSingleChoice(listOf("黑名单", "白名单"), if (white) 1 else 0) { white = it == 1 }
-                        MomentsEntry(if (white) "配置白名单" else "配置黑名单",
-                            "已选 ${if (white) whites.size else blacks.size} 人") {
-                            showSettingsDialog(context) {
-                                ContactsSelector(title = "选择好友", contacts = WeDatabaseApi.getFriends(),
-                                    initialSelectedWxIds = if (white) whites else blacks, confirmLabel = "确定", onDismiss = onDismiss) { ids ->
-                                    if (white) whites = ids else blacks = ids; onDismiss()
+            AlertDialogContent(title = { MomentsTitle("自动评论") { AutoLikeMoments.showRecords(context) } }, text = {
+                MomentsPages(listOf("内容", "范围", "时间")) { page ->
+                    when (page) {
+                        0 -> {
+                            MomentsSection("评论内容", style = SettingsGroupStyle.Grouped) {
+                                MomentsEntry("全局排除词", if (blocked.isBlank()) "未设置" else "已设置", "命中后不发评论") {
+                                    showSettingsDialog(context) {
+                                        var draft by remember { mutableStateOf(blocked) }
+                                        AlertDialogContent(title = { Text("全局排除词") }, text = {
+                                            OutlinedTextField(draft, { draft = it.take(2000) }, label = { Text("逗号或换行分隔") },
+                                                modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 7)
+                                        }, dismissButton = { TextButton(onDismiss) { Text("取消") } },
+                                            confirmButton = { Button({ blocked = draft; onDismiss() }) { Text("确定") } })
+                                    }
+                                }
+                                MomentsEntry("场景评论", "${localRules.count { !it.isGeneral }} 个", "按列表顺序匹配") {
+                                    manageScenes(context, localRules) { localRules = it }
+                                }
+                                val general = localRules.firstOrNull { it.isGeneral }
+                                MomentsEntry("通用评论库", if (general == null) "未设置" else "${general.choices().size} 条",
+                                    "未命中场景时使用") {
+                                    if (general == null && localRules.size >= 50) {
+                                        showToast("最多 50 条规则，请先移除一个场景")
+                                        return@MomentsEntry
+                                    }
+                                    editRule(context, general ?: MomentsCommentRule(title = "通用评论库", matchAll = true), true) { updated ->
+                                        localRules = localRules.filterNot { it.isGeneral } + updated
+                                    }
+                                }
+                                if (general != null) MomentsSwitch("启用通用评论库", general.enabled) { enabled ->
+                                    localRules = localRules.map { if (it.id == general.id) it.copy(enabled = enabled) else it }
+                                }
+                                MomentsEntry("测试匹配", "预览", "预览命中结果，不发送评论") {
+                                    showSettingsDialog(context) {
+                                        var sample by remember { mutableStateOf("") }
+                                        AlertDialogContent(title = { Text("测试匹配") }, text = {
+                                            MomentsSettingsColumn {
+                                                OutlinedTextField(sample, { sample = it.take(3000) }, label = { Text("动态正文或分享标题") },
+                                                    modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
+                                                val match = MomentsCommentRule.evaluate(localRules, sample, blocked)
+                                                Text(match.details)
+                                                match.rule?.let {
+                                                    Text("可用 ${it.choices().size} 条 · 示例：${it.choices().first()}")
+                                                }
+                                            }
+                                        }, confirmButton = { Button(onDismiss) { Text("关闭") } })
+                                    }
                                 }
                             }
                         }
-                    }
-                    MomentsSection("评论内容", style = SettingsGroupStyle.Grouped) {
-                        MomentsEntry("全局排除词", if (blocked.isBlank()) "未设置" else "编辑", "优先于所有场景，命中后不使用通用库") {
-                            showSettingsDialog(context) {
-                                var draft by remember { mutableStateOf(blocked) }
-                                AlertDialogContent(title = { Text("全局排除词") }, text = {
-                                    OutlinedTextField(draft, { draft = it.take(2000) }, label = { Text("逗号或换行分隔") },
-                                        modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 7)
-                                }, dismissButton = { TextButton(onDismiss) { Text("取消") } },
-                                    confirmButton = { Button({ blocked = draft; onDismiss() }) { Text("确定") } })
-                            }
-                        }
-                        MomentsEntry("测试匹配", "预览", "仅测试文案，不发送、不计次数") {
-                            showSettingsDialog(context) {
-                                var sample by remember { mutableStateOf("") }
-                                AlertDialogContent(title = { Text("测试匹配") }, text = {
-                                    MomentsSettingsColumn {
-                                        OutlinedTextField(sample, { sample = it.take(3000) }, label = { Text("动态正文或分享标题") },
-                                            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
-                                        val match = MomentsCommentRule.evaluate(localRules, sample, blocked)
-                                        Text(match.details)
-                                        match.rule?.let {
-                                            Text("可用 ${it.choices().size} 条 · 示例：${it.choices().first()}")
+                        1 -> {
+                            MomentsSection("好友范围", style = SettingsGroupStyle.Grouped) {
+                                MomentsSingleChoice(listOf("黑名单", "白名单"), if (white) 1 else 0) { white = it == 1 }
+                                MomentsEntry(if (white) "配置白名单" else "配置黑名单",
+                                    "已选 ${if (white) whites.size else blacks.size} 人",
+                                    audienceHint(white, if (white) whites.size else blacks.size)) {
+                                    showSettingsDialog(context) {
+                                        ContactsSelector(title = "选择好友", contacts = WeDatabaseApi.getFriends(),
+                                            initialSelectedWxIds = if (white) whites else blacks, confirmLabel = "确定", onDismiss = onDismiss) { ids ->
+                                            if (white) whites = ids else blacks = ids; onDismiss()
                                         }
                                     }
-                                }, confirmButton = { Button(onDismiss) { Text("关闭") } })
+                                }
+                            }
+                            MomentsTypes(context, selectedTypes) { selectedTypes = it }
+                            MomentsSection("互动联动", style = SettingsGroupStyle.Grouped) {
+                                MomentsSwitch("已有本人评论时跳过", skip) { skip = it }
+                                MomentsSwitch("仅评论已点赞的动态", liked) { liked = it }
+                                if (!liked) MomentsSwitch("评论后再点赞", linked, description = "沿用点赞筛选和延迟") { linked = it }
                             }
                         }
-                        val general = localRules.firstOrNull { it.isGeneral }
-                        MomentsEntry("随机评论库", if (general == null) "未设置" else "${general.choices().size} 条",
-                            "未命中场景时使用") {
-                            if (general == null && localRules.size >= 50) {
-                                showToast("最多 50 条规则，请先移除一个场景")
-                                return@MomentsEntry
-                            }
-                            editRule(context, general ?: MomentsCommentRule(title = "通用评论库", matchAll = true), true) { updated ->
-                                localRules = localRules.filterNot { it.isGeneral } + updated
-                            }
-                        }
-                        if (general != null) MomentsSwitch("启用通用评论库", general.enabled) { enabled ->
-                            localRules = localRules.map { if (it.id == general.id) it.copy(enabled = enabled) else it }
-                        }
-                        MomentsEntry("场景评论", "${localRules.count { !it.isGeneral }} 个", "按优先级匹配第一条启用规则") {
-                            manageScenes(context, localRules) { localRules = it }
-                        }
+                        else -> MomentsFrequency(context, from, until, { a, b -> from = a; until = b },
+                            age, { age = it }, limit, { limit = it }, delay, { delay = it }, false, waitMinutes) { waitMinutes = it }
                     }
-                    MomentsSection("内容筛选") { MomentsTypes(selectedTypes) { selectedTypes = it } }
-                    MomentsFrequency(context, from, until, { a, b -> from = a; until = b },
-                        age, { age = it }, limit, { limit = it }, delay, { delay = it }, false, waitMinutes) { waitMinutes = it }
-                    MomentsSection("互动联动", style = SettingsGroupStyle.Grouped) {
-                        MomentsSwitch("已有本人评论时跳过", skip) { skip = it }
-                        MomentsSwitch("仅评论已点赞的动态", liked) { liked = it }
-                        MomentsSwitch("评论后同时点赞", linked, enabled = !liked, description = "沿用点赞筛选") { linked = it }
-                    }
-                    MomentsSection("互动记录") { MomentsEntry("自动互动记录", "查看") { AutoLikeMoments.showRecords(context) } }
                 }
             }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
                 Button(onClick = {

@@ -1,20 +1,12 @@
 package com.binext.weavex.features.items.moments
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.Switch
+import com.binext.weavex.ui.content.SettingsGroupStyle
 import androidx.compose.material3.Text
-import com.binext.weavex.ui.content.TextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import dev.ujhhgtg.reflekt.reflekt
 import com.binext.weavex.dexkit.abc.IResolveDex
 import com.binext.weavex.dexkit.dsl.dexMethod
@@ -23,7 +15,6 @@ import com.binext.weavex.features.core.Feature
 import com.binext.weavex.preferences.WePrefs
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
-import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
@@ -172,34 +163,23 @@ object AutoRefresh : ClickableFeature(), IResolveDex {
             AlertDialogContent(
                 title = { Text("自动刷新") },
                 text = {
-                    DefaultColumn(Modifier.verticalScroll(rememberScrollState())) {
-                        TextField(
-                            value = intervalInput,
-                            onValueChange = { intervalInput = it.filter { c -> c.isDigit() }.take(4) },
-                            label = { Text("刷新间隔 (分钟)") },
-                            supportingText = { Text("每隔指定时间自动刷新一次朋友圈列表") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                        )
-
-                        ListItem(
-                            modifier = Modifier.clickable { onlyWhenNeededInput = !onlyWhenNeededInput },
-                            headlineContent = { Text("无待点赞动态时减少刷新") },
-                            supportingContent = {
-                                val minutes = (intervalInput.toLongOrNull() ?: DEFAULT_INTERVAL_MINUTES).coerceAtLeast(1L)
-                                val limit = skipLimit(minutes)
-                                val detail = when {
-                                    !onlyWhenNeededInput -> "已关闭，按设置的间隔刷新。"
-                                    limit == 0 -> "当前间隔不额外跳过刷新。"
-                                    AutoCommentMoments.wantsRefresh() || MomentsNotification.wantsRefresh() ->
-                                        "有自动评论或关注提醒需要同步，当前不跳过。"
-                                    !AutoLikeMoments.checksCandidates() -> "后台自动点赞未开启，当前不跳过。"
-                                    else -> "无候选时最多连续跳过 ${limit} 轮，每 ${minutes * (limit + 1)} 分钟至少尝试刷新一次。"
-                                }
-                                Text("仅用于后台自动点赞。$detail")
-                            },
-                            trailingContent = { Switch(checked = onlyWhenNeededInput, onCheckedChange = { onlyWhenNeededInput = it }) },
-                        )
+                    MomentsSettingsColumn {
+                        MomentsSection("刷新计划", style = SettingsGroupStyle.Grouped) {
+                            MomentsNumberEntry(context, "刷新间隔", intervalInput, "分钟", 9999,
+                                listOf(1, 5, 10, 15, 30, 60), { intervalInput = it }, minimum = 1L)
+                            val minutes = (intervalInput.toLongOrNull() ?: DEFAULT_INTERVAL_MINUTES).coerceAtLeast(1L)
+                            val limit = skipLimit(minutes)
+                            val detail = when {
+                                !onlyWhenNeededInput -> "已关闭，按设置的间隔刷新。"
+                                limit == 0 -> "当前间隔不额外跳过刷新。"
+                                AutoCommentMoments.wantsRefresh() || MomentsNotification.wantsRefresh() ->
+                                    "有自动评论或关注提醒需要同步，当前不跳过。"
+                                !AutoLikeMoments.checksCandidates() -> "后台自动点赞未开启，当前不跳过。"
+                                else -> "无候选时最多连续跳过 ${limit} 轮，每 ${minutes * (limit + 1)} 分钟至少尝试刷新一次。"
+                            }
+                            MomentsSwitch("无待点赞动态时减少刷新", onlyWhenNeededInput,
+                                description = "仅用于后台自动点赞。$detail") { onlyWhenNeededInput = it }
+                        }
                     }
                 },
                 confirmButton = {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -75,19 +76,20 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
                 matched && (query.isBlank() || haystack.contains(query.trim(), ignoreCase = true))
             }
         }
-        AlertDialogContent(title = { Text(title) }, text = {
+        AlertDialogContent(title = { Text(title) }, fillHeight = true, text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("搜索好友、内容或原因") })
-                filters.chunked(if (interaction) 4 else 3).forEach { group ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        group.forEach { label ->
-                            MomentsChoice(label, filter == label, Modifier.weight(1f), compact = true, singleChoice = true) { filter = label }
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(filters) { label ->
+                        MomentsChoice(label, filter == label, Modifier.widthIn(min = 60.dp), compact = true, singleChoice = true) {
+                            filter = label
                         }
                     }
                 }
-                if (!ready) Text("正在加载记录…") else if (shown.isEmpty()) Text("暂无记录")
-                LazyColumn(Modifier.heightIn(max = 310.dp).fillMaxWidth()) {
+                if (!ready) Text("正在加载记录…")
+                else if (shown.isEmpty()) Text(if (query.isNotBlank()) "没有匹配的记录" else "暂无记录")
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = key(filter, query) { androidx.compose.foundation.lazy.rememberLazyListState() }) {
                     val groups = shown.groupBy { if (it.time > 0) dateFormat.format(Date(it.time)) else "历史记录" }
                     groups.forEach { (day, group) ->
                         item { Text(day, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,

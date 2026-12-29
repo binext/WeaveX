@@ -173,39 +173,43 @@ object AutoLikeMoments : AutoMomentsBase(),
             var limit by remember { mutableStateOf(dailyLimit.toString()) }
 
             AlertDialogContent(
-                title = { Text("自动点赞") },
+                title = { MomentsTitle("自动点赞") { showRecords(context) } },
                 text = {
-                    MomentsSettingsColumn {
-                        MomentsSection("基础设置", contentTopSpacing = 6.dp) {
-                            MomentsSingleChoice(listOf("黑名单", "白名单"), if (useWhitelist) 1 else 0) { useWhitelist = it == 1 }
-                            MomentsEntry(if (useWhitelist) "配置白名单" else "配置黑名单",
-                                "已选 ${if (useWhitelist) whites.size else blacks.size} 人") {
-                                showSettingsDialog(context) {
-                                    ContactsSelector(title = "选择好友", contacts = WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups(),
-                                        initialSelectedWxIds = if (useWhitelist) whites else blacks, confirmLabel = "确定", onDismiss = onDismiss) { ids ->
-                                        if (useWhitelist) whites = ids else blacks = ids
-                                        onDismiss()
-                                    }
+                    MomentsPages(listOf("模式", "范围", "时间")) { page ->
+                        when (page) {
+                            0 -> MomentsSection("处理方式", style = SettingsGroupStyle.Grouped) {
+                                Text("操作类型", style = MaterialTheme.typography.labelMedium)
+                                MomentsSingleChoice(listOf("自动点赞", "取消点赞"), action) { action = it }
+                                Text("处理模式", style = MaterialTheme.typography.labelMedium)
+                                MomentsSingleChoice(listOf("刷到时处理", "后台自动"), mode) { mode = it }
+                                if (mode == MODE_ALL_LOADED) {
+                                    Text("增量处理启用后的新动态，需启用自动刷新。", style = MaterialTheme.typography.bodySmall)
+                                    if (action == ACTION_LIKE) MomentsSwitch("先显示点赞状态", optimistic, description = "提交前先更新本地显示") { optimistic = it }
                                 }
                             }
-                            Text("操作类型", style = MaterialTheme.typography.labelMedium)
-                            MomentsSingleChoice(listOf("自动点赞", "取消点赞"), action) { action = it }
-                            Text("处理模式", style = MaterialTheme.typography.labelMedium)
-                            MomentsSingleChoice(listOf("刷到时处理", "后台自动"), mode) { mode = it }
-                            if (mode == MODE_ALL_LOADED) {
-                                Text("增量处理启用后的新动态，需启用自动刷新。", style = MaterialTheme.typography.bodySmall)
-                                MomentsSwitch("乐观置位", optimistic, description = "先本地显示已赞，再提交原生请求") { optimistic = it }
+                            1 -> {
+                                MomentsSection("好友范围", style = SettingsGroupStyle.Grouped) {
+                                    MomentsSingleChoice(listOf("黑名单", "白名单"), if (useWhitelist) 1 else 0) { useWhitelist = it == 1 }
+                                    MomentsEntry(if (useWhitelist) "配置白名单" else "配置黑名单",
+                                        "已选 ${if (useWhitelist) whites.size else blacks.size} 人",
+                                        audienceHint(useWhitelist, if (useWhitelist) whites.size else blacks.size)) {
+                                        showSettingsDialog(context) {
+                                            ContactsSelector(title = "选择好友", contacts = WeDatabaseApi.getFriends() + WeDatabaseApi.getGroups(),
+                                                initialSelectedWxIds = if (useWhitelist) whites else blacks, confirmLabel = "确定", onDismiss = onDismiss) { ids ->
+                                                if (useWhitelist) whites = ids else blacks = ids
+                                                onDismiss()
+                                            }
+                                        }
+                                    }
+                                }
+                                MomentsSection("内容筛选", style = SettingsGroupStyle.Grouped) {
+                                    MomentsKeywordEntry(context, "屏蔽关键词", blocked) { blocked = it }
+                                    if (action == ACTION_LIKE) MomentsKeywordEntry(context, "仅关键词点赞", allowed) { allowed = it }
+                                    MomentsTypes(context, types) { types = it }
+                                }
                             }
-                        }
-                        MomentsSection("内容筛选", style = SettingsGroupStyle.Grouped) {
-                            MomentsKeywordEntry(context, "屏蔽关键词", blocked) { blocked = it }
-                            MomentsKeywordEntry(context, "仅关键词点赞", allowed) { allowed = it }
-                            MomentsTypes(types) { types = it }
-                        }
-                        MomentsFrequency(context, start, end, { a, b -> start = a; end = b },
-                            age, { age = it }, limit, { limit = it }, delayInput, { delayInput = it }, true, waitMinutes) { waitMinutes = it }
-                        MomentsSection("互动记录") {
-                            MomentsEntry("自动互动记录", "查看") { showRecords(context) }
+                            else -> MomentsFrequency(context, start, end, { a, b -> start = a; end = b },
+                                age, { age = it }, limit, { limit = it }, delayInput, { delayInput = it }, true, waitMinutes) { waitMinutes = it }
                         }
                     }
                 },
