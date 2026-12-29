@@ -1,7 +1,7 @@
 package com.binext.weavex.features.items.moments
 
 internal object MomentsHistoryFilter {
-    val interactionTabs = listOf("全部", "点赞", "评论", "取消点赞", "待确认", "跳过", "失败")
+    val interactionTabs = listOf("全部", "点赞", "评论", "跳过点赞", "跳过评论", "待确认", "失败", "取消点赞", "跳过取消点赞")
     val notificationTabs = listOf("全部", "动态", "点赞", "评论", "未提醒")
 
     fun display(status: String) = when (status) {
@@ -15,7 +15,8 @@ internal object MomentsHistoryFilter {
     fun matches(tab: String, action: String, status: String, interaction: Boolean): Boolean {
         if (tab == "全部") return true
         if (interaction) return when (tab) {
-            "跳过", "失败" -> status == tab
+            "跳过点赞", "跳过评论", "跳过取消点赞" -> status == "跳过" && action == tab.removePrefix("跳过")
+            "失败" -> status == "失败"
             "待确认" -> status == "已提交" || status == "结果未知"
             else -> action == tab && confirmed(status)
         }

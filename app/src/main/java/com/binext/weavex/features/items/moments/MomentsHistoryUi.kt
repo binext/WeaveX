@@ -4,10 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import com.binext.weavex.ui.content.SettingsSurfaces
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,10 +85,22 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("搜索好友、内容或原因") })
-                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(filters) { label ->
-                        MomentsChoice(label, filter == label, Modifier.widthIn(min = 60.dp), compact = true, singleChoice = true) {
-                            filter = label
+                Surface(shape = RoundedCornerShape(12.dp), color = SettingsSurfaces.group()) {
+                    LazyRow(Modifier.fillMaxWidth().selectableGroup(), contentPadding = PaddingValues(horizontal = 3.dp)) {
+                        items(filters, key = { it }) { label ->
+                            val active = filter == label
+                            Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .selectable(active, role = Role.Tab) { filter = label },
+                                contentAlignment = Alignment.Center) {
+                                Text(label, modifier = Modifier.padding(horizontal = 1.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                                    color = if (active) MaterialTheme.colorScheme.onPrimary else SettingsSurfaces.secondary(),
+                                    style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                            }
                         }
                     }
                 }

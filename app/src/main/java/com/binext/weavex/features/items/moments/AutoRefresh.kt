@@ -1,6 +1,13 @@
 package com.binext.weavex.features.items.moments
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.binext.weavex.ui.content.OutlinedTextField
 import com.binext.weavex.ui.content.SettingsGroupStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -153,16 +160,33 @@ object AutoRefresh : ClickableFeature(), IResolveDex {
             var intervalInput by remember { mutableStateOf(intervalMinutes.toString()) }
             var onlyWhenNeededInput by remember { mutableStateOf(onlyWhenNeeded) }
 
+            val minutes = intervalInput.toLongOrNull()?.takeIf { it in 1L..9999L }
             AlertDialogContent(
                 title = { Text("自动刷新") },
                 text = {
                     MomentsSettingsColumn {
                         MomentsSection("刷新计划", style = SettingsGroupStyle.Grouped) {
-                            MomentsNumberEntry(context, "刷新间隔", intervalInput, "分钟", 9999,
-                                listOf(1, 5, 10, 15, 30, 60), { intervalInput = it }, minimum = 1L)
-                            val minutes = (intervalInput.toLongOrNull() ?: DEFAULT_INTERVAL_MINUTES).coerceAtLeast(1L)
-                            val limit = skipLimit(minutes)
+                            OutlinedTextField(intervalInput, { value ->
+                                if (value.length <= 4 && value.all { it in '0'..'9' }) intervalInput = value
+                            }, label = { Text("刷新间隔（分钟）") }, singleLine = true,
+                                modifier = Modifier.fillMaxWidth(), isError = minutes == null,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                val columns = if (maxWidth >= (288 * LocalDensity.current.fontScale).dp) 6 else 3
+                                Column {
+                                    listOf(1L, 5L, 10L, 15L, 30L, 60L).chunked(columns).forEach { row ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            row.forEach { preset ->
+                                                MomentsChoice("$preset", minutes == preset, Modifier.weight(1f),
+                                                    compact = true, singleChoice = true) { intervalInput = preset.toString() }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            val limit = skipLimit(minutes ?: 1L)
                             val detail = when {
+                                minutes == null -> "请输入 1 到 9999 分钟。"
                                 !onlyWhenNeededInput -> "已关闭，按设置的间隔刷新。"
                                 limit == 0 -> "当前间隔不额外跳过刷新。"
                                 AutoCommentMoments.wantsRefresh() || MomentsNotification.wantsRefresh() ->
@@ -176,8 +200,8 @@ object AutoRefresh : ClickableFeature(), IResolveDex {
                     }
                 },
                 confirmButton = {
-                    Button(onClick = {
-                        intervalMinutes = (intervalInput.toLongOrNull() ?: DEFAULT_INTERVAL_MINUTES).coerceAtLeast(1L)
+                    Button(enabled = minutes != null, onClick = {
+                        intervalMinutes = minutes ?: return@Button
                         onlyWhenNeeded = onlyWhenNeededInput
                         consecutiveSkips = 0
                         if (isEnabled) startRefreshingJob()
