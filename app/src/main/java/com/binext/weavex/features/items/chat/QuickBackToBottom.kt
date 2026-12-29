@@ -1,6 +1,9 @@
 package com.binext.weavex.features.items.chat
 
 import android.os.SystemClock
+import android.os.Bundle
+import android.database.Cursor
+import com.binext.weavex.utils.HostInfo
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +22,7 @@ import com.binext.weavex.dexkit.abc.IResolveDex
 import com.binext.weavex.dexkit.dsl.data
 import com.binext.weavex.dexkit.dsl.dexClass
 import com.binext.weavex.dexkit.dsl.dexMethod
+import com.binext.weavex.features.api.core.WeServiceApi
 import com.binext.weavex.features.core.Feature
 
 import com.binext.weavex.features.core.SwitchFeature
@@ -73,9 +77,6 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
 
     /** 每个会话的 ChattingContext 实例, key 是它的气泡 View。 */
     private val contexts = WeakHashMap<View, Any>()
-
-    /** 微信存储的全量消息数 (S7/Xa 结果), key 是 talker。 */
-    private val msgCounts = WeakHashMap<String, Int>()
 
     // View 上这三个方法是 protected，桩类外部访问不到，只能反射（见 distanceToBottom）。
     private val scrollRangeMethod: java.lang.reflect.Method by lazy {
@@ -185,15 +186,49 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
         }
     }
 
+    private const val TAIL_REQUEST = "com.binext.weavex.aggregateTail"
+    private const val TAIL_SIZE = 16 // 8.0.81 汇总通知首次进入的消息窗口
+    private val pendingTails = WeakHashMap<Any, Long>()
+
+    private fun installAggregateTail() {
+        val cl = ChattingRecyclerView::class.java.classLoader
+        val presenter = Class.forName("gs5.l", false, cl)
+        val source = Class.forName("ds5.i", false, cl)
+        val totalField = source.getDeclaredField("b").apply { isAccessible = true }
+        val makeSource = source.getConstructor(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+        val task = Class.forName("gs5.k", false, cl)
+        val bundleField = task.getDeclaredField("d").apply { isAccessible = true }
+        presenter.getDeclaredMethod("e", Class.forName("dr5.n", false, cl), Bundle::class.java,
+            Class.forName("dr5.q", false, cl)).hookAfter {
+            val data = args[1] as? Bundle ?: return@hookAfter
+            if (!data.containsKey(TAIL_REQUEST) || data.getInt("SCENE") != 2 ||
+                (args[0] as? Enum<*>)?.name != "ACTION_POSITION" || !source.isInstance(result)) return@hookAfter
+            // 原生 POSITION 默认只加载 total - position 条。只扩展本次查询，保留原生
+            // apply、列表布局和滚动；不在适配器尚未提交时强制 setSelectionFromTop。
+            runCatching {
+                val total = totalField.getInt(result)
+                if (total <= 0) return@runCatching
+                val size = minOf(total, TAIL_SIZE)
+                val tail = makeSource.newInstance(size, total)
+                data.putInt("MSG_POSITION", total - 1)
+                result = tail
+            }.onFailure { WeLogger.w(TAG, "保留原生通知定位", it) }
+        }
+        task.getDeclaredMethod("run").hookAfter {
+            val data = bundleField.get(thisObject) as? Bundle ?: return@hookAfter
+            if (!data.containsKey(TAIL_REQUEST)) return@hookAfter
+            val id = data.getLong(TAIL_REQUEST)
+            synchronized(pendingTails) { pendingTails.entries.removeAll { it.value == id } }
+        }
+    }
+
     override fun onEnable() {
+        if (HostInfo.versionCode == 3240L) installAggregateTail()
         methodSetShowHistoryMsgTipId.hookBefore {
             if (SystemClock.elapsedRealtime() < suppressHistoryMsgTipUntil) {
                 suppressHistoryMsgTipUntil = 0
                 result = null
             }
-        }
-        methodGetMsgCount.hookAfter {
-            msgCounts[args[0] as String] = result as Int
         }
         methodComponentInit.hookAfter {
             val component = thisObject!!
@@ -335,16 +370,156 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
             WeLogger.w(TAG, "component/context not captured, click ignored")
             return
         }
-        val talker = methodChattingContextGetTalker.method.invoke(context) as String
-        val totalCount = msgCounts[talker] ?: run {
-            WeLogger.w(TAG, "total message count not captured, click ignored")
+        if (HostInfo.versionCode == 3240L && scrollServiceNotificationToLatest(context)) return
+        if (methodLocationByMsgId.isPlaceholder || methodGetMsgCount.isPlaceholder) {
+            WeLogger.w(TAG, "原生消息定位入口不可用")
             return
         }
-        // 原生舌头链路会在加载完成后给最新消息前插"以下为新消息"分隔条, 这里挂起抑制开关,
-        // 下一次 setShowHistoryMsgTipId 调用 (异步到达) 会被跳过并自动消费掉。
-        suppressHistoryMsgTipUntil = SystemClock.elapsedRealtime() + SUPPRESS_HISTORY_MSG_TIP_WINDOW_MS
-        // m0/p0 是静态方法: receiver 传 null, 组件实例和位置都进参数数组
-        methodLocationByMsgId.method.invoke(null, component, totalCount - 1)
+        // 独立聊天页未必会预先查询消息总数；点击时直接向原生存储查询当前会话，
+        // 不依赖可能尚未捕获、被回收或已经过期的计数缓存。
+        runCatching {
+            val talker = methodChattingContextGetTalker.method.invoke(context) as? String
+            if (talker.isNullOrBlank()) return
+            val countMethod = methodGetMsgCount.method
+            val storage = WeServiceApi.msgInfoStorage
+            if (!countMethod.declaringClass.isInstance(storage)) {
+                WeLogger.w(TAG, "消息存储类型不匹配，已跳过回底")
+                return
+            }
+            val totalCount = (countMethod.invoke(storage, talker) as? Number)?.toInt() ?: return
+            if (totalCount <= 0) {
+                val loaderType = if (HostInfo.versionCode == 3240L) runCatching {
+                    context.javaClass.getMethod("h").invoke(context)?.javaClass?.name
+                }.getOrNull() else null
+                WeLogger.w(TAG, "普通会话消息计数为空，未执行回底 (loader=$loaderType)")
+                return
+            }
+            val target = methodLocationByMsgId.method
+            // 复用原生深历史加载链路，不把已加载窗口的最后一条误当成全量末尾。
+            suppressHistoryMsgTipUntil = SystemClock.elapsedRealtime() + SUPPRESS_HISTORY_MSG_TIP_WINDOW_MS
+            target.invoke(null, component, totalCount - 1)
+        }.onFailure {
+            suppressHistoryMsgTipUntil = 0L
+            WeLogger.w(TAG, "快捷回底原生定位失败", it)
+        }
+    }
+
+    /**
+     * 8.0.81 以实际 presenter 区分汇总通知与单来源通知，不能仅凭 Intent 参数判断。
+     * 部分 presenter 使用 SCENE=1 消息 ID 定位，ECS 汇总通知使用 SCENE=2 位置定位。
+     */
+    private fun scrollServiceNotificationToLatest(context: Any): Boolean {
+        val loader = runCatching { context.javaClass.getMethod("h").invoke(context) }.getOrNull()
+        val loaderName = loader?.javaClass?.name
+        val talker = runCatching {
+            methodChattingContextGetTalker.method.invoke(context) as? String
+        }.getOrNull()
+        if (loaderName == "gs5.l" && loader != null) {
+            // BrandEcsTmpl 汇总服务通知：独立的原生计数与位置定位，不读普通会话的消息表。
+            runCatching {
+                val classLoader = loader.javaClass.classLoader
+                val serviceType = Class.forName("hx.j", false, classLoader)
+                val provider = Class.forName("dn5.n0", false, classLoader)
+                    .getMethod("c", Class::class.java).invoke(null, serviceType)
+                val count = (Class.forName("fx.u0", false, classLoader)
+                    .getMethod("Yj").invoke(provider) as Number).toInt()
+                if (count <= 0) {
+                    WeLogger.w(TAG, "汇总服务通知回底：原生消息计数为空 (loader=$loaderName)")
+                    return true
+                }
+                val actionClass = Class.forName("dr5.n", false, classLoader)
+                val action = actionClass.enumConstants?.firstOrNull { (it as Enum<*>).name == "ACTION_POSITION" }
+                    ?: error("原生通知定位动作不可用")
+                val requestId = SystemClock.elapsedRealtimeNanos()
+                synchronized(pendingTails) {
+                    val last = pendingTails[loader]
+                    if (last != null && requestId - last < 2_000_000_000L) return true
+                    pendingTails[loader] = requestId
+                }
+                val args = Bundle().apply {
+                    putLong(TAIL_REQUEST, requestId)
+                    putInt("SCENE", 2)
+                    putInt("MSG_POSITION", count - 1)
+                    putBoolean("IS_HIGHLIGHT_ITEM", false)
+                    putBoolean("IS_LOAD_ALL", false)
+                }
+                suppressHistoryMsgTipUntil = SystemClock.elapsedRealtime() + SUPPRESS_HISTORY_MSG_TIP_WINDOW_MS
+                Class.forName("gs5.g0", false, classLoader)
+                    .getMethod("d", actionClass, Boolean::class.javaPrimitiveType, Bundle::class.java)
+                    .invoke(loader, action, false, args)
+            }.onFailure {
+                suppressHistoryMsgTipUntil = 0L
+                synchronized(pendingTails) { pendingTails.remove(loader) }
+                WeLogger.w(TAG, "汇总服务通知回底定位失败", it)
+            }
+            return true
+        }
+        if (loaderName != "gs5.y" && loaderName != "gs5.z") {
+            if (talker == "notifymessage" || talker == "notification_messages") {
+                WeLogger.w(TAG, "服务通知回底：未匹配原生加载器 $loaderName")
+                return true
+            }
+            return false
+        }
+        runCatching {
+            val classLoader = loader.javaClass.classLoader
+            val storageProvider = Class.forName("o61.i9", false, classLoader).getMethod("b").invoke(null)
+            val latest = if (loaderName == "gs5.y") {
+                // 汇总通知使用消息存储的 getLastMsgBeforeTime（G7 传入 Long.MAX_VALUE），
+                // 由宿主自行选择消息表和分片，避免依赖可能为零的会话计数。
+                val aggregateTalker = Class.forName("gs5.a", false, classLoader)
+                    .getDeclaredField("c").apply { isAccessible = true }.get(loader) as? String
+                if (aggregateTalker.isNullOrBlank()) {
+                    WeLogger.w(TAG, "服务通知回底：汇总会话标识不可用")
+                    return true
+                }
+                val storage = storageProvider.javaClass.getMethod("v").apply { isAccessible = true }.invoke(storageProvider)
+                val msg = Class.forName("com.tencent.mm.storage.j9", false, classLoader)
+                    .getMethod("G7", String::class.java).invoke(storage, aggregateTalker)
+                val id = (msg?.javaClass?.getMethod("getMsgId")?.invoke(msg) as? Number)?.toLong() ?: 0L
+                id to aggregateTalker
+            } else {
+                // 单来源通知的真实来源由 presenter 构造时保存，不依赖 Activity Intent 是否仍可读取。
+                val realTalker = loader.javaClass.getDeclaredField("j").apply { isAccessible = true }
+                    .get(loader) as? String
+                if (realTalker.isNullOrBlank()) {
+                    WeLogger.w(TAG, "服务通知回底：来源标识不可用")
+                    return true
+                }
+                val storage = storageProvider.javaClass.getMethod("w").apply { isAccessible = true }.invoke(storageProvider)
+                val database = Class.forName("com.tencent.mm.storage.ha", false, classLoader)
+                    .getDeclaredField("d").apply { isAccessible = true }.get(storage)
+                val query = Class.forName("el5.k0", false, classLoader)
+                    .getMethod("C", String::class.java, Array<String>::class.java)
+                (query.invoke(database,
+                    "SELECT n.msgId, m.talker FROM NotifyMessageRecord n JOIN message m ON n.msgId=m.msgId " +
+                        "WHERE n.talker=? ORDER BY n.createTime DESC, n.msgId DESC LIMIT 1",
+                    arrayOf(realTalker)) as Cursor).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getLong(0) to cursor.getString(1) else null
+                }
+            }
+            if (latest == null || latest.first <= 0 || latest.second.isNullOrBlank()) {
+                WeLogger.w(TAG, "服务通知回底：未找到最新记录 ($loaderName)")
+                return true
+            }
+            val actionClass = Class.forName("dr5.n", false, classLoader)
+            val action = actionClass.enumConstants?.firstOrNull { (it as Enum<*>).name == "ACTION_POSITION" }
+                ?: error("原生通知定位动作不可用")
+            val args = Bundle().apply {
+                putInt("SCENE", 1)
+                putLong("MSG_ID", latest.first)
+                putString("MSG_TALKER", latest.second)
+                putBoolean("IS_LOAD_ALL", false)
+            }
+            suppressHistoryMsgTipUntil = SystemClock.elapsedRealtime() + SUPPRESS_HISTORY_MSG_TIP_WINDOW_MS
+            Class.forName("gs5.g0", false, classLoader)
+                .getMethod("d", actionClass, Boolean::class.javaPrimitiveType, Bundle::class.java)
+                .invoke(loader, action, false, args)
+        }.onFailure {
+            suppressHistoryMsgTipUntil = 0L
+            WeLogger.w(TAG, "服务通知回底定位失败 ($loaderName)", it)
+        }
+        return true
     }
 
     /**
