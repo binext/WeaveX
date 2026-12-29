@@ -220,7 +220,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
             if (owner !in targets) return@enqueue
             knownPosts.put(account to snsId, owner)
             if (Kind.POST.name !in policy(owner).events || !eligible(account, owner, proto.createTime.toLong())) return@enqueue
-            if (MomentContentFilter.mismatch(proto.contentObj?.type, policy(owner).types ?: postTypes) != null) return@enqueue
+            if (MomentContentFilter.mismatch(proto.contentObj?.type, policy(owner).types ?: postTypes, proto.contentObj?.description) != null) return@enqueue
             if (active(account, token)) publish(account, owner, Kind.POST, "post:$snsId",
                 proto.createTime.toLong(), proto.contentDesc.orEmpty(), snsId, owner, WeMomentsApi.momentSummary(info))
         }
@@ -260,16 +260,19 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
             val created = obj.javaClass.getField("CreateTime").getInt(obj).toLong()
             if (!eligible(account, owner, created)) return@enqueue
             // 新动态对象还没有 SnsInfo。缺字段或类型有歧义时等正常入库。
-            val (style, preview) = syncedContent(obj, showText) ?: return@enqueue
+            val (style, preview, url) = syncedContent(obj, showText) ?: return@enqueue
             val p = policy(owner)
             if (!active(account, token) || WeMomentsApi.receivedDelete(account, id)) return@enqueue
             knownPosts.put(account to id, owner)
-            if (Kind.POST.name !in p.events || MomentContentFilter.mismatch(style, p.types ?: postTypes) != null) return@enqueue
-            publish(account, owner, Kind.POST, "post:$id", created, preview, id, owner, MomentContentFilter.classify(style).label)
+            val selected = p.types ?: postTypes
+            // 同步包不一定带落地页。只选了网页和文章其中一项时，等完整数据入库再判断。
+            if (style == 3 && url.isNullOrBlank() && (("LINK" in selected) != ("ARTICLE" in selected))) return@enqueue
+            if (Kind.POST.name !in p.events || MomentContentFilter.mismatch(style, selected, url) != null) return@enqueue
+            publish(account, owner, Kind.POST, "post:$id", created, preview, id, owner, MomentContentFilter.classify(style, url).label)
         }
     }
 
-    private fun syncedContent(obj: SnsObject, withPreview: Boolean): Pair<Int, String>? = runCatching {
+    private fun syncedContent(obj: SnsObject, withPreview: Boolean): Triple<Int, String, String?>? = runCatching {
         val desc = obj.javaClass.getField("ObjectDesc").get(obj) ?: return null
         val content = desc.javaClass.getField("f").get(desc) ?: return null
         val data = content.javaClass.getMethod("f").invoke(content) as? ByteArray ?: return null
@@ -278,10 +281,18 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         parser.setInput(data.inputStream(), "UTF-8")
         var style: Int? = null
         var preview = ""
+        var contentDepth = -1
+        var url: String? = null
         while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            if (parser.eventType == org.xmlpull.v1.XmlPullParser.END_TAG && parser.depth == contentDepth) contentDepth = -1
             if (parser.eventType != org.xmlpull.v1.XmlPullParser.START_TAG) continue
             when (parser.name) {
                 "adxml", "adInfo", "adData" -> return null
+                "ContentObject", "contentObject" -> contentDepth = parser.depth
+                "contentUrl", "url" -> if (parser.depth == contentDepth + 1) {
+                    if (url != null) return null
+                    url = parser.nextText().trim()
+                }
                 "contentDesc" -> if (withPreview) preview = parser.nextText().trim().take(120)
                 "contentStyle" -> {
                     if (style != null) return null
@@ -289,7 +300,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                 }
             }
         }
-        style?.let { it to preview }
+        style?.let { Triple(it, preview, url) }
     }.getOrNull()
 
     override fun onInteraction(event: WeMomentsApi.InteractionEvent) {

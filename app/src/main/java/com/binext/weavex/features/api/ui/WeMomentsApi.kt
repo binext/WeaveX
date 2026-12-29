@@ -3257,11 +3257,6 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             val raw = sendLikeMethod().invoke(null, normalized, LIKE_COMMENT_TYPE, null, sourceScene)
             // 原生方法返回值不稳定（void / Boolean / 其它对象都见过），因此判据从宽：
             // 只有明确返回 Boolean(false) 才算失败，其余一律视为请求已发出。
-            WeLogger.i(
-                TAG,
-                "like: native returned ${describeRaw(raw)} method=${sendLikeSignature()} " +
-                    "(scene=$sourceScene, localFlag=${runCatching { readLikeFlag(normalized) }.getOrNull()})"
-            )
             if (raw is Boolean && !raw) {
                 ActionResult(success = false, sent = false, message = "native like returned false")
             } else {
@@ -3276,29 +3271,14 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
     private fun sendLikeMethod(): Method =
         runCatching { methodSendLike.method }.getOrElse { sendLikeMethod }
 
-    private fun sendLikeSignature(): String = runCatching {
-        val m = sendLikeMethod()
-        "${m.declaringClass?.name}#${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }}) -> ${m.returnType.simpleName}"
-    }.getOrElse { "resolve-failed(${it.message})" }
-
-    /** 点赞返回值的可读描述：null / Boolean(true|false) / 其它对象带类名与截断内容。 */
-    private fun describeRaw(raw: Any?): String = when (raw) {
-        null -> "null"
-        is Boolean -> "Boolean($raw)"
-        is Number -> "${raw.javaClass.simpleName}($raw)"
-        else -> "${raw.javaClass.name}(${raw.toString().take(80)})"
-    }
-
     private fun normalizeSnsInfo(snsInfo: Any?): Any? {
         if (snsInfo == null) return null
 
         return runCatching {
             if (snsInfoClass.isInstance(snsInfo)) {
-                WeLogger.d(TAG, "snsInfo is SnsInfo, returning directly")
                 return snsInfo
             }
 
-            WeLogger.d(TAG, "unwrapping snsInfo...")
             snsInfo.javaClass.reflekt()
                 .firstMethodOrNull {
                     parameterCount = 0

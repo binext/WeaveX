@@ -128,7 +128,7 @@ object AutoLikeMoments : AutoMomentsBase(),
 
         // 用户手动关闭再次打开时，水位要从「此刻」重算；进程重启不经过 onDisable，不会误触。
         if (consumeWatermarkResetPending()) {
-            resetWatermark("re_enable")
+            resetWatermark()
         }
 
         if (currentMode == MODE_ALL_LOADED) {
@@ -244,7 +244,7 @@ object AutoLikeMoments : AutoMomentsBase(),
                             handledSnsIds.clear()
                             lastAttemptAt.clear()
                             if (switchedToAllLoaded) {
-                                resetWatermark("mode_switch")
+                                resetWatermark()
                             }
                             generation.incrementAndGet()
                             showToast("已保存")
@@ -321,11 +321,10 @@ object AutoLikeMoments : AutoMomentsBase(),
                 WeLogger.w(TAG, "failed to query cached target moments", it)
             }.getOrDefault(emptyList())
 
-            WeLogger.d(TAG, "scanCachedTargetMoments: found ${snsIds.size} cached moments")
             for (snsId in snsIds) {
                 if (!isActive || !isEnabled || token != generation.get() || account != WeApi.selfWxId) break
                 val snsInfo = WeMomentsApi.getSnsInfoBySnsId(snsId) ?: run {
-                    WeLogger.w(TAG, "scanCachedTargetMoments: failed to get snsInfo for snsId=$snsId")
+                    WeLogger.w(TAG, "读取缓存动态失败")
                     continue
                 }
                 processSnsInfo(snsInfo, "cached")
@@ -339,12 +338,11 @@ object AutoLikeMoments : AutoMomentsBase(),
     private fun watermarkPendingKey(wxid: String) = "moments_auto_like_watermark_pending_$wxid"
 
     /** 把水位改写成「此刻」：此前发布的动态一律不再补赞。 */
-    private fun resetWatermark(reason: String): Long {
+    private fun resetWatermark(): Long {
         val self = WeApi.selfWxId
         if (self.isEmpty()) return 0L
         val now = System.currentTimeMillis() / 1000
         WePrefs.putLong(watermarkKey(self), now)
-        WeLogger.i(TAG, "al.watermark reset at=$now reason=$reason (不补历史)")
         return now
     }
 
@@ -371,12 +369,10 @@ object AutoLikeMoments : AutoMomentsBase(),
         val key = watermarkKey(self)
         val existing = WePrefs.getLongOrDef(key, 0L)
         if (existing > 0L) {
-            WeLogger.i(TAG, "al.watermark keep at=$existing")
             return existing
         }
         val now = System.currentTimeMillis() / 1000
         WePrefs.putLong(key, now)
-        WeLogger.i(TAG, "al.watermark init at=$now (不补历史)")
         return now
     }
 
@@ -510,7 +506,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         }
 
         val snsTableId = WeMomentsApi.getSnsTableId(snsInfo) ?: run {
-            WeLogger.w(TAG, "processSnsInfo: failed to get snsTableId for owner=$owner")
+            WeLogger.w(TAG, "读取动态标识失败")
             return
         }
 
@@ -674,17 +670,11 @@ object AutoLikeMoments : AutoMomentsBase(),
             }
         }
         if (source == "visible" && result.success) handledSnsIds.add(accountSnsKey)
-        // 日志只记事实三态，不把 success 当服务端受理判据（原生方法是 void，返回 null 不代表失败）。
-        WeLogger.i(TAG, "al.act $source action=${actionLabel(action)} sent=${result.sent} msg=${result.message}")
-        if (!result.success) {
-            result.error?.let { WeLogger.w(TAG, "al.act error sns=$snsTableId", it) }
-        }
     }
 
     /**
      * 乐观置位（仅后台全量模式）：先把 likeFlag 置 1 并整行写回存储，成功后才发原生请求。
-     * 写回失败则回滚为 0 且不发请求。服务端若拒绝，下一次时间线刷新会把 likeFlag 覆盖回 0，
-     * 该行重新满足扫描条件，形成天然重试；界面不会出现永久假赞。
+     * 写回失败则回滚为 0 且不发请求。已发出的请求保留防重状态。
      */
     private fun optimisticLike(snsInfo: Any): WeMomentsApi.ActionResult {
         // 全量模式下可见项（ImproveSnsInfo 包装）也会走这里：直读字段失败时回退 getSnsTableId（内部会解包）。
@@ -696,13 +686,13 @@ object AutoLikeMoments : AutoMomentsBase(),
         }
         if (!WeMomentsApi.setLikeFlag(snsInfo, 1)) {
             WeMomentsApi.setLikeFlag(snsInfo, 0)
-            WeLogger.w(TAG, "al.opt sns=$snsId local=set-fail rollback")
+            WeLogger.w(TAG, "本地点赞状态更新失败，已尝试回滚")
             return WeMomentsApi.ActionResult(success = false, sent = false, message = "setLikeFlag failed")
         }
         val saved = WeMomentsApi.writeSnsInfo(snsId, snsInfo)
         if (!saved) {
             WeMomentsApi.setLikeFlag(snsInfo, 0)
-            WeLogger.w(TAG, "al.opt sns=$snsId local=1 saved=false rollback")
+            WeLogger.w(TAG, "写入点赞状态失败，已尝试回滚")
             return WeMomentsApi.ActionResult(success = false, sent = false, message = "writeSnsInfo failed")
         }
         // 必须 forceLike：like() 见到 likeFlag != 0 会直接短路返回 already liked。
@@ -760,9 +750,6 @@ object AutoLikeMoments : AutoMomentsBase(),
             }
             result
         }
-
-    private fun actionLabel(action: Int): String =
-        if (action == ACTION_UNLIKE) "unlike" else "like"
 
     private fun isTarget(wxId: String): Boolean {
         if (wxId.isBlank()) return false

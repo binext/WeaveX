@@ -114,7 +114,7 @@ internal fun MomentsTypes(context: ComponentActivity, selected: Set<String>, cha
             var draft by remember { mutableStateOf(selected) }
             val groups = listOf(
                 "日常发布" to setOf("TEXT", "IMAGE", "LIVE_PHOTO", "VIDEO"),
-                "分享与转发" to setOf("LINK", "ARTICLE", "MINI_PROGRAM", "VIDEO_LINK", "MUSIC", "AUDIO", "FINDER", "LIVE", "NOTE")
+                "分享与转发" to setOf("LINK", "ARTICLE", "SINGLE_PAGE", "VIDEO_LINK", "MUSIC", "AUDIO", "FINDER", "LIVE", "NOTE")
             )
             val other = options.map { it.name }.toSet() - groups.flatMap { it.second }.toSet()
             AlertDialogContent(title = { Text("动态类型") }, text = {

@@ -131,18 +131,11 @@ object AutoRefresh : ClickableFeature(), IResolveDex {
                     val total = counts.sum()
                     if (total == 0 && consecutiveSkips < limit) {
                         consecutiveSkips++
-                        WeLogger.i(TAG, "ar.tick candidates=0 skip refresh (consecutive=$consecutiveSkips)")
                         return
                     }
-                    WeLogger.i(
-                        TAG,
-                        if (total == 0) "ar.tick candidates=0 forced refresh after $consecutiveSkips skips"
-                        else "ar.tick candidates=$total refresh"
-                    )
                 }
             }
             consecutiveSkips = 0
-            WeLogger.d(TAG, "refreshing moments")
             methodDoFpList.method.invoke(
                 snsLogicSnsServer,
                 1, "@__weixintimtline", false, false, 0

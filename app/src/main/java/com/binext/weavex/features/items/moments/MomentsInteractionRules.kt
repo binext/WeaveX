@@ -29,7 +29,7 @@ internal data class MomentsInteractionRules(
             if (created <= 0 || created > seconds) return "发布时间未知"
             if (seconds - created > ageHours * 3600L) return "超过有效期"
         }
-        MomentContentFilter.mismatch(proto?.contentObj?.type, types)?.let { return it }
+        MomentContentFilter.mismatch(proto?.contentObj?.type, types, proto?.contentObj?.description)?.let { return it }
         val block = words(blocked)
         val allow = if (like) words(allowed) else emptyList()
         if (block.isNotEmpty() || allow.isNotEmpty()) {
