@@ -1,6 +1,7 @@
 package com.binext.weavex.features.items.moments
 
 import android.app.Notification
+import com.tencent.mm.protocal.protobuf.SnsObject
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -70,14 +71,19 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
     private const val CHANNEL_PREFIX = "weavex_moments_follow_"
     private enum class Kind(val label: String) {
         POST("好友发布新动态"), MY_LIKE("点赞我的动态"), MY_COMMENT("评论我的动态"),
-        RELATED_LIKE("点赞我互动过的动态"), RELATED_COMMENT("评论我互动过的动态"), REPLY("直接回复我的评论")
+        RELATED_LIKE("点赞我互动过的动态"), RELATED_COMMENT("评论我互动过的动态"), REPLY("直接回复我的评论"),
+        DELETE_POST("好友删除动态"), DELETE_COMMENT("好友删除自己的评论")
     }
+    private val Kind.deletion get() = this == Kind.DELETE_POST || this == Kind.DELETE_COMMENT
+    private val availableKinds get() = Kind.entries.filter { !it.deletion || HostInfo.versionCode == 3240L }
+    private val knownPosts = android.util.LruCache<Pair<String, Long>, String>(512)
+    private val knownComments = android.util.LruCache<Triple<String, Long, Long>, Pair<String, String>>(1024)
     private val gen = AtomicLong()
     private val queued = ConcurrentHashMap.newKeySet<String>()
     private val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(128),
         { r -> Thread(r, "MomentsNotificationWorker") }).apply { allowCoreThreadTimeOut(true) }
     private var targets by WePrefs.prefOption("moments_notification_targets", emptySet())
-    private var kinds by WePrefs.prefOption("moments_notification_kinds", Kind.entries.map { it.name }.toSet())
+    private var kinds by WePrefs.prefOption("moments_notification_kinds", Kind.entries.filterNot { it.deletion }.map { it.name }.toSet())
     private var bar by WePrefs.prefOption("moments_notification_bar", true)
     private var postTypes by WePrefs.prefOption("moments_notification_post_types", emptySet())
     private var overrides by WePrefs.prefOption("moments_notification_overrides", "{}")
@@ -156,6 +162,8 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
     }
     override fun onDisable() {
         gen.incrementAndGet()
+        knownPosts.evictAll()
+        knownComments.evictAll()
         WeMomentsApi.removePostStoredListener(this)
         WeMomentsApi.removeInteractionListener(this)
         WeDatabaseListenerApi.removeListener(this)
@@ -198,7 +206,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         val owner = WeMomentsApi.getOwnerWxId(info).orEmpty()
         if (owner.isBlank() || HideContacts.isHiddenNow(owner) || owner.endsWith("@stranger") ||
             WeMomentsApi.isAd(info) || WeMomentsApi.isDieItem(info) || WeMomentsApi.isWaitPost(info) ||
-            AntiMomentsDelete.wasIntercepted(account, id) ||
+            WeMomentsApi.receivedDelete(account, id) || AntiMomentsDelete.wasIntercepted(account, id) ||
             (owner != account && !WeMomentsApi.isSourceExist(info, 2))) return null
         return info
     }
@@ -209,6 +217,8 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
             val owner = WeMomentsApi.getOwnerWxId(info).orEmpty()
             val proto = WeMomentsApi.getTimelineProto(info) ?: return@enqueue
             if (proto.contentDesc.orEmpty().contains(AntiMomentsDelete.INTERCEPT_MARKER)) return@enqueue
+            if (owner !in targets) return@enqueue
+            knownPosts.put(account to snsId, owner)
             if (Kind.POST.name !in policy(owner).events || !eligible(account, owner, proto.createTime.toLong())) return@enqueue
             if (MomentContentFilter.mismatch(proto.contentObj?.type, policy(owner).types ?: postTypes) != null) return@enqueue
             if (active(account, token)) publish(account, owner, Kind.POST, "post:$snsId",
@@ -239,7 +249,73 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         }, 1500L)
     }
 
-    override fun onInteraction(event: WeMomentsApi.InteractionEvent) = dispatchInteraction(event, false)
+    override fun onSyncedPost(obj: SnsObject) {
+        val owner = obj.Username ?: return
+        if (owner !in targets || HostInfo.versionCode != 3240L) return
+        val id = obj.javaClass.getField("Id").getLong(obj)
+        if (id == 0L || id == Long.MAX_VALUE) return
+        enqueue("sync:$id") { account, token ->
+            if (WeMomentsApi.receivedDelete(account, id) || obj.Username != owner ||
+                obj.javaClass.getField("WeiShangFeedType").getInt(obj) != 0) return@enqueue
+            val created = obj.javaClass.getField("CreateTime").getInt(obj).toLong()
+            if (!eligible(account, owner, created)) return@enqueue
+            // 新动态对象还没有 SnsInfo。缺字段或类型有歧义时等正常入库。
+            val (style, preview) = syncedContent(obj, showText) ?: return@enqueue
+            val p = policy(owner)
+            if (!active(account, token) || WeMomentsApi.receivedDelete(account, id)) return@enqueue
+            knownPosts.put(account to id, owner)
+            if (Kind.POST.name !in p.events || MomentContentFilter.mismatch(style, p.types ?: postTypes) != null) return@enqueue
+            publish(account, owner, Kind.POST, "post:$id", created, preview, id, owner, MomentContentFilter.classify(style).label)
+        }
+    }
+
+    private fun syncedContent(obj: SnsObject, withPreview: Boolean): Pair<Int, String>? = runCatching {
+        val desc = obj.javaClass.getField("ObjectDesc").get(obj) ?: return null
+        val content = desc.javaClass.getField("f").get(desc) ?: return null
+        val data = content.javaClass.getMethod("f").invoke(content) as? ByteArray ?: return null
+        if (data.size !in 1..524288) return null
+        val parser = android.util.Xml.newPullParser()
+        parser.setInput(data.inputStream(), "UTF-8")
+        var style: Int? = null
+        var preview = ""
+        while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+            if (parser.eventType != org.xmlpull.v1.XmlPullParser.START_TAG) continue
+            when (parser.name) {
+                "adxml", "adInfo", "adData" -> return null
+                "contentDesc" -> if (withPreview) preview = parser.nextText().trim().take(120)
+                "contentStyle" -> {
+                    if (style != null) return null
+                    style = parser.nextText().trim().toIntOrNull() ?: return null
+                }
+            }
+        }
+        style?.let { it to preview }
+    }.getOrNull()
+
+    override fun onInteraction(event: WeMomentsApi.InteractionEvent) {
+        if (event.type in 1..2) dispatchInteraction(event, false)
+        else if (HostInfo.versionCode == 3240L && event.type in setOf(9, 11)) dispatchDelete(event)
+    }
+
+    private fun dispatchDelete(event: WeMomentsApi.InteractionEvent) {
+        if (event.actor !in targets) return
+        val id = event.snsId
+        val kind = if (event.type == 11) Kind.DELETE_POST else Kind.DELETE_COMMENT
+        val key = if (kind == Kind.DELETE_POST) "delete:post:$id" else "delete:comment:$id:${event.commentId}"
+        enqueue(key) { account, token ->
+            if (kind.name !in policy(event.actor).events || !eligible(account, event.actor, event.time)) return@enqueue
+            // 评论可由动态作者代删。原作者与删除动作发起者必须同时一致，不能靠列表消失推断。
+            val owner = if (kind == Kind.DELETE_POST) {
+                knownPosts.get(account to id)?.takeIf { it == event.actor } ?: return@enqueue
+            } else {
+                val pair = knownComments.get(Triple(account, id, event.commentId)) ?: return@enqueue
+                if (pair.second != event.actor || WeMomentsApi.receivedDelete(account, id)) return@enqueue
+                pair.first
+            }
+            if (HideContacts.isHiddenNow(owner) || !active(account, token)) return@enqueue
+            publish(account, event.actor, kind, key, event.time, "", id, owner, "")
+        }
+    }
 
     private fun dispatchInteraction(event: WeMomentsApi.InteractionEvent, fallback: Boolean) {
         if (event.actor !in targets || event.type !in 1..2) return
@@ -271,6 +347,9 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                 owner == account -> if (event.type == 1) Kind.MY_LIKE else Kind.MY_COMMENT
                 ownLiked || (canUseComment && ownComments.isNotEmpty()) -> if (event.type == 1) Kind.RELATED_LIKE else Kind.RELATED_COMMENT
                 else -> return@enqueue
+            }
+            if (event.type == 2 && Kind.DELETE_COMMENT.name in selected && active(account, token)) {
+                knownComments.put(Triple(account, event.snsId, event.commentId), owner to event.actor)
             }
             if (kind.name !in selected || !active(account, token)) return@enqueue
             val eventKey = if (event.type == 2) "comment:${event.snsId}:${event.commentId}"
@@ -324,7 +403,8 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         val p = policy(actor)
         if (!claim(account, eventId, eventTime)) return
         val id = ("$account:$eventId").hashCode()
-        val intent = (WeMomentsApi.momentDetailIntent(snsId, owner) ?: Intent().setClassName(HostInfo.packageName,
+        val detail = if (kind.deletion) null else runCatching { WeMomentsApi.momentDetailIntent(snsId, owner) }.getOrNull()
+        val intent = (detail ?: Intent().setClassName(HostInfo.packageName,
             if (kind == Kind.POST) "com.tencent.mm.plugin.sns.ui.improve.ImproveSnsTimelineUI" else "com.tencent.mm.plugin.sns.ui.SnsMsgUI"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -434,7 +514,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                     MomentsSwitch("使用独立设置", own, description = "关闭时沿用默认提醒规则") { own = it }
                     if (own) {
                         MomentsSection("提醒事件") {
-                            Kind.entries.forEach { kind ->
+                            availableKinds.forEach { kind ->
                                 MomentsSwitch(kind.label, kind.name in p.events) { checked ->
                                     p = p.copy(events = if (checked) p.events + kind.name else p.events - kind.name)
                                 }
@@ -592,7 +672,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                         }
                     }
                     MomentsSection("默认提醒事件") {
-                        Kind.entries.forEach { kind ->
+                        availableKinds.forEach { kind ->
                             MomentsSwitch(kind.label, kind.name in events) { checked ->
                                 events = if (checked) events + kind.name else events - kind.name
                             }

@@ -3,6 +3,7 @@
 package com.binext.weavex.features.api.ui
 
 import android.app.Activity
+import com.binext.weavex.features.api.core.WeApi
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -692,7 +693,41 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         val snsId: Long, val actor: String, val type: Int, val time: Long,
         val commentId: Long, val refActor: String?, val refCommentId: Long
     )
-    fun interface InteractionListener { fun onInteraction(event: InteractionEvent) }
+    fun interface InteractionListener {
+        fun onInteraction(event: InteractionEvent)
+        fun onSyncedPost(obj: SnsObject) {}
+    }
+
+    // 微信 8.0.81 (3240) 把尚未入库的新动态交给此任务，任务内部才判断是否展示红点。
+    private val methodSyncedPost by dexMethod(allowFailure = true) {
+        searchPackages("com.tencent.mm.plugin.sns.model")
+        matcher {
+            paramCount = 0
+            returnType("void")
+            usingEqStrings("run", "com.tencent.mm.plugin.sns.model.NetSceneSnsSync\$1")
+        }
+    }
+
+    private val methodDeletedPost by dexMethod(allowFailure = true) {
+        searchPackages("com.tencent.mm.plugin.sns.model")
+        matcher {
+            paramCount = 6
+            returnType("boolean")
+            usingEqStrings("processSnsDelAction", "com.tencent.mm.plugin.sns.model.NetSceneSnsSync")
+        }
+    }
+    private val methodDeletedComment by dexMethod(allowFailure = true) {
+        searchPackages("com.tencent.mm.plugin.sns.model")
+        matcher {
+            paramCount = 6
+            returnType("boolean")
+            usingEqStrings("processCommentDelAction", "com.tencent.mm.plugin.sns.model.NetSceneSnsSync")
+        }
+    }
+
+    private val removedPosts = android.util.LruCache<Pair<String, Long>, Boolean>(512)
+    internal fun receivedDelete(account: String, id: Long) = removedPosts.get(account to id) == true
+
     private val interactionListeners = CopyOnWriteArrayList<InteractionListener>()
     internal fun addInteractionListener(listener: InteractionListener) { interactionListeners.addIfAbsent(listener) }
     internal fun removeInteractionListener(listener: InteractionListener) { interactionListeners.remove(listener) }
@@ -706,11 +741,12 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }
     }
 
-    private fun interactionEvent(envelope: Any): InteractionEvent? = runCatching {
+    private fun interactionEvent(envelope: Any, expectedDelete: Int? = null): InteractionEvent? = runCatching {
         fun read(o: Any, name: String): Any? = o.reflekt().firstFieldOrNull { this.name = name }?.get()
         val current = read(envelope, "f") ?: return null
         val type = read(current, "h") as? Int ?: return null
-        if (type !in 1..2) return null
+        if (expectedDelete == null && type !in 1..2) return null
+        if (expectedDelete != null && type != expectedDelete) return null
         val id = read(envelope, "d") as? Long ?: return null
         val actor = (read(current, "d") as? String)?.takeIf { it.isNotBlank() } ?: return null
         val time = (read(current, "m") as? Int)?.toLong()?.takeIf { it > 0 } ?: return null
@@ -723,7 +759,36 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         InteractionEvent(id, actor, type, time, commentId, refActor, refId)
     }.getOrNull()
 
+    private fun observeSync3240() {
+        if (!methodSyncedPost.isPlaceholder) methodSyncedPost.hookBefore {
+            if (interactionListeners.isEmpty()) return@hookBefore
+            val obj = runCatching {
+                thisObject?.reflekt()?.firstFieldOrNull { name = "d" }?.get() as? SnsObject
+            }.getOrNull() ?: return@hookBefore
+            interactionListeners.forEach { listener ->
+                runCatching { listener.onSyncedPost(obj) }.onFailure { WeLogger.w(TAG, "新动态同步回调失败", it) }
+            }
+        }
+        // 只在原生处理返回后读取删除动作，不改写结果，不将列表缺失视为删除。
+        for ((method, type) in listOf(methodDeletedPost to 11, methodDeletedComment to 9)) {
+            if (method.isPlaceholder) continue
+            method.hookAfter {
+                if (throwable != null || result != true) return@hookAfter
+                val envelope = args.getOrNull(0) ?: return@hookAfter
+                val event = interactionEvent(envelope, type) ?: return@hookAfter
+                if (event.snsId != args.getOrNull(2) || type == 9 && event.commentId == 0L) return@hookAfter
+                val account = WeApi.selfWxId
+                if (account.isBlank()) return@hookAfter
+                if (type == 11) removedPosts.put(account to event.snsId, true)
+                interactionListeners.forEach { listener ->
+                    runCatching { listener.onInteraction(event) }.onFailure { WeLogger.w(TAG, "删除提醒回调失败", it) }
+                }
+            }
+        }
+    }
+
     override fun onEnable() {
+        if (HostInfo.versionCode == 3240L) observeSync3240()
         if (HostInfo.versionCode in setOf(3220L, 3240L)) {
             runCatching { methodNormalInteraction.method }.getOrNull()?.hookAfter {
                 if (interactionListeners.isEmpty() || throwable != null) return@hookAfter
