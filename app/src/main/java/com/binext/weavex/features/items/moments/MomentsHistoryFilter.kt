@@ -4,7 +4,13 @@ internal object MomentsHistoryFilter {
     val interactionTabs = listOf("全部", "点赞", "评论", "取消点赞", "待确认", "跳过", "失败")
     val notificationTabs = listOf("全部", "动态", "点赞", "评论", "未提醒")
 
-    fun confirmed(status: String) = status in setOf("观察到新点赞", "观察到新评论", "已取消点赞", "已入库", "成功")
+    fun display(status: String) = when (status) {
+        "观察到新评论", "观察到新点赞", "已入库" -> "本机已入库"
+        "已提交" -> "已提交，待确认"
+        else -> status
+    }
+
+    fun confirmed(status: String) = status in setOf("服务端已确认", "观察到新点赞", "观察到新评论", "已取消点赞", "已入库", "成功")
 
     fun matches(tab: String, action: String, status: String, interaction: Boolean): Boolean {
         if (tab == "全部") return true

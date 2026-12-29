@@ -142,7 +142,7 @@ internal object MomentsInteractionLedger {
     }.getOrDefault(true)
 
     @Synchronized
-    fun record(account: String, id: String, owner: String, action: String, status: String, reason: String, snsId: Long? = null, summary: String = "") {
+    fun record(account: String, id: String, owner: String, action: String, status: String, reason: String, snsId: Long? = null, summary: String = "", request: String? = null) {
         if (account.isBlank()) return
         runCatching {
             val arr = JSONArray(WePrefs.getStringOrDef(key(account), "[]"))
@@ -156,14 +156,54 @@ internal object MomentsInteractionLedger {
             val pendingIndex = if (!confirmation) -1 else (0 until arr.length()).firstOrNull { i ->
                 val r = arr.getJSONObject(i)
                 r.optString("id") == id && r.optString("owner") == owner && r.optString("action") == action &&
-                    r.optString("status") == "已提交"
+                    r.optString("status") in setOf("已提交", "结果未知")
             } ?: return
-            val detail = if (confirmation) arr.getJSONObject(pendingIndex).optString("reason")
-                .replaceFirst("${action}请求已提交", reason) else reason
+            val detail = if (confirmation) {
+                val before = arr.getJSONObject(pendingIndex)
+                if (before.optString("status") == "结果未知") reason
+                else before.optString("reason").replaceFirst("${action}请求已提交", reason)
+            } else reason
+            val token = if (confirmation) arr.getJSONObject(pendingIndex).optString("request") else request
             val out = JSONArray().put(JSONObject().put("time", System.currentTimeMillis())
+                .apply { if (!token.isNullOrBlank()) put("request", token) }
                 .put("id", id).put("snsId", snsId?.toString().orEmpty()).put("owner", owner).put("action", action).put("status", status).put("reason", detail).put("summary", summary.take(120)))
             for (i in 0 until arr.length()) if (i != pendingIndex && out.length() < 300) out.put(arr.get(i))
             WePrefs.putString(key(account), out.toString())
+        }
+    }
+
+    /** 只原位更新匹配的请求，清空后到达的回执不能重建记录。网络异常保留本地回读机会。 */
+    @Synchronized
+    fun receipt(account: String, request: String, type: Int, code: Int) {
+        if (account.isBlank() || request.isBlank()) return
+        runCatching {
+            val arr = JSONArray(WePrefs.getStringOrDef(key(account), "[]"))
+            val row = (0 until arr.length()).map { arr.getJSONObject(it) }
+                .singleOrNull { it.optString("request") == request } ?: return
+            val old = row.optString("status")
+            if (old !in setOf("已提交", "结果未知", "观察到新点赞", "观察到新评论")) return
+            val accepted = type == 0 && code == 0
+            val rejected = type == 4 && code != 0
+            if (!accepted && !rejected && MomentsHistoryFilter.confirmed(old)) return
+            val status = when {
+                accepted -> "服务端已确认"
+                rejected -> "失败"
+                else -> "结果未知"
+            }
+            val detail = when {
+                accepted -> "微信返回成功"
+                rejected -> "微信返回失败（$type / $code）"
+                else -> "未确认网络结果（$type / $code）"
+            }
+            val previous = row.optString("reason")
+            val marker = when (old) {
+                "观察到新评论" -> "本人同文评论已入库"
+                "观察到新点赞" -> "本人点赞已入库"
+                else -> row.optString("action") + "请求已提交"
+            }
+            row.put("status", status).put("reason", if (marker in previous) previous.replaceFirst(marker, detail) else detail)
+            row.remove("request")
+            WePrefs.putString(key(account), arr.toString())
         }
     }
 

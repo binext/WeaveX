@@ -32,6 +32,7 @@ import dev.ujhhgtg.reflekt.reflekt
 import com.binext.weavex.features.api.core.WeApi
 import com.binext.weavex.features.api.core.WeDatabaseApi
 import com.binext.weavex.features.api.core.WeDatabaseListenerApi
+import com.binext.weavex.features.api.ui.MomentReceipts
 import com.binext.weavex.features.api.ui.WeMomentsApi
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.preferences.WePrefs
@@ -572,6 +573,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         }
         if (!canAttempt(accountSnsKey)) return
 
+        var receiptId: String? = null
         val result = sendWithDelay {
             if (!allowed(account, linked) || token != generation.get() || account != WeApi.selfWxId ||
                 action != currentAction) return@sendWithDelay null
@@ -613,10 +615,13 @@ object AutoLikeMoments : AutoMomentsBase(),
                 recordSkip("已有点赞处理记录或无法保存")
                 return@sendWithDelay null
             }
-            val dispatched = when {
-                action == ACTION_UNLIKE -> WeMomentsApi.unlike(latest)
-                currentMode == MODE_ALL_LOADED && optimisticEnabled && !linked -> optimisticLike(latest)
-                else -> WeMomentsApi.like(latest)
+            val dispatched = if (action == ACTION_UNLIKE) WeMomentsApi.unlike(latest) else {
+                val request = receiptRequest(account, owner, snsId ?: return@sendWithDelay null, 1, worker)
+                receiptId = request.id
+                MomentReceipts.submit(request) {
+                    if (currentMode == MODE_ALL_LOADED && optimisticEnabled && !linked) optimisticLike(latest)
+                    else WeMomentsApi.like(latest)
+                }
             }
             if (!dispatched.sent && dispatched.error == null && reservation != null) {
                 MomentsInteractionLedger.release(account, owner, reservation)
@@ -625,7 +630,6 @@ object AutoLikeMoments : AutoMomentsBase(),
             dispatched
         }
         if (result == null) return
-        // 互动记录只展示中文；原生 API 的原始诊断保留在下方运行日志。
         // 仅请求已提交不能等同于服务端已确认点赞。
         val reason = when {
             result.sent -> "${actionName}请求已提交"
@@ -642,7 +646,7 @@ object AutoLikeMoments : AutoMomentsBase(),
             }
         }
         MomentsInteractionLedger.record(account, snsTableId, owner, actionName,
-            if (result.sent) "已提交" else if (result.error != null) "结果未知" else if (result.success) "跳过" else "失败", reason, snsId, WeMomentsApi.momentSummary(snsInfo))
+            if (result.sent) "已提交" else if (result.error != null) "结果未知" else if (result.success) "跳过" else "失败", reason, snsId, WeMomentsApi.momentSummary(snsInfo), receiptId)
         if (result.sent && snsId != null) {
             for (ms in listOf(2000L, 10000L, 30000L)) {
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({

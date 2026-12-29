@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.binext.weavex.features.api.core.WeApi
 import com.binext.weavex.features.api.core.WeDatabaseApi
+import com.binext.weavex.features.api.ui.MomentReceipts
 import com.binext.weavex.features.api.ui.WeMomentsApi
 import com.binext.weavex.features.core.ClickableFeature
 import com.binext.weavex.features.core.Feature
@@ -64,7 +65,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         allowCoreThreadTimeOut(true)
     }
     // 仅内存保留短时待确认：重启不补发评论或追加联动点赞。
-    private data class Submitted(val owner: String, val text: String, val ownIds: Set<Int>, val expires: Long, val token: Long)
+    private data class Submitted(val owner: String, val text: String, val ownIds: Set<Int>, val expires: Long, val token: Long, val requestId: String)
     private val submitted = LinkedHashMap<String, Submitted>()
     private var exclusions by WePrefs.prefOption("moments_comment_exclusions", MomentsCommentRule.DEFAULT_EXCLUSIONS)
     private var rulesJson by WePrefs.prefOption("moments_comment_rules", "[]")
@@ -185,7 +186,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             if (owner == previous.owner && own.any { (cid, text) -> cid != 0 && cid !in previous.ownIds && text == previous.text }) {
                 submitted.remove(claimKey)
                 MomentsInteractionLedger.record(account, id, owner, "评论", "观察到新评论", "本人同文评论已入库", snsId, WeMomentsApi.momentSummary(info))
-                // 原生回执与待发 ID 未实机验证，仅基于同文回读不宣称服务端确认。
+                // 同文回读不代表服务端确认。微信已明确拒绝的请求会移出待回读队列。
                 // 联动只在观察到新本人评论后请求，且沿用原点赞条件。
                 if (alsoLike && !onlyLiked && stillActive(account, token)) AutoLikeMoments.requestLinkedLike(account, snsId)
             }
@@ -257,12 +258,15 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             skip("功能状态已变化")
             return
         }
-        val result = WeMomentsApi.comment(info, comment)
+        val request = receiptRequest(account, owner, snsId, 2, worker) { rejected ->
+            if (submitted[claimKey]?.requestId == rejected) submitted.remove(claimKey)
+        }
+        val result = MomentReceipts.submit(request) { WeMomentsApi.comment(info, comment) }
         if (result.sent) {
             lastSentAt = android.os.SystemClock.elapsedRealtime()
             if (!rule.random) WePrefs.putInt(cursorKey, (cursor + 1) % choices.size)
             if (submitted.size < 128) {
-                submitted[claimKey] = Submitted(owner, comment, own.map { it.first }.toSet(), now() + 300, token)
+                submitted[claimKey] = Submitted(owner, comment, own.map { it.first }.toSet(), now() + 300, token, request.id)
                 // 入库可能发生在首次回调尚未出队时。复核只读，不能再次触发发送。
                 for (ms in listOf(2000L, 10000L, 30000L)) {
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
@@ -284,7 +288,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         }
         MomentsInteractionLedger.record(account, id, owner, "评论",
             if (result.sent) "已提交" else if (result.error != null) "结果未知" else "失败",
-            "${rule.title} · ${result.message}" + if (result.sent) " · $comment" else "", snsId, WeMomentsApi.momentSummary(info))
+            "${rule.title} · ${result.message}" + if (result.sent) " · $comment" else "", snsId, WeMomentsApi.momentSummary(info), request.id)
     }
 
     override fun onClick(context: ComponentActivity) {

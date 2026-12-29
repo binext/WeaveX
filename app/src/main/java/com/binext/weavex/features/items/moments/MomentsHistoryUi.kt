@@ -99,7 +99,11 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
                                 Text(r.legacy, Modifier.padding(vertical = 8.dp))
                             } else {
                                 val name = names[r.actor].orEmpty().ifBlank { "未知好友" }
-                                val statusColor = if (r.status in setOf("失败", "结果未知", "跳过")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                val statusColor = when (r.status) {
+                                    "失败", "通知发送失败" -> MaterialTheme.colorScheme.error
+                                    "跳过", "结果未知", "已提交" -> com.binext.weavex.ui.content.SettingsSurfaces.secondary()
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
                                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                     Surface(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = r.actor.isNotBlank()) {
                                         if (WeApi.selfWxId == account) runCatching { WeApi.openContact(context, r.actor, WeApi.OpenContactDestination.HOMEPAGE) }
@@ -112,7 +116,11 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
                                             Text(name, Modifier.weight(1f), fontWeight = FontWeight.Medium)
                                             Text(if (r.time > 0) timeFormat.format(Date(r.time)) else "", style = MaterialTheme.typography.labelSmall)
                                         }
-                                        Text("${r.action} · ${if (MomentsHistoryFilter.confirmed(r.status)) "已入库" else r.status}", color = statusColor, style = MaterialTheme.typography.bodySmall)
+                                        Surface(color = statusColor.copy(alpha = .09f), shape = RoundedCornerShape(6.dp)) {
+                                            Text("${r.action} · ${MomentsHistoryFilter.display(r.status)}",
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                color = statusColor, style = MaterialTheme.typography.labelMedium)
+                                        }
                                         val summary = r.summary.ifBlank { if (r.id != null) "查看朋友圈详情" else "动态内容不可用" }
                                         Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(
                                             onClick = {
