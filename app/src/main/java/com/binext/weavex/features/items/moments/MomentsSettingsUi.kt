@@ -174,9 +174,9 @@ internal fun MomentsKeywordEntry(context: ComponentActivity, title: String, valu
         }
     }
 }
-internal fun confirmMomentsClear(context: ComponentActivity, title: String, clear: () -> Unit) {
+internal fun confirmMomentsClear(context: ComponentActivity, title: String, range: String, count: Int, clear: () -> Unit) {
     showSettingsDialog(context) {
-        AlertDialogContent(title = { Text("清空$title") }, text = { Text("确定清空全部记录？此操作不可恢复，但不会清除防重复记录、统计次数或启用水位。") },
+        AlertDialogContent(title = { Text("清空$title") }, text = { Text("确定清空「$range」中的 $count 条记录？此操作不可恢复。其他记录、去重信息和统计次数不受影响。") },
             dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
                 Button({ clear(); onDismiss() }) { Text("确认清空") }
             })

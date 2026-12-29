@@ -31,6 +31,7 @@ import com.binext.weavex.ui.style.WxPalette
 import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.showToast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,20 +39,21 @@ import java.util.Locale
 
 internal data class MomentsHistoryRow(
     val time: Long, val actor: String, val owner: String, val action: String, val status: String,
-    val reason: String, val rawId: String, val summary: String, val legacy: String = ""
+    val reason: String, val rawId: String, val summary: String, val legacy: String = "", val snapshots: List<String> = emptyList()
 ) {
     val id get() = WeMomentsApi.parseMomentId(rawId)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 internal fun showMomentsHistory(context: ComponentActivity, title: String, account: String, interaction: Boolean,
-    load: () -> List<MomentsHistoryRow>, clear: () -> Unit) {
+    load: () -> List<MomentsHistoryRow>, clear: (List<String>) -> Boolean) {
     showSettingsDialog(context) {
         var rows by remember { mutableStateOf(emptyList<MomentsHistoryRow>()) }
         var names by remember { mutableStateOf(emptyMap<String, String>()) }
         var ready by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         var filter by remember { mutableStateOf("全部") }
+        val scope = rememberCoroutineScope()
         var revision by remember { mutableIntStateOf(0) }
         LaunchedEffect(revision) {
             val result = withContext(Dispatchers.IO) {
@@ -65,18 +67,11 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
         }
         val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
         val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-        val filters = if (interaction) listOf("全部", "点赞", "评论", "跳过", "失败") else listOf("全部", "动态", "点赞", "评论", "未提醒")
+        val filters = if (interaction) MomentsHistoryFilter.interactionTabs else MomentsHistoryFilter.notificationTabs
         val shown = remember(rows, names, query, filter) {
             rows.filter { r ->
                 val haystack = "${names[r.actor].orEmpty()} ${r.action} ${r.status} ${r.reason} ${r.summary} ${r.legacy}"
-                val matched = when (filter) {
-                    "全部" -> true
-                    "跳过" -> r.status == "跳过"
-                    "失败" -> r.status == "失败" || r.status == "结果未知"
-                    "动态" -> "发布" in r.action
-                    "未提醒" -> r.status !in setOf("已提交系统通知", "已请求铃声")
-                    else -> filter in r.action
-                }
+                val matched = MomentsHistoryFilter.matches(filter, r.action, r.status, interaction)
                 matched && (query.isBlank() || haystack.contains(query.trim(), ignoreCase = true))
             }
         }
@@ -84,7 +79,13 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("搜索好友、内容或原因") })
-                MomentsSingleChoice(filters, filters.indexOf(filter), compact = true) { filter = filters[it] }
+                filters.chunked(if (interaction) 4 else 3).forEach { group ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        group.forEach { label ->
+                            MomentsChoice(label, filter == label, Modifier.weight(1f), compact = true, singleChoice = true) { filter = label }
+                        }
+                    }
+                }
                 if (!ready) Text("正在加载记录…") else if (shown.isEmpty()) Text("暂无记录")
                 LazyColumn(Modifier.heightIn(max = 310.dp).fillMaxWidth()) {
                     val groups = shown.groupBy { if (it.time > 0) dateFormat.format(Date(it.time)) else "历史记录" }
@@ -109,7 +110,7 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
                                             Text(name, Modifier.weight(1f), fontWeight = FontWeight.Medium)
                                             Text(if (r.time > 0) timeFormat.format(Date(r.time)) else "", style = MaterialTheme.typography.labelSmall)
                                         }
-                                        Text("${r.action} · ${r.status}", color = statusColor, style = MaterialTheme.typography.bodySmall)
+                                        Text("${r.action} · ${if (MomentsHistoryFilter.confirmed(r.status)) "已入库" else r.status}", color = statusColor, style = MaterialTheme.typography.bodySmall)
                                         val summary = r.summary.ifBlank { if (r.id != null) "查看朋友圈详情" else "动态内容不可用" }
                                         Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(
                                             onClick = {
@@ -133,8 +134,22 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
                     }
                 }
             }
-        }, dismissButton = { TextButton({ confirmMomentsClear(context, title) {
-            if (WeApi.selfWxId == account) { clear(); rows = emptyList(); revision++ }
-        } }) { Text("清空") } }, confirmButton = { Button(onDismiss) { Text("关闭") } })
+        }, dismissButton = {
+            val label = if (query.isNotBlank()) "清空搜索结果" else "清空$filter"
+            TextButton({
+                val selected = shown.flatMap { it.snapshots }
+                val range = if (query.isBlank()) filter else "$filter · 当前搜索结果"
+                confirmMomentsClear(context, title, range, shown.size) {
+                    scope.launch {
+                        ready = false
+                        val ok = withContext(Dispatchers.IO) {
+                            account.isNotBlank() && WeApi.selfWxId == account && clear(selected)
+                        }
+                        if (!ok) showToast("账号已变化或记录未能清空")
+                        revision++
+                    }
+                }
+            }, enabled = ready && shown.isNotEmpty()) { Text(label) }
+        }, confirmButton = { Button(onDismiss) { Text("关闭") } })
     }
 }

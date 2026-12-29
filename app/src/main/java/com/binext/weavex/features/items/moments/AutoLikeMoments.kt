@@ -515,6 +515,10 @@ object AutoLikeMoments : AutoMomentsBase(),
             recordSkip(it)
             return
         }
+        if (FakeMomentsLikes.hasSimulatedList(snsInfo)) {
+            recordSkip("当前动态含模拟点赞，无法确认真实点赞状态")
+            return
+        }
         if (skipInterceptedMoment(snsId, snsInfo)) {
             return
         }
@@ -533,7 +537,7 @@ object AutoLikeMoments : AutoMomentsBase(),
                 AutoCommentMoments.hasConfirmedLike(snsInfo, account)) {
                 MomentsInteractionLedger.setLikeState(account, snsId, "observed")
                 MomentsInteractionLedger.record(account, snsTableId, owner, actionName, "观察到新点赞", "本人点赞已入库", snsId, WeMomentsApi.momentSummary(snsInfo))
-            } else recordSkip("已点赞")
+            } else if (snsId == null || MomentsInteractionLedger.likeState(account, snsId) == null) recordSkip("已点赞")
             return
         }
         if (action == ACTION_UNLIKE && !liked) {
@@ -562,6 +566,10 @@ object AutoLikeMoments : AutoMomentsBase(),
             latestRule.skip(latestProto, action == ACTION_LIKE, LocalTime.now(), System.currentTimeMillis() / 1000)?.let {
                 if (it == "不在生效时段" && currentMode == MODE_ALL_LOADED && action == ACTION_LIKE && snsId != null) MomentsInteractionLedger.setLikeState(account, snsId, "out_of_time", onlyNew = true)
                 recordSkip(it)
+                return@sendWithDelay null
+            }
+            if (FakeMomentsLikes.hasSimulatedList(latest)) {
+                recordSkip("当前动态含模拟点赞，无法确认真实点赞状态")
                 return@sendWithDelay null
             }
             val latestLiked = WeMomentsApi.isLiked(latest)
@@ -610,6 +618,32 @@ object AutoLikeMoments : AutoMomentsBase(),
         }
         MomentsInteractionLedger.record(account, snsTableId, owner, actionName,
             if (result.sent) "已提交" else if (result.error != null) "结果未知" else if (result.success) "跳过" else "失败", reason, snsId, WeMomentsApi.momentSummary(snsInfo))
+        if (result.sent && snsId != null) {
+            for (ms in listOf(2000L, 10000L, 30000L)) {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    if (WeApi.selfWxId == account && token == generation.get() && allowed(account, linked)) {
+                        enqueue("read:$snsId", linked) {
+                            val fresh = WeMomentsApi.getSnsInfoBySnsId(snsId) ?: return@enqueue
+                            if (WeMomentsApi.getOwnerWxId(fresh) != owner || FakeMomentsLikes.hasSimulatedList(fresh)) return@enqueue
+                            if (action == ACTION_LIKE && MomentsInteractionLedger.likeState(account, snsId) == "pending" &&
+                                AutoCommentMoments.hasConfirmedLike(fresh, account)) {
+                                MomentsInteractionLedger.setLikeState(account, snsId, "observed")
+                                MomentsInteractionLedger.record(account, snsTableId, owner, actionName, "观察到新点赞",
+                                    "本人点赞已入库", snsId, WeMomentsApi.momentSummary(fresh))
+                            } else if (action == ACTION_UNLIKE && !WeMomentsApi.isLiked(fresh)) {
+                                val obj = WeMomentsApi.readSnsObject(fresh) ?: return@enqueue
+                                if (obj.LikeFlag == 0 && obj.LikeCount == obj.LikeUserList?.size &&
+                                    obj.LikeUserList.orEmpty().all { entry ->
+                                        (entry.reflekt().firstFieldOrNull { name = "d" }?.get() as? String)
+                                            ?.let { it.isNotBlank() && it != account } == true
+                                    }) MomentsInteractionLedger.record(account, snsTableId, owner, actionName,
+                                        "已取消点赞", "回读已无本人点赞", snsId, WeMomentsApi.momentSummary(fresh))
+                            }
+                        }
+                    }
+                }, ms)
+            }
+        }
         if (source == "visible" && result.success) handledSnsIds.add(accountSnsKey)
         // 日志只记事实三态，不把 success 当服务端受理判据（原生方法是 void，返回 null 不代表失败）。
         WeLogger.i(TAG, "al.act $source action=${actionLabel(action)} sent=${result.sent} msg=${result.message}")
@@ -708,7 +742,7 @@ object AutoLikeMoments : AutoMomentsBase(),
     internal fun showRecords(context: ComponentActivity) {
         val account = WeApi.selfWxId
         showMomentsHistory(context, "自动互动记录", account, true,
-            { MomentsInteractionLedger.records(account) }, { MomentsInteractionLedger.clear(account) })
+            { MomentsInteractionLedger.records(account) }, { MomentsInteractionLedger.clear(account, it) })
     }
 
     private var blockedWords by WePrefs.prefOption("moments_like_blocked_words", "")

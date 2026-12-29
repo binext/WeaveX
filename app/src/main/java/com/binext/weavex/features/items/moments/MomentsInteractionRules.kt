@@ -156,9 +156,18 @@ internal object MomentsInteractionLedger {
                 if (r.optString("id") == id && r.optString("action") == action &&
                     r.optString("status") == status && r.optString("reason") == reason) return
             }
+            // 回读只更新同一动态同一动作的待确认记录，已被清空的记录不能重新出现。
+            val confirmation = MomentsHistoryFilter.confirmed(status)
+            val pendingIndex = if (!confirmation) -1 else (0 until arr.length()).firstOrNull { i ->
+                val r = arr.getJSONObject(i)
+                r.optString("id") == id && r.optString("owner") == owner && r.optString("action") == action &&
+                    r.optString("status") == "已提交"
+            } ?: return
+            val detail = if (confirmation) arr.getJSONObject(pendingIndex).optString("reason")
+                .replace("评论请求已提交", reason).replace("点赞请求已提交", reason) else reason
             val out = JSONArray().put(JSONObject().put("time", System.currentTimeMillis())
-                .put("id", id).put("snsId", snsId?.toString().orEmpty()).put("owner", owner).put("action", action).put("status", status).put("reason", reason).put("summary", summary.take(120)))
-            for (i in 0 until minOf(arr.length(), 299)) out.put(arr.get(i))
+                .put("id", id).put("snsId", snsId?.toString().orEmpty()).put("owner", owner).put("action", action).put("status", status).put("reason", detail).put("summary", summary.take(120)))
+            for (i in 0 until arr.length()) if (i != pendingIndex && out.length() < 300) out.put(arr.get(i))
             WePrefs.putString(key(account), out.toString())
         }
     }
@@ -166,14 +175,47 @@ internal object MomentsInteractionLedger {
     @Synchronized
     fun records(account: String): List<MomentsHistoryRow> = runCatching {
         val arr = JSONArray(WePrefs.getStringOrDef(key(account), "[]"))
-        List(arr.length()) { i ->
+        val rows = mutableListOf<MomentsHistoryRow>()
+        // 旧版同一次提交和回读是两行。只合并同一好友同一动态近期的对应操作。
+        val confirmations = mutableMapOf<Triple<String, String, String>, Int>()
+        for (i in 0 until arr.length()) {
             val r = arr.getJSONObject(i)
             val owner = r.optString("owner")
-            MomentsHistoryRow(r.optLong("time"), owner, owner, r.optString("action"), r.optString("status"),
-                r.optString("reason"), r.optString("snsId").ifBlank { r.optString("id") }, r.optString("summary"))
+            val row = MomentsHistoryRow(r.optLong("time"), owner, owner, r.optString("action"), r.optString("status"),
+                r.optString("reason"), r.optString("snsId").ifBlank { r.optString("id") }, r.optString("summary"),
+                snapshots = listOf(r.toString()))
+            val key = Triple(owner, row.rawId, row.action)
+            if (row.status == "已提交" && row.rawId.isNotEmpty()) {
+                val index = confirmations.remove(key)
+                if (index != null && rows[index].time - row.time in 0L..300000L) {
+                    val old = rows[index]
+                    rows[index] = old.copy(snapshots = old.snapshots + row.snapshots,
+                        reason = if (row.action == "评论") row.reason.replace("评论请求已提交", old.reason) else old.reason)
+                    continue
+                }
+            }
+            if (MomentsHistoryFilter.confirmed(row.status)) confirmations[key] = rows.size
+            rows.add(row)
         }
+        rows
     }.getOrDefault(emptyList())
 
     @Synchronized
-    fun clear(account: String) { WePrefs.remove(key(account)) }
+    fun clear(account: String, selected: List<String>) = removeHistorySnapshots(key(account), selected)
 }
+
+// 调用方持有各自记录写入锁。重新读取以保留确认框打开后新增或已更新的记录。
+internal fun removeHistorySnapshots(key: String, selected: List<String>): Boolean = runCatching {
+    val counts = selected.groupingBy { it }.eachCount().toMutableMap()
+    val old = JSONArray(WePrefs.getStringOrDef(key, "[]"))
+    val keep = JSONArray()
+    for (i in 0 until old.length()) {
+        val value = old.get(i)
+        val id = value.toString()
+        val n = counts[id] ?: 0
+        if (n > 0) counts[id] = n - 1 else keep.put(value)
+    }
+    val encoded = keep.toString()
+    WePrefs.putString(key, encoded)
+    WePrefs.getString(key) == encoded
+}.getOrDefault(false)

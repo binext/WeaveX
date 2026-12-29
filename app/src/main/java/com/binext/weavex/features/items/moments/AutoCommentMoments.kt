@@ -143,14 +143,15 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             if (actor != account) continue
             val id = entry.reflekt().firstFieldOrNull { name = "m" }?.get() as? Int ?: return null
             val text = entry.reflekt().firstFieldOrNull { name = "h" }?.get() as? String ?: return null
+            // 本人无服务端 ID 的条目可能仍在发送，也可能是本机模拟数据。
+            if (id == 0) return null
             own.add(id to text)
         }
         return own
     }
 
-    /** 不使用乐观 likeFlag 作为仅赞后评论的确认依据。 */
+    /** 本机伪集赞只填用户名，乐观置位也不能证明点赞已入库。 */
     internal fun hasConfirmedLike(info: Any, account: String): Boolean {
-        if (FakeMomentsLikes.isActive) return false
         val obj = WeMomentsApi.readSnsObject(info) ?: return false
         return obj.LikeFlag != 0 && obj.LikeUserList.orEmpty().any { entry ->
             entry.reflekt().firstFieldOrNull { name = "d" }?.get() == account &&
@@ -158,7 +159,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         }
     }
 
-    private fun process(account: String, snsId: Long, token: Long, retry: Int = 0, delayed: Boolean = false) {
+    private fun process(account: String, snsId: Long, token: Long, retry: Int = 0, delayed: Boolean = false, checkOnly: Boolean = false) {
         val current = now()
         submitted.entries.removeIf { it.value.expires <= current || it.value.token != token }
         val id = snsId.toString()
@@ -168,7 +169,6 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         if (owner.isBlank() || owner == account || owner.endsWith("@stranger") || HideContacts.isHiddenNow(owner)) return
         if (AntiMomentsDelete.wasIntercepted(account, snsId) || WeMomentsApi.isAd(info) ||
             WeMomentsApi.isDieItem(info) || WeMomentsApi.isWaitPost(info) || !WeMomentsApi.isSourceExist(info, 2)) return
-        if (FakeMomentsComments.isActive || FakeMomentsLikes.isActive) return
         val previous = submitted[claimKey]
         if (previous != null) {
             val own = ownComments(info, account) ?: return
@@ -181,6 +181,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             }
             return
         }
+        if (checkOnly) return
         val boundary = watermark(account)
         val proto = WeMomentsApi.getTimelineProto(info) ?: return
         val created = proto.createTime.toLong()
@@ -201,9 +202,13 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         val rule = MomentsCommentRule.select(MomentsCommentRule.decode(rulesJson), text) ?: run {
             skip("未匹配评论规则"); return
         }
-        val own = ownComments(info, account) ?: run { skip("本人评论状态未知"); return }
+        val own = ownComments(info, account) ?: run { skip("本人评论状态未知或列表不完整"); return }
         if (skipOwn && own.isNotEmpty()) { skip("已有本人评论"); return }
         if (onlyLiked && !hasConfirmedLike(info, account)) {
+            if (FakeMomentsLikes.hasSimulatedList(info)) {
+                skip("当前动态含模拟点赞，无法确认本人点赞")
+                return
+            }
             if (retry < 3 && AutoLikeMoments.isPendingLike(account, snsId)) {
                 Thread.sleep(2000)
                 if (stillActive(account, token)) process(account, snsId, token, retry + 1, delayed)
@@ -239,7 +244,24 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         if (result.sent) {
             lastSentAt = android.os.SystemClock.elapsedRealtime()
             if (!rule.random) WePrefs.putInt(cursorKey, (cursor + 1) % choices.size)
-            if (submitted.size < 128) submitted[claimKey] = Submitted(owner, comment, own.map { it.first }.toSet(), current + 300, token)
+            if (submitted.size < 128) {
+                submitted[claimKey] = Submitted(owner, comment, own.map { it.first }.toSet(), now() + 300, token)
+                // 入库可能发生在首次回调尚未出队时。复核只读，不能再次触发发送。
+                for (ms in listOf(2000L, 10000L, 30000L)) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        if (stillActive(account, token)) try {
+                            worker.execute {
+                                if (stillActive(account, token) && submitted[claimKey]?.token == token) {
+                                    runCatching { process(account, snsId, token, checkOnly = true) }
+                                        .onFailure { WeLogger.w(TAG, "评论状态回读失败", it) }
+                                }
+                            }
+                        } catch (_: java.util.concurrent.RejectedExecutionException) {
+                            // 后续入库事件仍可确认。
+                        }
+                    }, ms)
+                }
+            }
         } else if (result.error == null) {
             MomentsInteractionLedger.release(account, owner, budget, "comment")
         }

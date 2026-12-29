@@ -166,6 +166,14 @@ object FakeMomentsLikes : SwitchFeature(), WeMomentsContextMenuApi.IMenuItemsPro
         }
     }
 
+    // 重新启动后内存配置可能已丢失，仍需识别已写入的无时间戳模拟列表。
+    internal fun hasSimulatedList(info: Any): Boolean {
+        val likes = com.binext.weavex.features.api.ui.WeMomentsApi.readSnsObject(info)?.LikeUserList.orEmpty()
+        return likes.isNotEmpty() && likes.all { entry ->
+            (entry.reflekt().firstFieldOrNull { name = "i" }?.get() as? Int) == 0
+        }
+    }
+
     private fun injectFakeLikes(tableName: String, values: ContentValues) = runCatching {
         if (tableName != "SnsInfo") return@runCatching
         val snsId = values.get("snsId") as? Long ?: return@runCatching
