@@ -64,3 +64,5 @@
 
 - GitHub Actions: builds on push to `dev` / `master`; day-to-day changes on dev
 - Only dev publishes test pre-releases; master publishes stable releases. Specialty branches require acceptance before integration.
+
+- Before signed builds or handoff, read [VERSIONING.md](VERSIONING.md). Use ./build-apk.sh for local delivery. Never derive versionCode from commit count, reset build-counter, or include Git credentials in handoff archives.
