@@ -28,21 +28,33 @@ permissions:
   contents: read
 
 jobs:
+  number:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' && !startsWith(github.event.head_commit.message, '[skip ci]')
+    permissions:
+      contents: write
+    outputs:
+      code: ${{ steps.reserve.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: reserve
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          code=$(python3 .github/scripts/build_number.py)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: number
+    outputs:
+      code: ${{ steps.collect.outputs.code }}
+      version: ${{ steps.collect.outputs.version }}
     # 卡死保护：Hchat 整树后构建正常 30-45 分钟；R8 偶发跑到 85+ 分钟，
     # 上限放到 150 分钟，避免正常长尾构建被误判取消。
     timeout-minutes: 150
     runs-on: ubuntu-latest
     if: |
-      github.event_name == 'workflow_dispatch' || 
-      (
-        !startsWith(github.event.head_commit.message, '[skip ci]') && 
-        (
-          github.ref == 'refs/heads/master' ||
-          github.ref == 'refs/heads/dev' ||
-          github.event_name == 'pull_request'
-        )
-      )
+      !cancelled() && (needs.number.result == 'success' || github.event_name == 'pull_request')
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -206,6 +218,7 @@ jobs:
           WEAVEX_KEYSTORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           WEAVEX_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           WEAVEX_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          WEAVEX_BUILD_NUMBER: ${{ needs.number.outputs.code }}
           WEAVEX_UPDATE_CHANNEL: ${{ github.ref == 'refs/heads/master' && 'stable' || 'dev' }}
         run: |
           ./gradlew assembleStandardRelease --warning-mode all --stacktrace --build-cache --parallel --max-workers=2
@@ -224,6 +237,9 @@ jobs:
           grep -Fq 'Java_com_binext_weavex_utils_crash_NativeCrashHandler_installNative' "$RUNNER_TEMP/weavex-native-symbols.txt" || { echo "::error::JNI 命名空间未迁移"; exit 1; }
 
       - name: Collect APKs
+        id: collect
+        env:
+          EXPECTED_CODE: ${{ needs.number.outputs.code }}
         run: |
           mkdir -p dist/apk
           # native 只编了 arm64-v8a，armeabi-v7a 包缺 .so 装上去会崩，这里直接不入产物。
@@ -235,6 +251,12 @@ jobs:
             grep -Fq "package: name='com.binext.weavex'" <<< "$BADGING"
             VERSION=$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -1)
             test -n "$VERSION"
+            CODE=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" <<< "$BADGING" | head -1)
+            if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+              test -n "$EXPECTED_CODE" && test "$CODE" = "$EXPECTED_CODE" || exit 1
+              echo "code=$CODE" >> "$GITHUB_OUTPUT"
+              echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            fi
             unzip -Z1 "$f" > "$RUNNER_TEMP/weavex-apk-entries.txt"
             grep -Fxq 'lib/arm64-v8a/libweavex_native.so' "$RUNNER_TEMP/weavex-apk-entries.txt"
             if grep -Fq 'libwekit_native.so' "$RUNNER_TEMP/weavex-apk-entries.txt"; then
@@ -311,6 +333,7 @@ jobs:
           path: dist/mapping/*.txt
 
   release:
+    concurrency: weavex-release
     needs: build
     runs-on: ubuntu-latest
     if: ${{ success() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev') }}
@@ -332,8 +355,18 @@ jobs:
       - name: Generate release metadata and changelog
         id: version
         env:
+          APK_CODE: ${{ needs.build.outputs.code }}
+          APK_VERSION: ${{ needs.build.outputs.version }}
           RELEASE_CHANNEL: ${{ github.ref == 'refs/heads/master' && 'stable' || 'dev' }}
         run: python3 .github/scripts/release_metadata.py
+
+      - name: Reject outdated releases across channels
+        env:
+          APK_CODE: ${{ needs.build.outputs.code }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 .github/scripts/build_number.py --claim-release "$APK_CODE"
 
       - name: Create Release and upload APK
         uses: softprops/action-gh-release@v3

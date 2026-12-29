@@ -42,6 +42,8 @@ $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;$(grep '^ndk' ./gradle/li
 
 构建期间会自动编译 Rust 原生库, 无须手动编译
 
+交付带固定签名的测试包请使用 `./build-apk.sh` 自动取号。以下无编号命令仅用于编译检查，详见 [构建编号](../VERSIONING.md)。
+
 ### 变体 (Flavor)
 
 模块提供两个入口点变体, 通过 `entrypoint` flavor 维度区分:
