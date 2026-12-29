@@ -79,17 +79,20 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
     private var targets by WePrefs.prefOption("moments_notification_targets", emptySet())
     private var kinds by WePrefs.prefOption("moments_notification_kinds", Kind.entries.map { it.name }.toSet())
     private var bar by WePrefs.prefOption("moments_notification_bar", true)
+    private var postTypes by WePrefs.prefOption("moments_notification_post_types", emptySet())
     private var overrides by WePrefs.prefOption("moments_notification_overrides", "{}")
     private var manualOnly by WePrefs.prefOption("moments_notification_manual_only", false)
-    private data class Policy(val events: Set<String>, val bar: Boolean, val play: Boolean, val vibrate: Boolean, val start: String, val end: String)
+    private data class Policy(val events: Set<String>, val bar: Boolean, val play: Boolean, val vibrate: Boolean, val start: String, val end: String, val types: Set<String>? = null)
     private fun decodePolicy(o: JSONObject?, default: Policy): Policy {
         if (o == null) return default
         val a = o.optJSONArray("events") ?: return default
         return Policy((0 until a.length()).map { a.optString(it) }.toSet(), o.optBoolean("bar", true),
-            o.optBoolean("sound", true), o.optBoolean("vibration"), o.optString("start"), o.optString("end"))
+            o.optBoolean("sound", true), o.optBoolean("vibration"), o.optString("start"), o.optString("end"),
+            o.optJSONArray("postTypes")?.let { list -> (0 until list.length()).map { list.optString(it) }.toSet() })
     }
     private fun encodePolicy(p: Policy) = JSONObject().put("events", org.json.JSONArray(p.events.toList()))
         .put("bar", p.bar).put("sound", p.play).put("vibration", p.vibrate).put("start", p.start).put("end", p.end)
+        .apply { p.types?.let { put("postTypes", org.json.JSONArray(it.toList())) } }
     private fun policy(actor: String) = decodePolicy(runCatching { JSONObject(overrides).optJSONObject(actor) }.getOrNull(),
         Policy(kinds, bar, sound, vibration, from, until))
     private var sound by WePrefs.prefOption("moments_notification_sound", true)
@@ -205,6 +208,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
             val proto = WeMomentsApi.getTimelineProto(info) ?: return@enqueue
             if (proto.contentDesc.orEmpty().contains(AntiMomentsDelete.INTERCEPT_MARKER)) return@enqueue
             if (Kind.POST.name !in policy(owner).events || !eligible(account, owner, proto.createTime.toLong())) return@enqueue
+            if (MomentContentFilter.mismatch(proto.contentObj?.type, policy(owner).types ?: postTypes) != null) return@enqueue
             if (active(account, token)) publish(account, owner, Kind.POST, "post:$snsId",
                 proto.createTime.toLong(), proto.contentDesc.orEmpty(), snsId, owner, WeMomentsApi.momentSummary(info))
         }
@@ -373,7 +377,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         }, { selected -> synchronized(this) { removeHistorySnapshots(key, selected) } })
     }
 
-    private fun editPolicy(context: ComponentActivity, name: String, original: Policy, independent: Boolean, save: (Policy?) -> Unit) {
+    private fun editPolicy(context: ComponentActivity, name: String, original: Policy, independent: Boolean, defaultTypes: Set<String>, save: (Policy?) -> Unit) {
         showSettingsDialog(context) {
             var p by remember { mutableStateOf(original) }
             var own by remember { mutableStateOf(independent) }
@@ -387,6 +391,12 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                                     p = p.copy(events = if (checked) p.events + kind.name else p.events - kind.name)
                                 }
                             }
+                        }
+                        if (Kind.POST.name in p.events) MomentsSection("好友发布新动态") {
+                            MomentsSwitch("跟随默认类型", p.types == null) { follow ->
+                                p = p.copy(types = if (follow) null else defaultTypes)
+                            }
+                            p.types?.let { types -> MomentsTypes(types) { p = p.copy(types = it) } }
                         }
                         MomentsSection("通知方式", style = SettingsGroupStyle.Grouped) {
                             MomentsSwitch("通知栏提醒", p.bar) { p = p.copy(bar = it) }
@@ -405,7 +415,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         }
     }
 
-    private fun manageFriends(context: ComponentActivity, current: Set<String>, raw: String, defaults: Policy,
+    private fun manageFriends(context: ComponentActivity, current: Set<String>, raw: String, defaults: Policy, defaultTypes: Set<String>,
         save: (Set<String>, String) -> Unit) {
         showSettingsDialog(context) {
             var selected by remember { mutableStateOf(current) }
@@ -470,7 +480,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                             ).joinToString("、").ifBlank { "不提醒" }
                             val subtitle = "${policy.events.size} 类事件 · $methods"
                             Surface(Modifier.fillMaxWidth().clip(shape).clickable {
-                                editPolicy(context, name, policy, own) { updated ->
+                                editPolicy(context, name, policy, own, defaultTypes) { updated ->
                                     json = JSONObject(json).apply { if (updated == null) remove(id) else put(id, encodePolicy(updated)) }.toString()
                                 }
                             }, shape = shape, color = WxPalette.cardBackground(),
@@ -510,6 +520,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         showSettingsDialog(context) {
             var selected by remember { mutableStateOf(targets) }
             var events by remember { mutableStateOf(kinds) }
+            var types by remember { mutableStateOf(postTypes) }
             var notifyBar by remember { mutableStateOf(bar) }
             var onlyManual by remember { mutableStateOf(manualOnly) }
             var localOverrides by remember { mutableStateOf(overrides) }
@@ -523,7 +534,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                     MomentsSection("关注管理") {
                         val overrideCount = runCatching { JSONObject(localOverrides).keys().asSequence().count { it in selected } }.getOrDefault(0)
                         MomentsEntry("关注好友", "${selected.size} 人", "$overrideCount 人使用独立设置") {
-                            manageFriends(context, selected, localOverrides, Policy(events, notifyBar, play, vibrate, begin, finish)) { ids, json ->
+                            manageFriends(context, selected, localOverrides, Policy(events, notifyBar, play, vibrate, begin, finish), types) { ids, json ->
                                 selected = ids; localOverrides = json
                             }
                         }
@@ -535,6 +546,9 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                             }
                         }
                         MomentsSwitch("关联动态排除已知自动互动", onlyManual) { onlyManual = it }
+                    }
+                    if (Kind.POST.name in events) MomentsSection("好友发布新动态 · 默认类型") {
+                        MomentsTypes(types) { types = it }
                     }
                     MomentsSection("默认提醒方式", style = SettingsGroupStyle.Grouped) {
                         MomentsSwitch("通知栏提醒", notifyBar) { notifyBar = it }
@@ -558,6 +572,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                     }
                     gen.incrementAndGet()
                     updateFollow(WeApi.selfWxId, selected)
+                    postTypes = types
                     targets = selected; kinds = events; bar = notifyBar; manualOnly = onlyManual; overrides = JSONObject(localOverrides).apply { keys().asSequence().toList().filter { it !in selected }.forEach { remove(it) } }.toString(); sound = play; vibration = vibrate; from = begin; until = finish; showText = preview
                     gen.incrementAndGet()
                     showToast("已保存"); onDismiss()
