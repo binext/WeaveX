@@ -1,6 +1,7 @@
 package com.binext.weavex.features.items.moments
 
 import com.binext.weavex.ui.content.AppearanceSettingsListItem
+import com.binext.weavex.features.items.contacts.HideContacts
 import android.content.ContentValues
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
@@ -78,6 +79,8 @@ object AutoLikeMoments : AutoMomentsBase(),
     private val lastAttemptAt = ConcurrentHashMap<String, Long>()
     private val actionLock = Any()
     private val generation = AtomicLong()
+    private val discovery = MomentsDiscoveryDelay()
+    private var discoveryMinutes by WePrefs.prefOption("moments_like_discovery_minutes", 0)
     private val pending = ConcurrentHashMap.newKeySet<String>()
     private val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS,
         ArrayBlockingQueue<Runnable>(128), { r -> Thread(r, "AutoLikeMomentWorker") }).apply {
@@ -108,7 +111,9 @@ object AutoLikeMoments : AutoMomentsBase(),
     @Volatile
     private var lastActionSentAt = 0L
 
-    /** 候选计数只在全量模式下参与「仅在有候选时刷新」判断；其余情况返回 -1（不参与，刷新照旧）。 */
+    /** 候选计数只在全量模式下参与「无待点赞动态时减少刷新」判断；其余情况返回 -1（不参与，刷新照旧）。 */
+    internal fun checksCandidates() = isActive && isEnabled && currentMode == MODE_ALL_LOADED
+
     private val candidateProvider = AutoRefresh.ICandidateProvider {
         if (currentMode != MODE_ALL_LOADED) -1
         else runCatching { countPendingCandidates() }.getOrDefault(-1)
@@ -133,6 +138,7 @@ object AutoLikeMoments : AutoMomentsBase(),
 
     override fun onDisable() {
         generation.incrementAndGet()
+        discovery.cancelAll()
         handledSnsIds.clear()
         lastAttemptAt.clear()
         WeDatabaseListenerApi.removeListener(this)
@@ -152,6 +158,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         showSettingsDialog(context) {
             var mode by remember { mutableIntStateOf(currentMode) }
             var action by remember { mutableIntStateOf(currentAction) }
+            var waitMinutes by remember { mutableStateOf(discoveryMinutes.toString()) }
             var delayInput by remember { mutableStateOf(actionDelayMs.toString()) }
             var useWhitelist by remember { mutableStateOf(momentsUseWhitelist) }
             var whites by remember { mutableStateOf(momentsWhitelist) }
@@ -196,7 +203,7 @@ object AutoLikeMoments : AutoMomentsBase(),
                             MomentsTypes(types) { types = it }
                         }
                         MomentsFrequency(context, start, end, { a, b -> start = a; end = b },
-                            age, { age = it }, limit, { limit = it }, delayInput, { delayInput = it }, true)
+                            age, { age = it }, limit, { limit = it }, delayInput, { delayInput = it }, true, waitMinutes) { waitMinutes = it }
                         MomentsSection("互动记录") {
                             MomentsEntry("自动互动记录", "查看") { showRecords(context) }
                         }
@@ -213,6 +220,8 @@ object AutoLikeMoments : AutoMomentsBase(),
                                 return@Button
                             }
                             generation.incrementAndGet()
+                            discovery.cancelAll()
+                            discoveryMinutes = (waitMinutes.toIntOrNull() ?: 0).coerceIn(0, 1440)
                             blockedWords = blocked
                             allowedWords = allowed
                             contentTypes = types
@@ -233,6 +242,7 @@ object AutoLikeMoments : AutoMomentsBase(),
                             if (switchedToAllLoaded) {
                                 resetWatermark("mode_switch")
                             }
+                            generation.incrementAndGet()
                             showToast("已保存")
                             if (mode == MODE_ALL_LOADED) {
                                 scanCachedTargetMoments()
@@ -273,7 +283,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         if (currentMode != MODE_ALL_LOADED) return
 
         val owner = values.getAsString("userName")?.trim().orEmpty()
-        if (!isTarget(owner)) return
+        if (!isTarget(owner) || HideContacts.isHiddenNow(owner)) return
 
         // 水位过滤：启用前的历史动态不补赞（与扫描 SQL 同一语义）。
         // sourceType 不再在这里筛（语义未吃透，交给对象级门控 isDieItem/isSourceExist 判）。
@@ -391,7 +401,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         return "$likePredicate $userFilter" to args
     }
 
-    /** 「仅在有候选时刷新」用的轻量计数：只查库不加载对象；广告等对象级门控数不进去（粗筛，宁可多刷不漏刷）。 */
+    /** 「无待点赞动态时减少刷新」用的轻量计数：只查库不加载对象；广告等对象级门控数不进去（粗筛，宁可多刷不漏刷）。 */
     private fun countPendingCandidates(): Int {
         val (filters, filterArgs) = targetFilters() ?: return 0
         val self = WeApi.selfWxId
@@ -456,7 +466,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         return result
     }
 
-    private fun processSnsInfo(snsInfo: Any, source: String) {
+    private fun processSnsInfo(snsInfo: Any, source: String, due: Boolean = false) {
         val account = WeApi.selfWxId
         val token = generation.get()
         val linked = source == "linked"
@@ -467,7 +477,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         if (owner.endsWith("@stranger")) {
             return
         }
-        if (!isTarget(owner)) return
+        if (!isTarget(owner) || HideContacts.isHiddenNow(owner)) return
         if (owner == WeApi.selfWxId) return
 
         if (source == "visible") {
@@ -545,6 +555,21 @@ object AutoLikeMoments : AutoMomentsBase(),
             return
         }
         if (action == ACTION_LIKE && snsId != null && MomentsInteractionLedger.likeState(account, snsId) != null) { recordSkip("已有点赞处理记录"); return }
+        val minutes = discoveryMinutes
+        if (!due && minutes > 0 && snsId != null) {
+            val linkToken = if (linked) AutoCommentMoments.linkGeneration() else null
+            fun current() = token == generation.get() && account == WeApi.selfWxId && allowed(account, linked) &&
+                (linkToken == null || linkToken == AutoCommentMoments.linkGeneration())
+            val result = discovery.schedule("$account:$token:$snsId:$linkToken", minutes) {
+                if (current()) enqueue("due:$snsId:$linkToken", linked) {
+                    if (!current()) return@enqueue
+                    val fresh = WeMomentsApi.getSnsInfoBySnsId(snsId) ?: return@enqueue
+                    if (WeMomentsApi.getOwnerWxId(fresh) == owner) processSnsInfo(fresh, source, due = true)
+                }
+            }
+            if (result == MomentsDiscoveryDelay.Result.FULL) recordSkip("延迟操作队列已满或不可用")
+            return
+        }
         if (!canAttempt(accountSnsKey)) return
 
         val result = sendWithDelay {
@@ -554,7 +579,7 @@ object AutoLikeMoments : AutoMomentsBase(),
             if (skipInterceptedMoment(snsId, latest) || WeMomentsApi.isAd(latest) ||
                 (source == "visible" && WeMomentsApi.isDeleted(latest)) || WeMomentsApi.isWaitPost(latest)) return@sendWithDelay null
             val latestOwner = WeMomentsApi.getOwnerWxId(latest)?.trim().orEmpty()
-            if (latestOwner != owner || !isTarget(latestOwner) || latestOwner == account) return@sendWithDelay null
+            if (latestOwner != owner || !isTarget(latestOwner) || latestOwner == account || HideContacts.isHiddenNow(owner)) return@sendWithDelay null
             val latestRule = rules()
             val latestProto = if (latestRule.needsProto || currentMode == MODE_ALL_LOADED) WeMomentsApi.getTimelineProto(latest) else null
             if (currentMode == MODE_ALL_LOADED && !linked) {

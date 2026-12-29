@@ -46,10 +46,13 @@ object AutoRefresh : ClickableFeature(), IResolveDex {
 
     private var intervalMinutes by WePrefs.prefOption("moments_auto_refresh_interval_minutes", DEFAULT_INTERVAL_MINUTES)
 
-    /** 仅在有候选时刷新：没有待处理动态就跳过本轮刷新（连续跳过 MAX_CONSECUTIVE_SKIPS 轮后强制刷一次兜底）。 */
+    /** 本地候选无法反映尚未同步的动态，只对短间隔刷新有限节流。 */
     private var onlyWhenNeeded by WePrefs.prefOption("moments_auto_refresh_only_when_needed", true)
 
     private const val MAX_CONSECUTIVE_SKIPS = 5
+
+    private fun skipLimit(minutes: Long) =
+        (30L / minutes.coerceAtLeast(1L) - 1L).coerceIn(0L, MAX_CONSECUTIVE_SKIPS.toLong()).toInt()
 
     fun interface IRefreshListener {
         fun onRefresh()
@@ -105,6 +108,7 @@ object AutoRefresh : ClickableFeature(), IResolveDex {
     }
 
     override fun onEnable() {
+        consecutiveSkips = 0
         startRefreshingJob()
     }
 
@@ -126,14 +130,15 @@ object AutoRefresh : ClickableFeature(), IResolveDex {
 
     private suspend fun refreshMoments() {
         try {
-            // 「仅在有候选时刷新」：只在有参与者（全量模式自动点赞）时生效；
+            // 「无待点赞动态时减少刷新」：只在有参与者（全量模式自动点赞）时生效；
             // 自动点赞关闭或"刷到即时"模式下，刷新行为与原来完全一致。
-            if (onlyWhenNeeded && !AutoCommentMoments.wantsRefresh() && !MomentsNotification.wantsRefresh()) {
+            val limit = skipLimit(intervalMinutes)
+            if (onlyWhenNeeded && limit > 0 && !AutoCommentMoments.wantsRefresh() && !MomentsNotification.wantsRefresh()) {
                 val counts = candidateProviders.map { runCatching { it.pendingCandidateCount() }.getOrDefault(-1) }
                     .filter { it >= 0 }
                 if (counts.isNotEmpty()) {
                     val total = counts.sum()
-                    if (total == 0 && consecutiveSkips < MAX_CONSECUTIVE_SKIPS) {
+                    if (total == 0 && consecutiveSkips < limit) {
                         consecutiveSkips++
                         WeLogger.i(TAG, "ar.tick candidates=0 skip refresh (consecutive=$consecutiveSkips)")
                         return
@@ -179,8 +184,20 @@ object AutoRefresh : ClickableFeature(), IResolveDex {
 
                         ListItem(
                             modifier = Modifier.clickable { onlyWhenNeededInput = !onlyWhenNeededInput },
-                            headlineContent = { Text("仅在有候选时刷新") },
-                            supportingContent = { Text("没有待点赞的新动态就跳过本轮刷新，省流量；连续跳过 5 轮后仍会强制刷新一次。仅在自动点赞「后台自动处理」模式下生效") },
+                            headlineContent = { Text("无待点赞动态时减少刷新") },
+                            supportingContent = {
+                                val minutes = (intervalInput.toLongOrNull() ?: DEFAULT_INTERVAL_MINUTES).coerceAtLeast(1L)
+                                val limit = skipLimit(minutes)
+                                val detail = when {
+                                    !onlyWhenNeededInput -> "已关闭，按设置的间隔刷新。"
+                                    limit == 0 -> "当前间隔不额外跳过刷新。"
+                                    AutoCommentMoments.wantsRefresh() || MomentsNotification.wantsRefresh() ->
+                                        "有自动评论或关注提醒需要同步，当前不跳过。"
+                                    !AutoLikeMoments.checksCandidates() -> "后台自动点赞未开启，当前不跳过。"
+                                    else -> "无候选时最多连续跳过 ${limit} 轮，每 ${minutes * (limit + 1)} 分钟至少尝试刷新一次。"
+                                }
+                                Text("仅用于后台自动点赞。$detail")
+                            },
                             trailingContent = { Switch(checked = onlyWhenNeededInput, onCheckedChange = { onlyWhenNeededInput = it }) },
                         )
                     }

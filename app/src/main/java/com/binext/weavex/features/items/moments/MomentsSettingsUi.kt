@@ -118,8 +118,8 @@ internal fun MomentsTimeEntry(context: ComponentActivity, start: String, end: St
 
 @Composable
 internal fun MomentsNumberEntry(context: ComponentActivity, title: String, value: String, unit: String,
-    max: Long, presets: List<Long>, change: (String) -> Unit) {
-    val display = value.toLongOrNull()?.takeIf { it > 0 }?.let { "$it $unit" } ?: "不限"
+    max: Long, presets: List<Long>, change: (String) -> Unit, zero: String = "不限") {
+    val display = value.toLongOrNull()?.takeIf { it > 0 }?.let { "$it $unit" } ?: zero
     MomentsEntry(title, display) {
         showSettingsDialog(context) {
             var input by remember { mutableStateOf(value.ifBlank { "0" }) }
@@ -129,7 +129,7 @@ internal fun MomentsNumberEntry(context: ComponentActivity, title: String, value
                     presets.chunked(3).forEach { group ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             group.forEach { p ->
-                                MomentsChoice(if (p == 0L) "不限" else "$p $unit", n == p, Modifier.weight(1f), singleChoice = true) { input = p.toString() }
+                                MomentsChoice(if (p == 0L) zero else "$p $unit", n == p, Modifier.weight(1f), singleChoice = true) { input = p.toString() }
                             }
                             repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -137,7 +137,7 @@ internal fun MomentsNumberEntry(context: ComponentActivity, title: String, value
                     OutlinedTextField(input, { input = it.filter(Char::isDigit).take(9) }, label = { Text("自定义（$unit）") },
                         singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         isError = n == null || n !in 0..max)
-                    Text("0 表示不限，最大 $max $unit。", style = MaterialTheme.typography.bodySmall)
+                    Text("0 表示${zero}，最大 $max $unit。", style = MaterialTheme.typography.bodySmall)
                 }
             }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
                 Button({ if (n != null && n in 0..max) { change(n.toString()); onDismiss() } }, enabled = n != null && n in 0..max) { Text("确定") }
@@ -149,11 +149,15 @@ internal fun MomentsNumberEntry(context: ComponentActivity, title: String, value
 @Composable
 internal fun MomentsFrequency(context: ComponentActivity, start: String, end: String, changeTime: (String, String) -> Unit,
     age: String, changeAge: (String) -> Unit, limit: String, changeLimit: (String) -> Unit,
-    delay: String, changeDelay: (String) -> Unit, milliseconds: Boolean) {
+    delay: String, changeDelay: (String) -> Unit, milliseconds: Boolean,
+    discovery: String, changeDiscovery: (String) -> Unit) {
     MomentsSection("时间与频率", style = SettingsGroupStyle.Grouped) {
         MomentsTimeEntry(context, start, end, changeTime)
         MomentsNumberEntry(context, "朋友圈有效期", age, "小时", 99999, listOf(0, 1, 6, 12, 24, 48), changeAge)
         MomentsNumberEntry(context, "单人每日上限", limit, "次", 99999, listOf(0, 1, 3, 5, 10), changeLimit)
+        MomentsNumberEntry(context, "发现后延迟", discovery, "分钟", 1440, listOf(0, 1, 5, 10, 20, 30),
+            changeDiscovery, "不延迟")
+        Text("每条符合条件的动态单独计时，不影响提醒。关闭功能、保存设置或重启微信会取消排队。", style = MaterialTheme.typography.bodySmall)
         MomentsNumberEntry(context, if (milliseconds) "点赞操作间隔" else "评论间隔", delay,
             if (milliseconds) "毫秒" else "秒", if (milliseconds) 300000 else 300,
             listOf(0L, 3L, 5L, 10L, 30L).map { if (milliseconds) it * 1000 else it }, changeDelay)

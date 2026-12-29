@@ -159,7 +159,7 @@ internal object MomentsInteractionLedger {
                     r.optString("status") == "已提交"
             } ?: return
             val detail = if (confirmation) arr.getJSONObject(pendingIndex).optString("reason")
-                .replace("评论请求已提交", reason).replace("点赞请求已提交", reason) else reason
+                .replaceFirst("${action}请求已提交", reason) else reason
             val out = JSONArray().put(JSONObject().put("time", System.currentTimeMillis())
                 .put("id", id).put("snsId", snsId?.toString().orEmpty()).put("owner", owner).put("action", action).put("status", status).put("reason", detail).put("summary", summary.take(120)))
             for (i in 0 until arr.length()) if (i != pendingIndex && out.length() < 300) out.put(arr.get(i))
