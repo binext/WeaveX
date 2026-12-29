@@ -70,7 +70,7 @@ object FakeMomentsLikes : SwitchFeature(), WeMomentsContextMenuApi.IMenuItemsPro
                 777006,
                 "伪点赞",
                 StarIcon,
-                { _, _ -> true }
+                { moment, _ -> moment.snsInfo != null }
             ) { moment ->
                 val contacts = WeDatabaseApi.getFriends()
                 val snsInfo = moment.snsInfo!!

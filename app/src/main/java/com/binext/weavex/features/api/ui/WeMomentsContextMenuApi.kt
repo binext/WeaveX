@@ -276,7 +276,8 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
 
     private fun handleCreateMenu(param: XC_MethodHook.MethodHookParam) {
         val menu = param.args.getOrNull(0) as? ContextMenu ?: return
-        val context = resolveContext(param.thisObject, logMissingSnsInfo = false)
+        val activityHint = unwrapActivity((param.args.getOrNull(1) as? View)?.context)
+        val context = resolveContext(param.thisObject, logMissingSnsInfo = false, activityHint = activityHint)
         // 拿不到菜单上下文（连 Activity 都找不到）时**一项都不加**。
         // 原来的写法是「context 为 null 就不判断 shouldShow，照常添加」，结果是：
         // 关闭开关后菜单项照样出现（开关看起来失灵），且点下去也拿不到 snsInfo。
@@ -295,6 +296,8 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
             context
         }
         val listener = param.thisObject
+        val providers = menuItems.snapshotFiltered(::aiMenuOwnerAllowed)
+        if (providers.isEmpty()) return
         if (resolved.snsInfo == null && listener != null && reportedMissingMenuContext.add(listener.javaClass)) {
             // 同一入口只记录一次结构，实际点击失败仍单独记录。
             WeLogger.w(
@@ -304,7 +307,8 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
             )
         }
 
-        for (item in menuItems.snapshotFiltered(::aiMenuOwnerAllowed)) {
+        if (resolved.snsInfo == null && resolved.timelineObject == null) return
+        for (item in providers) {
             try {
                 if (!item.shouldShow(resolved, item.id)) continue
                 // 幂等：主页与 Improve 两套 create 都挂上了，同一次长按不要重复插入
@@ -314,9 +318,7 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
                         parameters(Int::class, CharSequence::class, Drawable::class)
                     }
                     .invoke(item.id, item.text, item.drawable)
-                if (resolved.snsInfo != null) {
-                    menu.findItem(item.id)?.let { createdItemContexts[it] = resolved }
-                }
+                menu.findItem(item.id)?.let { createdItemContexts[it] = resolved }
             } catch (e: Throwable) {
                 WeLogger.e(TAG, "shouldShow/add callback failed", e)
             }
@@ -337,6 +339,9 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
                 val tag = runCatching { view.tag }.getOrNull()
                 if (tag != null) {
                     if (tag.javaClass.name == SNS_INFO_CLASS) return tag
+                    if (hasNoArgMethodReturning(tag, SNS_INFO_CLASS)) {
+                        invokeNoArgReturning(tag, SNS_INFO_CLASS)?.let { return it }
+                    }
                     if (tag.javaClass.name.startsWith("com.tencent.mm.")) {
                         findObjectInFields(tag) { it.javaClass.name == SNS_INFO_CLASS }?.let { return it }
                     }
@@ -358,10 +363,9 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
         val clickedId = menuItem.itemId
         if (menuItems.snapshotFiltered(::aiMenuOwnerAllowed).none { it.id == clickedId }) return
 
-        val resolved = resolveContext(param.thisObject, logMissingSnsInfo = false)
-        val context = resolved?.takeIf { it.snsInfo != null }
-            ?: createdItemContexts[menuItem]
-            ?: resolved
+        // 创建时的动态与点击菜单项绑定，避免列表复用后监听器指向另一条动态。
+        val context = createdItemContexts[menuItem]
+            ?: resolveContext(param.thisObject, logMissingSnsInfo = false)
         // 创建菜单和选择菜单可能经过多层监听。等本次点击分发结束，只使用一份上下文。
         val alreadyQueued = pendingSelections.containsKey(clickedId)
         val previous = pendingSelections[clickedId]
@@ -371,27 +375,33 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
         if (!alreadyQueued) {
             mainHandler.post {
                 val selected = pendingSelections.remove(clickedId)
-                if (selected == null) {
+                if (selected == null || (selected.snsInfo == null && selected.timelineObject == null)) {
                     WeLogger.w(TAG, "failed to resolve Moments context, item=$clickedId")
                     return@post
                 }
                 val item = menuItems.snapshotFiltered(::aiMenuOwnerAllowed).firstOrNull { it.id == clickedId }
                     ?: return@post
-                runCatching { item.onClick(selected) }
+                runCatching {
+                    if (item.shouldShow(selected, clickedId)) item.onClick(selected)
+                }
                     .onFailure { WeLogger.e(TAG, "onSelect callback failed", it) }
             }
         }
         if ((param.method as? Method)?.returnType == Void.TYPE) param.result = null
     }
 
-    private fun resolveContext(listener: Any, logMissingSnsInfo: Boolean = true): MomentsContext? {
-        resolveImproveContext(listener)?.let { return it }
+    private fun resolveContext(
+        listener: Any,
+        logMissingSnsInfo: Boolean = true,
+        activityHint: Activity? = null,
+    ): MomentsContext? {
+        resolveImproveContext(listener, activityHint)?.let { return it }
 
         val reflected = listener.reflekt()
         // Activity 不一定在直接字段上：有的监听器把它包在内部对象里，或者只存了一个 Context。
         // 依次试「直接字段 → 一层子对象 / Context 链 → ActivityThread 的 mActivities」，
         // 全都拿不到才算解析失败（那时才跳过注入，否则开关会看起来失灵）。
-        val activity = reflected.firstFieldOrNull {
+        val activity = activityHint ?: reflected.firstFieldOrNull {
             type = Activity::class
         }?.get() as? Activity
             ?: findActivityInFields(listener)
@@ -522,11 +532,13 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
         names.take(24).joinToString(", ")
     }.getOrDefault("?")
 
-    private fun resolveImproveContext(listener: Any): MomentsContext? {
-        val click = findObjectInFields(listener) { obj -> hasImproveInfoField(obj) } ?: return null
-        val activity = click.reflekt().firstFieldOrNull {
-            type { Context::class.java.isAssignableFrom(it) }
-        }?.get() as? Activity ?: return null
+    private fun resolveImproveContext(listener: Any, activityHint: Activity?): MomentsContext? {
+        val click = listener.takeIf(::hasImproveInfoField)
+            ?: findObjectInFields(listener) { obj -> hasImproveInfoField(obj) }
+            ?: return null
+        // 新信息流的点击处理器在父类持有 Context，可能还有 ContextWrapper。
+        val activity = activityHint ?: findActivityInFields(click)
+            ?: findActivityInFields(listener) ?: return null
 
         val info = findObjectInFields(click) { obj ->
             hasNoArgMethodReturning(obj, "com.tencent.mm.plugin.sns.storage.SnsInfo") &&
@@ -543,6 +555,7 @@ object WeMomentsContextMenuApi : ApiFeature(), IResolveDex {
                         "timeline=${timeLineObject?.javaClass?.name}"
             )
         }
+        if (snsInfo == null && timeLineObject == null) return null
         return MomentsContext(activity, snsInfo, timeLineObject, listener)
     }
 
