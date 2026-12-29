@@ -214,10 +214,30 @@ object QuickBackToBottom : SwitchFeature(), IResolveDex {
 
     /**
      * 汇总通知的 SCENE=2 最终进入 sp5.d.R，再由 ChattingRecyclerView 调用 smoothScroll。
-     * 保留宿主加载、位置换算与气泡状态，只把本模块此次定位的末端滚动换成即时定位。
+     * 分离查询窗口与最终定位，保留宿主的列表更新、位置换算与气泡状态。
      */
     private fun installAggregateInstantPosition() {
         val loader = ChattingRecyclerView::class.java.classLoader
+        val sourceClass = Class.forName("ds5.i", false, loader)
+        val totalField = sourceClass.getDeclaredField("b").apply { isAccessible = true }
+        val latest = sourceClass.getConstructor(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+        Class.forName("gs5.l", false, loader).getDeclaredMethod(
+            "e", Class.forName("dr5.n", false, loader), Bundle::class.java, Class.forName("dr5.q", false, loader)
+        ).hookAfter {
+            val bundle = args[1] as? Bundle ?: return@hookAfter
+            if (!bundle.getBoolean(INSTANT_AGGREGATE_POSITION, false) || bundle.getInt("SCENE") != 2 ||
+                (args[0] as? Enum<*>)?.name != "ACTION_POSITION") return@hookAfter
+            val source = result ?: return@hookAfter
+            if (!sourceClass.isInstance(source)) return@hookAfter
+            // 原生 POSITION 只查 total - position 条。按 ENTER 的最小窗口查询最新批次，
+            // 以建源时的计数校正点击后新增或删除消息造成的偏差，apply 仍指向最后一条。
+            val total = totalField.getInt(source)
+            if (total <= 0) return@hookAfter
+            val window = minOf(total, 16)
+            result = latest.newInstance(window, total)
+            bundle.putInt("MSG_POSITION", total - 1)
+            WeLogger.i(TAG, "汇总服务通知回底：原生尾页查询 (window=$window, total=$total)")
+        }
         val task = Class.forName("gs5.k", false, loader)
         val argsField = task.getDeclaredField("d").apply { isAccessible = true }
         val taskRun = task.getDeclaredMethod("run")
