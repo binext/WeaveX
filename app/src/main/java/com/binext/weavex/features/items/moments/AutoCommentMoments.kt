@@ -57,7 +57,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     private const val TAG = "AutoCommentMoments"
     private val generation = AtomicLong()
     private val discovery = MomentsDiscoveryDelay()
-    private var discoveryMinutes by WePrefs.prefOption("moments_comment_discovery_minutes", 0)
+    private var discoveryMinutes by WePrefs.prefOption("moments_comment_discovery_minutes", 10)
     private val queued = ConcurrentHashMap.newKeySet<String>()
     private val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS,
         ArrayBlockingQueue<Runnable>(128), { r -> Thread(r, "MomentsCommentWorker") }).apply {

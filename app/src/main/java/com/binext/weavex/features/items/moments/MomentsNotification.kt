@@ -82,16 +82,18 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
     private var postTypes by WePrefs.prefOption("moments_notification_post_types", emptySet())
     private var overrides by WePrefs.prefOption("moments_notification_overrides", "{}")
     private var manualOnly by WePrefs.prefOption("moments_notification_manual_only", false)
-    private data class Policy(val events: Set<String>, val bar: Boolean, val play: Boolean, val vibrate: Boolean, val start: String, val end: String, val types: Set<String>? = null)
+    private data class Policy(val events: Set<String>, val bar: Boolean, val play: Boolean, val vibrate: Boolean, val start: String, val end: String, val types: Set<String>? = null, val ownChannel: Boolean = false)
     private fun decodePolicy(o: JSONObject?, default: Policy): Policy {
         if (o == null) return default
         val a = o.optJSONArray("events") ?: return default
         return Policy((0 until a.length()).map { a.optString(it) }.toSet(), o.optBoolean("bar", true),
             o.optBoolean("sound", true), o.optBoolean("vibration"), o.optString("start"), o.optString("end"),
-            o.optJSONArray("postTypes")?.let { list -> (0 until list.length()).map { list.optString(it) }.toSet() })
+            o.optJSONArray("postTypes")?.let { list -> (0 until list.length()).map { list.optString(it) }.toSet() },
+            o.optBoolean("ownChannel"))
     }
     private fun encodePolicy(p: Policy) = JSONObject().put("events", org.json.JSONArray(p.events.toList()))
         .put("bar", p.bar).put("sound", p.play).put("vibration", p.vibrate).put("start", p.start).put("end", p.end)
+        .put("ownChannel", p.ownChannel)
         .apply { p.types?.let { put("postTypes", org.json.JSONArray(it.toList())) } }
     private fun policy(actor: String) = decodePolicy(runCatching { JSONObject(overrides).optJSONObject(actor) }.getOrNull(),
         Policy(kinds, bar, sound, vibration, from, until))
@@ -279,11 +281,19 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
 
     private fun manager(): NotificationManager = HostInfo.application.getSystemService(NotificationManager::class.java) ?: error("系统通知服务不可用")
     private fun channelId(play: Boolean, vibrate: Boolean) = CHANNEL_PREFIX + (if (play) "sound" else "silent") + (if (vibrate) "_vibrate" else "")
-    private fun ensureChannel(play: Boolean, vibrate: Boolean): String {
-        val id = channelId(play, vibrate)
+    private fun ensureChannel(account: String, actor: String, p: Policy): String {
+        val play = p.play
+        val vibrate = p.vibrate
+        // 系统渠道配置独立持久化，名称及标识不放好友昵称或明文微信号。
+        val suffix = if (p.ownChannel) {
+            require(account.isNotBlank() && actor.isNotBlank())
+            java.util.UUID.nameUUIDFromBytes("$account:$actor".toByteArray()).toString()
+        } else ""
+        val id = channelId(play, vibrate) + if (suffix.isEmpty()) "" else "_$suffix"
         val manager = manager()
         if (manager.getNotificationChannel(id) == null) {
-            val name = "朋友圈提醒 · " + if (play) "响铃" else "静音"
+            val scope = if (suffix.isEmpty()) "朋友圈提醒" else "朋友圈好友 ${suffix.take(6)}"
+            val name = "$scope · " + if (play) "响铃" else "静音"
             val channel = NotificationChannel(id, name + if (vibrate) "及振动" else "", NotificationManager.IMPORTANCE_DEFAULT)
             channel.enableVibration(vibrate)
             channel.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
@@ -311,29 +321,8 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
     private fun publish(account: String, actor: String, kind: Kind, eventId: String, eventTime: Long, text: String, snsId: Long, owner: String, summary: String) {
         if (!isActive || !isEnabled || WeApi.selfWxId != account || actor !in targets || kind.name !in policy(actor).events) return
         val context = HostInfo.application
-        val nm = manager()
         val p = policy(actor)
         if (!claim(account, eventId, eventTime)) return
-        fun log(status: String) = notificationRecord(account, actor, kind.label, status, snsId, owner, summary)
-        if (!nm.areNotificationsEnabled()) { log("系统通知权限关闭"); return }
-        val channel = ensureChannel(p.play, p.vibrate)
-        if (nm.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) { log("通知渠道关闭"); return }
-        if (!p.bar) {
-            // 静音通知模式独立；无通知栏时只在系统允许提示音的状态播放，不绕过勿扰。
-            val audio = context.getSystemService(android.media.AudioManager::class.java)
-            if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL || audio == null ||
-                audio.ringerMode == android.media.AudioManager.RINGER_MODE_SILENT) { log("系统静音或勿扰"); return }
-            if (p.play && audio.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL) {
-                runCatching {
-                    val tone = RingtoneManager.getRingtone(context, nm.getNotificationChannel(channel)?.sound ?: return@runCatching)
-                    tone?.audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
-                    tone?.play()
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone?.stop() }, 5000L)
-                }.onFailure { WeLogger.w(TAG, "通知铃声播放失败", it) }
-                log("已请求铃声")
-            } else log("无通知栏（静音）")
-            return
-        }
         val id = ("$account:$eventId").hashCode()
         val intent = (WeMomentsApi.momentDetailIntent(snsId, owner) ?: Intent().setClassName(HostInfo.packageName,
             if (kind == Kind.POST) "com.tencent.mm.plugin.sns.ui.improve.ImproveSnsTimelineUI" else "com.tencent.mm.plugin.sns.ui.SnsMsgUI"))
@@ -341,12 +330,71 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val display = WeDatabaseApi.getFriend(actor)?.displayName.orEmpty().ifBlank { actor }
         val message = kind.label + if (showText && text.isNotBlank()) "：${text.take(120)}" else ""
-        val notification = Notification.Builder(context, channel).setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(display).setContentText(message).setContentIntent(pending)
-            .setWhen(eventTime * 1000L).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build()
-        runCatching { nm.notify("weavex_moments_follow", id, notification) }
-            .onSuccess { log("已提交系统通知") }
-            .onFailure { log("通知发送失败"); WeLogger.w(TAG, "朋友圈通知发布失败", it) }
+        val status = deliver(account, actor, p, display, message, eventTime, id, pending)
+        notificationRecord(account, actor, kind.label, status, snsId, owner, summary)
+    }
+
+    // 测试与实际提醒共用下发逻辑。系统只确认请求已提交，不保证扬声器或振动马达实际工作。
+    private fun deliver(account: String, actor: String, p: Policy, title: String, text: String,
+        time: Long, id: Int, tap: PendingIntent?): String = runCatching {
+        val context = HostInfo.application
+        val nm = manager()
+        if (!nm.areNotificationsEnabled()) return "系统通知权限关闭"
+        val channelId = ensureChannel(account, actor, p)
+        val channel = nm.getNotificationChannel(channelId) ?: return "通知渠道不可用"
+        if (channel.importance == NotificationManager.IMPORTANCE_NONE) return "通知渠道关闭"
+        if (!p.bar) return playWithoutBar(nm, channel, p)
+        val builder = Notification.Builder(context, channelId).setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title).setContentText(text).setWhen(time * 1000L)
+            .setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE)
+        if (tap != null) builder.setContentIntent(tap) else builder.setTimeoutAfter(10000L)
+        nm.notify(if (tap == null) "weavex_moments_test" else "weavex_moments_follow", id, builder.build())
+        "已提交系统通知"
+    }.getOrElse { WeLogger.w(TAG, "朋友圈通知发布失败", it); "通知发送失败" }
+
+    @Suppress("DEPRECATION")
+    private fun playWithoutBar(nm: NotificationManager, channel: NotificationChannel, p: Policy): String {
+        val context = HostInfo.application
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        if (!p.play && !p.vibrate) return "无通知栏（静音）"
+        if (channel.importance < NotificationManager.IMPORTANCE_DEFAULT) return "通知渠道静音"
+        if (nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL || audio == null ||
+            audio.ringerMode == android.media.AudioManager.RINGER_MODE_SILENT) return "系统静音或勿扰"
+        val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build()
+        val rang = p.play && audio.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL && runCatching {
+            val uri = channel.sound ?: return@runCatching false
+            val tone = RingtoneManager.getRingtone(context, uri) ?: return@runCatching false
+            tone.audioAttributes = attributes
+            tone.play()
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ runCatching { tone.stop() } }, 5000L)
+            true
+        }.getOrDefault(false)
+        val buzzed = p.vibrate && channel.shouldVibrate() && runCatching {
+            val vibrator = context.getSystemService(android.os.Vibrator::class.java) ?: return@runCatching false
+            if (!vibrator.hasVibrator()) return@runCatching false
+            vibrator.vibrate(android.os.VibrationEffect.createOneShot(250L, android.os.VibrationEffect.DEFAULT_AMPLITUDE), attributes)
+            true
+        }.getOrDefault(false)
+        return when {
+            rang && buzzed -> "已请求铃声和振动"
+            rang -> "已请求铃声"
+            buzzed -> "已请求振动"
+            else -> "未能请求铃声或振动，请检查系统设置"
+        }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun channelControls(context: ComponentActivity, actor: String, p: Policy) {
+        MomentsEntry("系统通知及铃声设置", "打开", "铃声由系统通知渠道管理，改变响铃或振动组合会切换渠道") {
+            runCatching {
+                val channel = ensureChannel(WeApi.selfWxId, actor, p)
+                context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, HostInfo.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, channel))
+            }.onFailure { showToast("无法打开通知设置") }
+        }
+        MomentsEntry("测试提醒", "测试", "按当前通知方式测试，忽略时段，不写入通知记录") {
+            showToast(deliver(WeApi.selfWxId, actor, p, "朋友圈提醒测试", "请检查通知、铃声和振动", now(), 1, null))
+        }
     }
 
     @Synchronized
@@ -377,7 +425,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         }, { selected -> synchronized(this) { removeHistorySnapshots(key, selected) } })
     }
 
-    private fun editPolicy(context: ComponentActivity, name: String, original: Policy, independent: Boolean, defaultTypes: Set<String>, save: (Policy?) -> Unit) {
+    private fun editPolicy(context: ComponentActivity, actor: String, name: String, original: Policy, independent: Boolean, defaultTypes: Set<String>, save: (Policy?) -> Unit) {
         showSettingsDialog(context) {
             var p by remember { mutableStateOf(original) }
             var own by remember { mutableStateOf(independent) }
@@ -401,7 +449,11 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                         MomentsSection("通知方式", style = SettingsGroupStyle.Grouped) {
                             MomentsSwitch("通知栏提醒", p.bar) { p = p.copy(bar = it) }
                             MomentsSwitch("通知铃声", p.play) { p = p.copy(play = it) }
-                            MomentsSwitch("振动", p.vibrate, enabled = p.bar) { p = p.copy(vibrate = it) }
+                            MomentsSwitch("振动", p.vibrate) { p = p.copy(vibrate = it) }
+                            MomentsSwitch("独立通知渠道", p.ownChannel, description = "开启后可在系统设置中为该好友单独选铃声") {
+                                p = p.copy(ownChannel = it)
+                            }
+                            channelControls(context, actor, p)
                         }
                         MomentsSection("时间") { MomentsTimeEntry(context, p.start, p.end) { a,b -> p = p.copy(start = a,end = b) } }
                     }
@@ -476,11 +528,11 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                             val policy = decodePolicy(o, defaults)
                             val own = o != null
                             val methods = listOfNotNull(
-                                "通知栏".takeIf { policy.bar }, "铃声".takeIf { policy.play }, "振动".takeIf { policy.bar && policy.vibrate }
+                                "通知栏".takeIf { policy.bar }, "铃声".takeIf { policy.play }, "振动".takeIf { policy.vibrate }
                             ).joinToString("、").ifBlank { "不提醒" }
                             val subtitle = "${policy.events.size} 类事件 · $methods"
                             Surface(Modifier.fillMaxWidth().clip(shape).clickable {
-                                editPolicy(context, name, policy, own, defaultTypes) { updated ->
+                                editPolicy(context, id, name, policy, own, defaultTypes) { updated ->
                                     json = JSONObject(json).apply { if (updated == null) remove(id) else put(id, encodePolicy(updated)) }.toString()
                                 }
                             }, shape = shape, color = WxPalette.cardBackground(),
@@ -553,14 +605,9 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                     MomentsSection("默认提醒方式", style = SettingsGroupStyle.Grouped) {
                         MomentsSwitch("通知栏提醒", notifyBar) { notifyBar = it }
                         MomentsSwitch("通知铃声", play) { play = it }
-                        MomentsSwitch("振动", vibrate, enabled = notifyBar) { vibrate = it }
+                        MomentsSwitch("振动", vibrate) { vibrate = it }
                         MomentsSwitch("显示动态或评论正文", preview) { preview = it }
-                        MomentsEntry("系统通知及铃声设置", "打开") {
-                            val channel = ensureChannel(play, vibrate)
-                            runCatching { context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                                .putExtra(Settings.EXTRA_APP_PACKAGE, HostInfo.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, channel)) }
-                                .onFailure { showToast("无法打开通知设置") }
-                        }
+                        channelControls(context, "", Policy(events, notifyBar, play, vibrate, begin, finish))
                     }
                     MomentsSection("时间") { MomentsTimeEntry(context, begin, finish) { a,b -> begin = a; finish = b } }
                     MomentsSection("提醒记录") { MomentsEntry("通知记录", "查看") { showRecords(context) } }

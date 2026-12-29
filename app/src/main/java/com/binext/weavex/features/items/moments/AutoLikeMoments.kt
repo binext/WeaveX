@@ -80,7 +80,7 @@ object AutoLikeMoments : AutoMomentsBase(),
     private val actionLock = Any()
     private val generation = AtomicLong()
     private val discovery = MomentsDiscoveryDelay()
-    private var discoveryMinutes by WePrefs.prefOption("moments_like_discovery_minutes", 0)
+    private var discoveryMinutes by WePrefs.prefOption("moments_like_discovery_minutes", 5)
     private val pending = ConcurrentHashMap.newKeySet<String>()
     private val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS,
         ArrayBlockingQueue<Runnable>(128), { r -> Thread(r, "AutoLikeMomentWorker") }).apply {

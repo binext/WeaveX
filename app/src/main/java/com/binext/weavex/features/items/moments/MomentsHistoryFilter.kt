@@ -15,7 +15,7 @@ internal object MomentsHistoryFilter {
         }
         return when (tab) {
             "动态" -> "动态" in action && ("发布" in action || action == "好友删除动态")
-            "未提醒" -> status !in setOf("已提交系统通知", "已请求铃声", "已请求振动")
+            "未提醒" -> status !in setOf("已提交系统通知", "已请求铃声", "已请求振动", "已请求铃声和振动")
             else -> tab in action
         }
     }
