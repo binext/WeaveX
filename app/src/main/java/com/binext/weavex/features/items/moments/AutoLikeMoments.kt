@@ -718,7 +718,8 @@ object AutoLikeMoments : AutoMomentsBase(),
     }
 
     private fun skipInterceptedMoment(snsId: Long?, snsInfo: Any): Boolean {
-        val recorded = snsId != null && AntiMomentsDelete.wasIntercepted(WeApi.selfWxId, snsId)
+        val recorded = snsId != null && (WeMomentsApi.receivedDelete(WeApi.selfWxId, snsId) ||
+            AntiMomentsDelete.wasIntercepted(WeApi.selfWxId, snsId))
         return recorded || isIntercepted(snsInfo)
     }
 

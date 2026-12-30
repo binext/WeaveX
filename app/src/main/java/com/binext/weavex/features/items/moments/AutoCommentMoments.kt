@@ -178,7 +178,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         val owner = WeMomentsApi.getOwnerWxId(info)?.trim().orEmpty()
         if (dueOwner != null && owner != dueOwner) return
         if (owner.isBlank() || owner == account || owner.endsWith("@stranger") || HideContacts.isHiddenNow(owner)) return
-        if (AntiMomentsDelete.wasIntercepted(account, snsId) || WeMomentsApi.isAd(info) ||
+        if (WeMomentsApi.receivedDelete(account, snsId) || AntiMomentsDelete.wasIntercepted(account, snsId) || WeMomentsApi.isAd(info) ||
             WeMomentsApi.isDieItem(info) || WeMomentsApi.isWaitPost(info) || !WeMomentsApi.isSourceExist(info, 2)) return
         val previous = submitted[claimKey]
         if (previous != null) {
