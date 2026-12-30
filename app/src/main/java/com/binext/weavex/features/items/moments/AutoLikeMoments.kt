@@ -112,18 +112,9 @@ object AutoLikeMoments : AutoMomentsBase(),
     @Volatile
     private var lastActionSentAt = 0L
 
-    /** 候选计数只在全量模式下参与「无待点赞动态时减少刷新」判断；其余情况返回 -1（不参与，刷新照旧）。 */
-    internal fun checksCandidates() = isActive && isEnabled && currentMode == MODE_ALL_LOADED
-
-    private val candidateProvider = AutoRefresh.ICandidateProvider {
-        if (currentMode != MODE_ALL_LOADED) -1
-        else runCatching { countPendingCandidates() }.getOrDefault(-1)
-    }
-
     override fun onEnable() {
         WeDatabaseListenerApi.addListener(this)
         AutoRefresh.addListener(this)
-        AutoRefresh.addCandidateProvider(candidateProvider)
 
         installTimelineHooks()
 
@@ -144,7 +135,6 @@ object AutoLikeMoments : AutoMomentsBase(),
         lastAttemptAt.clear()
         WeDatabaseListenerApi.removeListener(this)
         AutoRefresh.removeListener(this)
-        AutoRefresh.removeCandidateProvider(candidateProvider)
         markWatermarkResetPending()
     }
 
@@ -204,7 +194,7 @@ object AutoLikeMoments : AutoMomentsBase(),
                                     }
                                 }
                                 MomentsSection("内容筛选", style = SettingsGroupStyle.Grouped) {
-                                    MomentsKeywordEntry(context, "屏蔽关键词", blocked) { blocked = it }
+                                    MomentsKeywordEntry(context, "屏蔽关键词", blocked, DEFAULT_BLOCKED_WORDS) { blocked = it }
                                     if (action == ACTION_LIKE) MomentsKeywordEntry(context, "仅关键词点赞", allowed) { allowed = it }
                                     MomentsTypes(context, types) { types = it }
                                 }
@@ -377,7 +367,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         return now
     }
 
-    /** 点赞/取消点赞谓词 + 黑白名单过滤（扫描与候选计数共用，保证两者口径一致）。白名单模式且名单为空返回 null。 */
+    /** 点赞/取消点赞谓词 + 黑白名单过滤。白名单模式且名单为空返回 null。 */
     private fun targetFilters(): Pair<String, Array<Any>>? {
         val likePredicate = if (currentAction == ACTION_UNLIKE) {
             "IFNULL(likeFlag, 0) != 0"
@@ -400,30 +390,6 @@ object AutoLikeMoments : AutoMomentsBase(),
             }
         }
         return "$likePredicate $userFilter" to args
-    }
-
-    /** 「无待点赞动态时减少刷新」用的轻量计数：只查库不加载对象；广告等对象级门控数不进去（粗筛，宁可多刷不漏刷）。 */
-    private fun countPendingCandidates(): Int {
-        val (filters, filterArgs) = targetFilters() ?: return 0
-        val self = WeApi.selfWxId
-        if (self.isEmpty()) return 0
-        val watermark = WePrefs.getLongOrDef(watermarkKey(self), 0L)
-        if (watermark <= 0L) return 0
-        val now = System.currentTimeMillis() / 1000
-        val sql = """
-            SELECT COUNT(*) FROM SnsInfo
-            WHERE $filters
-              AND snsId != 0
-              AND createTime > ? AND createTime <= ?
-              AND userName <> ?
-              AND userName NOT LIKE '%@stranger'
-        """.trimIndent()
-        val args: Array<Any> = arrayOf<Any>(*filterArgs, watermark, now, self)
-        // querySnsDb 返回 List<Map>（整行转 Map），COUNT(*) 取第一列。
-        val rows = runCatching {
-            WeMomentsApi.querySnsDb(sql, args.map { it.toString() }.toTypedArray())
-        }.getOrDefault(emptyList())
-        return (rows.firstOrNull()?.values?.firstOrNull() as? Number)?.toInt() ?: 0
     }
 
     private fun queryCachedTargetSnsIds(): List<Long> {
@@ -766,7 +732,9 @@ object AutoLikeMoments : AutoMomentsBase(),
             { MomentsInteractionLedger.records(account) }, { MomentsInteractionLedger.clear(account, it) })
     }
 
-    private var blockedWords by WePrefs.prefOption("moments_like_blocked_words", "")
+    private const val DEFAULT_BLOCKED_WORDS = MomentsCommentRule.DEFAULT_EXCLUSIONS +
+        "，葬礼，丧事，默哀，节哀，噩耗，不幸，车祸，失踪，求助，筹款"
+    private var blockedWords by WePrefs.prefOption("moments_like_blocked_words", DEFAULT_BLOCKED_WORDS)
     private var allowedWords by WePrefs.prefOption("moments_like_allowed_words", "")
     private var contentTypes by WePrefs.prefOption("moments_like_content_types", emptySet())
     private var activeStart by WePrefs.prefOption("moments_like_active_start", "")
@@ -776,7 +744,7 @@ object AutoLikeMoments : AutoMomentsBase(),
 
     private var currentMode by WePrefs.prefOption("moments_auto_like_mode", MODE_WHEN_SEEN)
     private var currentAction by WePrefs.prefOption("moments_auto_like_action", ACTION_LIKE)
-    private var actionDelayMs by WePrefs.prefOption("moments_auto_like_action_delay_ms", 0L)
+    private var actionDelayMs by WePrefs.prefOption("moments_auto_like_action_delay_ms", 3_000L)
 
     /** 乐观置位：仅后台全量模式生效；默认开。关闭后只发请求、不置位，用于对照。 */
     private var optimisticEnabled by WePrefs.prefOption("moments_auto_like_optimistic", true)

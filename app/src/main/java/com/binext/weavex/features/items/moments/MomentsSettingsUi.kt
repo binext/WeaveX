@@ -253,13 +253,16 @@ internal fun MomentsFrequency(context: ComponentActivity, start: String, end: St
 }
 
 @Composable
-internal fun MomentsKeywordEntry(context: ComponentActivity, title: String, value: String, change: (String) -> Unit) {
+internal fun MomentsKeywordEntry(context: ComponentActivity, title: String, value: String, defaults: String? = null, change: (String) -> Unit) {
     val count = value.split(Regex("[\\r\\n,，;；]+")).count { it.isNotBlank() }
     MomentsEntry(title, if (count == 0) "未设置" else "$count 个关键词") {
         showSettingsDialog(context) {
             var input by remember { mutableStateOf(value) }
             AlertDialogContent(title = { Text(title) }, text = {
-                OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth(), label = { Text("逗号或换行分隔") }, minLines = 3)
+                Column {
+                    OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth(), label = { Text("逗号或换行分隔") }, minLines = 3)
+                    if (defaults != null) TextButton({ input = defaults }) { Text("恢复默认关键词") }
+                }
             }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
                 Button({ change(input); onDismiss() }) { Text("确定") }
             })

@@ -77,7 +77,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     private var end by WePrefs.prefOption("moments_comment_end", "")
     private var ageHours by WePrefs.prefOption("moments_comment_age_hours", 0)
     private var dailyLimit by WePrefs.prefOption("moments_comment_daily_limit", 0)
-    private var delaySeconds by WePrefs.prefOption("moments_comment_interval_seconds", 0)
+    private var delaySeconds by WePrefs.prefOption("moments_comment_interval_seconds", 10)
     private var lastSentAt = 0L
     private var skipOwn by WePrefs.prefOption("moments_comment_skip_own", true)
     private var alsoLike by WePrefs.prefOption("moments_comment_also_like", false)
@@ -110,9 +110,6 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         val account = WeApi.selfWxId
         if (account.isNotBlank()) WePrefs.putBool(resetPendingKey(account), true)
     }
-
-    internal fun wantsRefresh(): Boolean = isActive && isEnabled &&
-        (!useWhitelist || whitelist.isNotEmpty()) && MomentsCommentRule.decode(rulesJson).any { it.enabled && it.choices().isNotEmpty() }
 
     override fun onStored(snsId: Long) = queueComment(snsId)
 
