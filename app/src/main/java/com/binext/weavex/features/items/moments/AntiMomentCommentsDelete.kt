@@ -52,11 +52,13 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
         }
     }
 
-    // 8.0.80 朋友圈删除评论请求使用操作码 4 / 6，参数含原评论。
-    private val ctorCommentOperation by dexConstructor(throwOnFailure = false) {
+    private val is8081 get() = HostInfo.versionCode == AntiMomentsDelete.WECHAT_8081_BUILD
+
+    // 3220 和 3240 的删除操作码均为 4 / 6，第三个参数为各自版本的评论对象。
+    private val ctorDeleteCommentRequest by dexConstructor(throwOnFailure = false) {
         matcher {
             declaredClass("com.tencent.mm.plugin.sns.model.r2")
-            paramTypes("long", "int", "gd5.mg6", "java.lang.Object")
+            paramTypes("long", "int", if (is8081) "ci5.dk6" else "gd5.mg6", "java.lang.Object")
             usingEqStrings("/cgi-bin/micromsg-bin/mmsnsobjectop")
         }
     }
@@ -241,12 +243,17 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
 
     private fun installSyncDeleteHook() {
         if (methodSyncDeleteComment.isPlaceholder) {
-            WeLogger.w(TAG, "微信 8.0.80 评论删除通知入口未找到")
+            WeLogger.w(TAG, "评论删除通知入口未找到")
             return
         }
-        methodSyncDeleteComment.hookBefore {
+        // 提醒观察器优先注册本次调用的返回回调，提前拦截后仍可分发删除提醒。
+        methodSyncDeleteComment.hookBefore(priority = 40) {
             val snsId = args.getOrNull(2) as? Long ?: return@hookBefore
             val event = args.getOrNull(1) ?: return@hookBefore
+            if (is8081) {
+                val envelope = args.getOrNull(0) ?: return@hookBefore
+                if (envelope.reflekt().firstFieldOrNull { name = "d" }?.get() != snsId) return@hookBefore
+            }
             if (retainSyncedComment(snsId, event)) result = true
         }
         WeLogger.i(TAG, "已安装评论删除通知：${methodSyncDeleteComment.method.name}")
@@ -257,7 +264,7 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
         val selfWxId = WeApi.selfWxId
         if (selfWxId.isBlank()) return false
 
-        // 8.0.80 的同步分发已确认：sf6.h=9，sf6.p 与评论列表项 mg6.m 匹配。
+        // 3220 和 3240 的普通评论删除动作 h=9，p 对应评论列表项的 m。
         val action = event.reflekt()
         val actionType = action.firstFieldOrNull { name = "h" }?.get() as? Int
         val actor = action.firstFieldOrNull { name = "d" }?.get() as? String
@@ -275,6 +282,7 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
         }
 
         val info = WeMomentsApi.getSnsInfoBySnsId(snsId)
+        if (is8081 && (WeApi.selfWxId != selfWxId || WeMomentsApi.getSnsNumericId(info) != snsId)) return false
         val original = info?.let(WeMomentsApi::readSnsObject)?.CommentUserList.orEmpty()
         val snapshot = (if (actorRole == "self") localRequests.get(logKey) else recentComments.get(logKey))?.takeIf {
             android.os.SystemClock.elapsedRealtime() - it.capturedAt < 60_000L
@@ -282,9 +290,23 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
         val current = original.firstOrNull { syncedCommentId(it) == commentId }
         val comment = if (actorRole == "self" && snapshot == null) null else current ?: snapshot?.value
         if (comment != null) {
+            if (is8081) {
+                val author = comment.reflekt().firstFieldOrNull { name = "d" }?.get() as? String
+                if (author.isNullOrBlank() || (actor != author && actor != WeMomentsApi.getOwnerWxId(info))) return false
+            }
             val order = if (current == null && snapshot != null) snapshot.order else original.mapNotNull(::syncedCommentId)
             retainComments(selfWxId, snsId, order, mapOf(commentId to comment))
             if (actorRole == "self") localRequests.remove(logKey)
+            if (is8081 && info != null && current != null) {
+                // 拦截后宿主会跳过本次写回。仅标记原始快照，后续并发更新由 onUpdate 接续。
+                runCatching {
+                    val sql = AntiMomentsDelete.snsExecSqlMethod() ?: return@runCatching
+                    if (WeApi.selfWxId != selfWxId) return@runCatching
+                    WeMomentsApi.markRetainedComment(info, snsId, sql) { item ->
+                        syncedCommentId(item) == commentId && markSyncedComment(item)
+                    }
+                }.onFailure { WeLogger.w(TAG, "评论标志即时写入失败，等待后续写回", it) }
+            }
         }
         val matched = comment != null
         val status = if (matched) "已阻止评论删除通知" else "本地评论列表未匹配"
@@ -321,9 +343,10 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
         runCatching {
             val snsId = values.getAsLong("snsId") ?: AntiMomentsDelete.singleSnsId(whereClause, whereArgs)
             val snsObject = WeMomentsApi.parseSnsAttrBuf(raw)
-            val targetId = snsId ?: (snsObject.reflekt().firstFieldOrNull { name = "Id" }?.get() as? Long)
-                ?: return@runCatching
+            val payloadId = snsObject.reflekt().firstFieldOrNull { name = "Id" }?.get() as? Long
+            val targetId = snsId ?: payloadId ?: return@runCatching
             if (targetId == 0L || targetId == Long.MAX_VALUE) return@runCatching
+            if (is8081 && (payloadId != targetId || WeApi.selfWxId != account)) return@runCatching
             val comments = LinkedList(snsObject.CommentUserList.orEmpty())
             val ids = comments.map(::syncedCommentId).toMutableList()
             rememberOwnCommentChanges(account, targetId, comments.associateBy(::syncedCommentId))
@@ -415,7 +438,7 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
             val key = CommentDeleteKey(account, snsId, id)
             if (id in retained) continue
             if (nativeDeleted) {
-                // 微信会在被动态作者删除的本账号评论上写入 mg6.s，独立于删除通知。
+                // 微信会在被动态作者删除的本账号评论上写入删除位 s，独立于删除通知。
                 retainComments(account, snsId, order, mapOf(id to comment))
                 logSyncDelete(key, "native-delete-flag", "由宿主删除位确认本账号评论被删除")
             } else {
@@ -545,7 +568,10 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
     // ── hooks ────────────────────────────────────────────────────────────────────
 
     private fun installLocalCommentCapture() {
-        val constructor = runCatching { ctorCommentOperation.constructor }.getOrNull() ?: return
+        val constructor = runCatching { ctorDeleteCommentRequest.constructor }.getOrNull() ?: run {
+            WeLogger.w(TAG, "未定位本机删除评论请求入口")
+            return
+        }
         constructor.hookBefore {
             val operation = args.getOrNull(1) as? Int ?: return@hookBefore
             if (operation != 4 && operation != 6) return@hookBefore
@@ -567,7 +593,7 @@ object AntiMomentCommentsDelete : SwitchFeature(), IResolveDex, WeDatabaseListen
     }
 
     override fun onEnable() {
-        if (HostInfo.versionCode == AntiMomentsDelete.WECHAT_8080_BUILD) {
+        if (HostInfo.versionCode == AntiMomentsDelete.WECHAT_8080_BUILD || is8081) {
             installSyncDeleteHook()
             installCommentMergeHook()
             installLocalCommentCapture()
