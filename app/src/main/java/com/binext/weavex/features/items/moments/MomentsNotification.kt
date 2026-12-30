@@ -1,6 +1,9 @@
 package com.binext.weavex.features.items.moments
 
+import android.app.Activity
+import android.app.Application
 import android.app.Notification
+import android.os.Bundle
 import com.binext.weavex.features.api.core.models.WeContact
 import com.tencent.mm.protocal.protobuf.SnsObject
 import android.app.NotificationChannel
@@ -157,6 +160,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         val account = WeApi.selfWxId
         boundary(account)
         updateFollow(account, targets)
+        HostInfo.application.registerActivityLifecycleCallbacks(tapCallbacks)
         WeMomentsApi.addPostStoredListener(this)
         WeMomentsApi.addInteractionListener(this)
         WeDatabaseListenerApi.addListener(this)
@@ -177,6 +181,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         }
     }
     override fun onDisable() {
+        HostInfo.application.unregisterActivityLifecycleCallbacks(tapCallbacks)
         gen.incrementAndGet()
         knownPosts.evictAll()
         knownComments.evictAll()
@@ -477,22 +482,75 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         WePrefs.getString(k) == raw
     }.getOrDefault(false)
 
+    private const val TIMELINE = "com.tencent.mm.plugin.sns.ui.improve.ImproveSnsTimelineUI"
+    private const val MESSAGES = "com.tencent.mm.plugin.sns.ui.SnsMsgUI"
+    private const val EXTRA_TAP = "com.binext.weavex.moments.TAP"
+
+    // 新动态通知可能早于入库。只在点击后从当前账号的记录解析目标，普通打开列表不参与跳转。
+    private val tapHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val pendingTaps = java.util.WeakHashMap<Activity, String>()
+    private val tapCallbacks = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityResumed(activity: Activity) {
+            if (activity.javaClass.name != TIMELINE && activity.javaClass.name != MESSAGES) return
+            val intent = activity.intent ?: return
+            val tap = intent.getStringExtra(EXTRA_TAP)?.takeIf { it.length == 36 } ?: return
+            intent.removeExtra(EXTRA_TAP)
+            pendingTaps[activity] = tap
+            resolveTap(activity, tap, retry = true)
+        }
+
+        override fun onActivityCreated(activity: Activity, state: Bundle?) {}
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) { pendingTaps.remove(activity) }
+        override fun onActivityStopped(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}
+        override fun onActivityDestroyed(activity: Activity) {}
+    }
+
+    private fun resolveTap(activity: Activity, tap: String, retry: Boolean) {
+        enqueue("tap:$tap:$retry") { account, token ->
+            val records = org.json.JSONArray(WePrefs.getStringOrDef("moments_notification_records_$account", "[]"))
+            val record = (0 until records.length()).firstNotNullOfOrNull { i ->
+                records.optJSONObject(i)?.takeIf { it.optString("tap") == tap }
+            } ?: return@enqueue
+            val id = WeMomentsApi.parseMomentId(record.optString("snsId")) ?: return@enqueue
+            val owner = record.optString("owner")
+            val actor = record.optString("actor")
+            if (owner.isBlank() || actor !in targets || HideContacts.isHiddenNow(actor) ||
+                HideContacts.isHiddenNow(owner)) return@enqueue
+            val retained = AntiMomentsDelete.wasIntercepted(account, id)
+            if (!retained && (record.optString("action") == Kind.DELETE_POST.label ||
+                    WeMomentsApi.receivedDelete(account, id))) return@enqueue
+            val detail = WeMomentsApi.momentDetailIntent(id, owner, retained)
+            val retryPost = retry && detail == null && record.optString("action") == Kind.POST.label
+            if (detail == null && !retryPost) return@enqueue
+            tapHandler.postDelayed({
+                if (!active(account, token) || activity.isFinishing || activity.isDestroyed ||
+                    pendingTaps[activity] != tap || actor !in targets ||
+                    HideContacts.isHiddenNow(actor) || HideContacts.isHiddenNow(owner)) return@postDelayed
+                if (detail == null) resolveTap(activity, tap, retry = false)
+                else runCatching { activity.startActivity(detail) }
+                    .onFailure { WeLogger.w(TAG, "无法打开动态详情，保留列表页") }
+            }, if (retryPost) 350L else 0L)
+        }
+    }
+
     private fun publish(account: String, actor: String, kind: Kind, eventId: String, eventTime: Long, text: String, snsId: Long, owner: String, summary: String) {
         if (!isActive || !isEnabled || WeApi.selfWxId != account || actor !in targets || kind.name !in policy(actor).events) return
         val context = HostInfo.application
         val p = policy(actor)
         if (!claim(account, eventId, eventTime)) return
         val id = ("$account:$eventId").hashCode()
-        val detail = if (kind.deletion) null else runCatching { WeMomentsApi.momentDetailIntent(snsId, owner) }.getOrNull()
-        val intent = (detail ?: Intent().setClassName(HostInfo.packageName,
-            if (kind == Kind.POST) "com.tencent.mm.plugin.sns.ui.improve.ImproveSnsTimelineUI" else "com.tencent.mm.plugin.sns.ui.SnsMsgUI"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val tapId = java.util.UUID.randomUUID().toString()
+        val fallback = if (kind == Kind.POST || kind == Kind.DELETE_POST) TIMELINE else MESSAGES
+        val intent = Intent().setClassName(HostInfo.packageName, fallback)
+            .putExtra(EXTRA_TAP, tapId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val contact = WeDatabaseApi.getFriend(actor)
         val display = contact?.displayName.orEmpty().ifBlank { actor }
         val message = kind.label + if (showText && text.isNotBlank()) "：${text.take(120)}" else ""
         val status = deliver(account, actor, p, display, message, eventTime, id, pending, channelFriend(contact))
-        notificationRecord(account, actor, kind.label, status, snsId, owner, summary)
+        notificationRecord(account, actor, kind.label, status, snsId, owner, summary, tapId)
     }
 
     // 测试与实际提醒共用下发逻辑。系统只确认请求已提交，不保证扬声器或振动马达实际工作。
@@ -559,11 +617,11 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
     }
 
     @Synchronized
-    private fun notificationRecord(account: String, actor: String, kind: String, status: String, snsId: Long, owner: String, summary: String) {
+    private fun notificationRecord(account: String, actor: String, kind: String, status: String, snsId: Long, owner: String, summary: String, tapId: String) {
         runCatching {
             val key = "moments_notification_records_$account"
             val old = org.json.JSONArray(WePrefs.getStringOrDef(key, "[]"))
-            val next = org.json.JSONArray().put(JSONObject().put("time", System.currentTimeMillis()).put("actor", actor)
+            val next = org.json.JSONArray().put(JSONObject().put("tap", tapId).put("time", System.currentTimeMillis()).put("actor", actor)
                 .put("owner", owner).put("action", kind).put("status", status).put("snsId", snsId.toString()).put("summary", summary.take(120)))
             for (i in 0 until minOf(old.length(), 199)) next.put(old.get(i))
             WePrefs.putString(key, next.toString())

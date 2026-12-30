@@ -1452,13 +1452,16 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             .putExtra("INTENT_FROMGALLERY", false).putExtra("INTENT_NEED_RPT_FEED", true)
             .apply { if (snsId != null) putExtra("INTENT_SNSID", snsId) }
 
-    internal fun momentDetailIntent(id: Long, expectedOwner: String): Intent? = runCatching {
+    internal fun momentDetailIntent(id: Long, expectedOwner: String, retained: Boolean = false): Intent? = runCatching {
         val info = getSnsInfoBySnsId(id) ?: return null
         val owner = getOwnerWxId(info)?.takeIf { it.isNotBlank() && it == expectedOwner } ?: return null
-        if (getSnsNumericId(info) != id || isAd(info) || isDieItem(info) || isWaitPost(info)) return null
+        if (getSnsNumericId(info) != id || isAd(info) || isWaitPost(info)) return null
+        if (isDieItem(info) && (!retained || getTimelineProto(info) == null)) return null
         val normalized = normalizeSnsInfo(info) ?: return null
         val localId = normalized.reflekt().firstMethodOrNull { name = "getLocalid"; parameters(); superclass() }?.invoke() as? String
-        val verified = localId?.takeIf { it.startsWith("sns_table_") } ?: "sns_table_" + java.lang.Long.toUnsignedString(id)
+        // 本地行号与服务端动态 ID 是两个字段，不能互相替代。
+        val verified = localId?.takeIf { it.startsWith("sns_table_") && (it.substringAfter("sns_table_").toLongOrNull() ?: 0L) > 0L }
+            ?: return null
         nativeMomentDetailIntent(owner, verified, id)
     }.getOrNull()
 
