@@ -557,7 +557,7 @@
     <string name="feature_auto_enable_send_as_media_group_name">自动启用合并发送媒体</string>
     <string name="feature_auto_enable_send_as_media_group_description">发送媒体时自动勾选「发送后合并展示」选项</string>
     <string name="feature_auto_enable_send_original_media_name">自动启用发送原图</string>
-    <string name="feature_auto_enable_send_original_media_description">发送媒体时自动勾选发送原图选项</string>
+    <string name="feature_auto_enable_send_original_media_description">聊天选图时默认勾选「原图」，可手动取消</string>
     <string name="feature_auto_speech_to_text_name">自动语音转文字</string>
     <string name="feature_auto_speech_to_text_description">自动将语音消息转为文字</string>
     <string name="feature_auto_view_original_media_name">自动查看原图</string>
