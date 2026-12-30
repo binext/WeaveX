@@ -15,6 +15,7 @@
 ## 聊天
 
 * [分类概览](features/chat/README.md)
+* [拍一拍自动回复](features/chat/nudge-auto-reply.md)
 * [防撤回](features/chat/anti-message-recall.md)
 * [自动启用发送原图](features/chat/auto-enable-no-compress-on-send-media.md)
 * [自动勾选实况照片](features/chat/auto-select-live-photo-on-send.md)
@@ -226,9 +227,3 @@
 * [发包调试](features/debug/send-packet.md)
 * [测试崩溃](features/debug/trigger-crash.md)
 * [测试](features/debug/experiments.md)
-
-## 彩蛋
-
-* [分类概览](features/easter_egg/README.md)
-* [愚人节彩蛋](features/easter_egg/april-fools.md)
-* [拍一拍自动回复](features/chat/nudge-auto-reply.md)
