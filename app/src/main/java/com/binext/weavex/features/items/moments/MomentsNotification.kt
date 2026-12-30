@@ -186,7 +186,6 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         val account = WeApi.selfWxId
         if (account.isNotBlank()) WePrefs.putBool(pendingKey(account), true)
     }
-    internal fun wantsRefresh() = isActive && isEnabled && targets.any { policy(it).events.isNotEmpty() }
 
     private fun enqueue(id: String, block: (String, Long) -> Unit) {
         val account = WeApi.selfWxId
@@ -393,6 +392,39 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
     private fun friendSuffix(account: String, actor: String) =
         java.util.UUID.nameUUIDFromBytes("$account:$actor".toByteArray()).toString()
 
+    // 选铃声、测试提醒也可能先于保存创建渠道。只记录当前账号可确认归属的后缀。
+    private val knownChannels = ConcurrentHashMap.newKeySet<String>()
+
+    private fun cleanChannels(account: String, previous: Set<String>) {
+        if (account.isBlank()) return
+        val candidates = previous.mapTo(mutableSetOf()) { friendSuffix(account, it) }
+        candidates += knownChannels.filter { it.startsWith("$account:") }.map { it.substringAfter(':') }
+        if (candidates.isEmpty()) return
+        // 与实际提醒串行，避免旧通知在清理后重建渠道。重新读取最新规则，保护快速重新开启的好友。
+        runCatching {
+            worker.execute {
+                runCatching {
+                    if (account != WeApi.selfWxId) return@execute
+                    val rules = JSONObject(overrides)
+                    for (actor in targets) {
+                        if (rules.optJSONObject(actor)?.optBoolean("ownChannel") == true)
+                            candidates.remove(friendSuffix(account, actor))
+                    }
+                    if (candidates.isEmpty()) return@execute
+                    val nm = manager()
+                    val existing = nm.notificationChannels.mapTo(hashSetOf()) { it.id }
+                    for (suffix in candidates) {
+                        for (play in listOf(false, true)) for (buzz in listOf(false, true)) {
+                            val id = channelId(play, buzz) + "_$suffix"
+                            if (id in existing) nm.deleteNotificationChannel(id)
+                        }
+                        knownChannels.remove("$account:$suffix")
+                    }
+                }.onFailure { WeLogger.w(TAG, "清理好友独立通知渠道失败", it) }
+            }
+        }.onFailure { WeLogger.w(TAG, "未能安排通知渠道清理", it) }
+    }
+
     private fun channelName(friend: String, play: Boolean, vibrate: Boolean): String {
         val scope = if (friend.isBlank()) "朋友圈提醒" else "朋友圈好友 $friend"
         return "$scope · " + (if (play) "响铃" else "静音") + if (vibrate) "及振动" else ""
@@ -412,7 +444,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         // 渠道 ID 与显示名分离，好友改名时仍使用原渠道。
         val suffix = if (p.ownChannel) {
             require(account.isNotBlank() && actor.isNotBlank())
-            friendSuffix(account, actor)
+            friendSuffix(account, actor).also { knownChannels.add("$account:$it") }
         } else ""
         val id = channelId(play, vibrate) + if (suffix.isEmpty()) "" else "_$suffix"
         val manager = manager()
@@ -612,7 +644,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                                 MomentsSwitch("通知栏提醒", p.bar) { p = p.copy(bar = it) }
                                 MomentsSwitch("响铃", p.play) { p = p.copy(play = it) }
                                 MomentsSwitch("振动", p.vibrate) { p = p.copy(vibrate = it) }
-                                MomentsSwitch("独立通知渠道", p.ownChannel, description = "开启后可为该好友单独选铃声") {
+                                MomentsSwitch("独立通知渠道", p.ownChannel, description = "开启后可单独选铃声。关闭或取消关注并保存后，将移除该好友的独立渠道。") {
                                     p = p.copy(ownChannel = it)
                                 }
                             }
@@ -732,6 +764,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
 
     override fun onClick(context: ComponentActivity) {
         showSettingsDialog(context) {
+            val editingAccount = remember { WeApi.selfWxId }
             var selected by remember { mutableStateOf(targets) }
             var events by remember { mutableStateOf(kinds) }
             var types by remember { mutableStateOf(postTypes) }
@@ -775,11 +808,16 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                     if (!MomentsInteractionRules.validRange(begin, finish)) {
                         showToast("请输入完整有效的提醒时段"); return@Button
                     }
+                    if (editingAccount != WeApi.selfWxId || editingAccount.isBlank()) {
+                        showToast("请登录后重新打开设置"); return@Button
+                    }
+                    val previous = targets.toSet()
                     gen.incrementAndGet()
-                    updateFollow(WeApi.selfWxId, selected)
+                    updateFollow(editingAccount, selected)
                     postTypes = types
                     targets = selected; kinds = events; bar = notifyBar; manualOnly = onlyManual; overrides = JSONObject(localOverrides).apply { keys().asSequence().toList().filter { it !in selected }.forEach { remove(it) } }.toString(); sound = play; vibration = vibrate; from = begin; until = finish; showText = preview
                     gen.incrementAndGet()
+                    cleanChannels(editingAccount, previous)
                     showToast("已保存"); onDismiss()
                 }) { Text("保存") }
             })
