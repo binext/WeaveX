@@ -167,7 +167,6 @@ val FEATURE_CATEGORIES = listOf(
     "视频号" to MaterialSymbols.Outlined.Movie,
     "个人资料" to MaterialSymbols.Outlined.Account_circle,
     "调试" to MaterialSymbols.Outlined.Bug_report,
-    "娱乐" to MaterialSymbols.Outlined.Comedy_mask,
     "批量操作" to MaterialSymbols.Outlined.Checklist,
     "首页右上角菜单" to MaterialSymbols.Outlined.Add_circle,
     "联系人详情页面" to MaterialSymbols.Outlined.Contact_page,

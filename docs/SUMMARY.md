@@ -227,11 +227,6 @@
 * [测试崩溃](features/debug/trigger-crash.md)
 * [测试](features/debug/experiments.md)
 
-## 娱乐
-
-* [分类概览](features/entertain/README.md)
-* [防止封号](features/entertain/troll-ban.md)
-
 ## 彩蛋
 
 * [分类概览](features/easter_egg/README.md)

@@ -765,12 +765,6 @@
     <string name="feature_trigger_crash_description">没事别点</string>
     <string name="feature_clear_profile_details_name">清空资料信息</string>
     <string name="feature_clear_profile_details_description">清空当前用户的地区与性别等资料信息</string>
-    <string name="feature_image_rotation_name">图片旋转</string>
-    <string name="feature_image_rotation_description">让微信中的图片持续旋转</string>
-    <string name="feature_rainbow_text_name">彩虹文本</string>
-    <string name="feature_rainbow_text_description">让微信中的文字显示为动态彩虹渐变</string>
-    <string name="feature_troll_ban_name">防止封号</string>
-    <string name="feature_troll_ban_description">你 被 骗 了</string>
     <string name="feature_kill_host_process_name">强行停止</string>
     <string name="feature_kill_host_process_description">在首页右上角菜单添加「强行停止」选项</string>
     <string name="feature_mark_all_as_read_name">清空未读</string>
@@ -981,8 +975,6 @@
     <string name="feature_we_transfer_api_description">提供转账相关发包能力</string>
     <string name="feature_we_packet_dispatcher_name">数据包拦截与篡改服务</string>
     <string name="feature_we_packet_dispatcher_description">响应数据包拦截与篡改</string>
-    <string name="feature_we_alert_dialog_api_name">对话框 API</string>
-    <string name="feature_we_alert_dialog_api_description">提供显示微信自带对话框的能力</string>
     <string name="feature_we_chat_input_bar_api_name">聊天输入栏监听服务</string>
     <string name="feature_we_chat_input_bar_api_description">提供聊天输入栏文本变化的监听能力</string>
     <string name="feature_we_chat_input_bar_menu_api_name">聊天输入栏增强 API</string>
@@ -3594,9 +3586,6 @@
     <string name="clear_profile_details_server_response_code">服务器返回码：%1$s</string>
     <string name="clear_profile_details_send_failure">发送失败</string>
     <string name="clear_profile_details_send_failure_details">类型：%1$s，代码：%2$s，消息：%3$s</string>
-    <string name="image_rotation_only_avatars">只对头像生效</string>
-    <string name="image_rotation_period_milliseconds">旋转周期（毫秒）</string>
-    <string name="image_rotation_period_requirement">请输入大于 0 的毫秒数</string>
     <string name="java_scripts_dialog_title">Java 脚本</string>
     <string name="java_scripts_empty">暂无脚本</string>
     <string name="java_script_status_enabled">已启用</string>
