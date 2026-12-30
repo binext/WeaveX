@@ -1,6 +1,10 @@
 package com.binext.weavex.features.items.moments
 
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -9,6 +13,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.draw.clip
 import com.binext.weavex.ui.content.SettingsSurfaces
 import androidx.compose.foundation.text.KeyboardOptions
@@ -73,14 +78,25 @@ internal fun MomentsPages(labels: List<String>, content: @Composable ColumnScope
             Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 4.dp)) {
                 labels.forEachIndexed { i, label ->
                     val active = i == page
+                    val interactions = remember { MutableInteractionSource() }
+                    val pressed by interactions.collectIsPressedAsState()
+                    val baseColor = if (active) SettingsSurfaces.card() else Color.Transparent
+                    val accent = MaterialTheme.colorScheme.primary
+                    val fill by animateColorAsState(
+                        targetValue = if (pressed) accent.copy(alpha = .12f).compositeOver(baseColor) else baseColor,
+                        animationSpec = tween(if (pressed) 85 else 150),
+                        label = "MomentsPageTabFill",
+                    )
                     Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(11.dp))
-                        .selectable(active, role = Role.Tab) { page = i }, contentAlignment = Alignment.Center) {
+                        .selectable(selected = active, role = Role.Tab, interactionSource = interactions, indication = null) {
+                            page = i
+                        }, contentAlignment = Alignment.Center) {
                         Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(10.dp),
-                            color = if (active) SettingsSurfaces.card() else Color.Transparent,
+                            color = fill,
                             shadowElevation = if (active) 1.dp else 0.dp) {
                             Text(label, modifier = Modifier.padding(vertical = 9.dp), textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelLarge, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                color = if (active) MaterialTheme.colorScheme.primary else SettingsSurfaces.secondary())
+                                color = if (active) accent else SettingsSurfaces.secondary())
                         }
                     }
                 }
