@@ -24,7 +24,7 @@ fun gitValue(vararg args: String): String? = runCatching {
     }
 }.getOrNull()
 
-val weaveXBaseVersion = "1.1.1"
+val weaveXBaseVersion = "1.2.0"
 val allocatedBuild = providers.environmentVariable("WEAVEX_BUILD_NUMBER").orNull?.let {
     requireNotNull(it.toIntOrNull()?.takeIf { code -> code in 42..2_100_000_000 }) {
         "Invalid WEAVEX_BUILD_NUMBER"
