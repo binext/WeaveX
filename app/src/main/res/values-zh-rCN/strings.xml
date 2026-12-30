@@ -715,8 +715,6 @@
     <string name="feature_auto_remark_new_friends_description">添加好友时自动备注</string>
     <string name="feature_custom_local_friend_avatars_name">自定义好友本地头像</string>
     <string name="feature_custom_local_friend_avatars_description">为指定联系人或群组使用本地图片替换显示的头像</string>
-    <string name="feature_delete_fake_groups_name">删除假群组</string>
-    <string name="feature_delete_fake_groups_description">彻底清除假群组 (仅清除本地数据库，不影响原群)。</string>
     <string name="feature_detect_deleted_friends_name">检测单向删除好友</string>
     <string name="feature_detect_deleted_friends_description">批量扫描全部好友, 检测是否被对方单向删除</string>
     <string name="feature_display_group_member_messages_name">查看群成员消息历史</string>
@@ -743,10 +741,6 @@
     <string name="feature_round_avatars_description">自定义微信全局头像渲染的圆角弧度</string>
     <string name="feature_show_wx_id_in_contact_details_name">显示微信 ID</string>
     <string name="feature_show_wx_id_in_contact_details_description">在联系人与群组详情页面显示微信 ID</string>
-    <string name="feature_split_group_call_name">分裂群组通话</string>
-    <string name="feature_split_group_call_description">随机生成假群 ID, 并发起群通话或实时对讲后终止推送到他人手机</string>
-    <string name="feature_split_group_chats_name">分裂群组</string>
-    <string name="feature_split_group_chats_description">让群聊一分为二; 在假群聊中发送的红包即为假红包</string>
     <string name="feature_hide_contacts_notifications_name">隐藏联系人通知抑制</string>
     <string name="feature_hide_contacts_notifications_description">在 push 进程内抑制被隐藏联系人的新消息通知 (随「隐藏联系人」开关自动生效)</string>
     <string name="feature_copy_we_chat_debug_info_name">复制调试信息</string>
@@ -851,8 +845,6 @@
     <string name="feature_use_legacy_official_accounts_view_description">!!! 仅适用于旧版本微信 !!!\n新版本已在代码中移除旧 UI, 无法继续使用本功能</string>
     <string name="feature_use_multi_web_view_for_official_accounts_name">允许公众号网页多开</string>
     <string name="feature_use_multi_web_view_for_official_accounts_description">为公众号时间线预加载网页启用多任务</string>
-    <string name="feature_allow_private_chat_receive_outgoing_red_packets_name">允许领取私聊红包</string>
-    <string name="feature_allow_private_chat_receive_outgoing_red_packets_description">允许打开私聊中自己发出的红包\n可能导致发送红包提示「请求不成功」</string>
     <string name="feature_auto_accept_transfers_name">自动接收转账</string>
     <string name="feature_auto_accept_transfers_description">监听消息并自动接收转账</string>
     <string name="feature_auto_open_red_packets_name">自动抢红包</string>
@@ -2758,21 +2750,6 @@
     <string name="contacts_copied">已复制</string>
     <string name="contacts_copy">复制</string>
     <string name="contacts_group_message_history">查看群消息历史</string>
-    <string name="contacts_delete_fake_none">未发现假群组！</string>
-    <plurals name="contacts_delete_fake_select_title">
-        <item quantity="one">删除假群组（共 %1$d 个）</item>
-        <item quantity="other">删除假群组（共 %1$d 个）</item>
-    </plurals>
-    <string name="contacts_delete_fake_select_one">请选择至少一个假群</string>
-    <string name="contacts_delete_fake_confirm_title">确认删除</string>
-    <plurals name="contacts_delete_fake_confirm_message">
-        <item quantity="one">确定要删除选中的 %1$d 个假群组吗？此操作不可逆，原群不受影响。</item>
-        <item quantity="other">确定要删除选中的 %1$d 个假群组吗？此操作不可逆，原群不受影响。</item>
-    </plurals>
-    <plurals name="contacts_delete_fake_done">
-        <item quantity="one">已清除 %1$d 个假群组</item>
-        <item quantity="other">已清除 %1$d 个假群组</item>
-    </plurals>
     <string name="contacts_custom_avatar_add">添加自定义头像</string>
     <string name="contacts_custom_avatar_change">更换自定义头像</string>
     <string name="contacts_custom_avatar_title">自定义头像</string>
@@ -2874,19 +2851,6 @@
     <string name="contacts_schedule_once_deleted">单次任务触发后会自动删除</string>
     <string name="contacts_schedule_past_time">该时间已过，请选择一个将来的时间</string>
     <string name="contacts_schedule_conflict">已有定时任务会在同一时间触发，请换一个时间</string>
-    <string name="contacts_split_call_voip_mode">发起假群通话并挂断</string>
-    <string name="contacts_split_call_walkie_talkie_mode">发起假群实时对讲机并终止</string>
-    <string name="contacts_split_call_repeat_count">重复次数</string>
-    <string name="contacts_split_call_invalid_repeat">请输入大于 0 的重复次数</string>
-    <string name="contacts_split_call_already_running">已有分裂群组通话任务正在执行</string>
-    <plurals name="contacts_split_call_done_cleaned">
-        <item quantity="one">任务结束：成功 %1$d 次，失败 %2$d 次，已自动清理 %3$d 个假群</item>
-        <item quantity="other">任务结束：成功 %1$d 次，失败 %2$d 次，已自动清理 %3$d 个假群</item>
-    </plurals>
-    <plurals name="contacts_split_call_done_cleanup_failed">
-        <item quantity="one">任务结束：成功 %1$d 次，失败 %2$d 次，自动清理 %3$d 个假群失败</item>
-        <item quantity="other">任务结束：成功 %1$d 次，失败 %2$d 次，自动清理 %3$d 个假群失败</item>
-    </plurals>
     <!-- Task 5 group 1: home-screen menu -->
     <string name="home_menu_force_stop">强行停止</string>
     <string name="home_menu_mark_all_read">清空未读</string>

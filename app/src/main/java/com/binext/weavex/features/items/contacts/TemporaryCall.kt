@@ -207,7 +207,7 @@ object TemporaryCall : ClickableFeature(), WeContactPrefsScreenApi.IContactInfoP
     /**
      * 清掉假群在微信里的所有痕迹。
      *
-     * 表清单沿用原项目 `DeleteFakeGroups`（11 张），按「依赖 → 主体」顺序删，
+     * 按依赖表到主表的顺序清理临时会话相关记录，
      * 单表失败不影响其他表。`hideConversation` 先走微信自己的删除路径，让会话列表立刻刷新。
      * 只处理 `@@chatroom`，绝不动真实群。
      */

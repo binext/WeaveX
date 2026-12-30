@@ -272,18 +272,6 @@
         <item quantity="one">已群发到 %1$d/%2$d 个对象</item>
         <item quantity="other">已群发到 %1$d/%2$d 个对象</item>
     </plurals>
-<plurals name="contacts_delete_fake_select_title">
-        <item quantity="one">删除假群组（共 %1$d 个）</item>
-        <item quantity="other">删除假群组（共 %1$d 个）</item>
-    </plurals>
-<plurals name="contacts_delete_fake_confirm_message">
-        <item quantity="one">确定要删除选中的 %1$d 个假群组吗？此操作不可逆，原群不受影响。</item>
-        <item quantity="other">确定要删除选中的 %1$d 个假群组吗？此操作不可逆，原群不受影响。</item>
-    </plurals>
-<plurals name="contacts_delete_fake_done">
-        <item quantity="one">已清除 %1$d 个假群组</item>
-        <item quantity="other">已清除 %1$d 个假群组</item>
-    </plurals>
 <plurals name="contacts_detect_delete_done">
         <item quantity="one">删除完成：成功 %1$d，失败 %2$d</item>
         <item quantity="other">删除完成：成功 %1$d，失败 %2$d</item>
@@ -319,14 +307,6 @@
 <plurals name="contacts_schedule_dropped">
         <item quantity="one">%1$d 个单次定时在编辑期间已触发并自动删除，对它们的修改未保存</item>
         <item quantity="other">%1$d 个单次定时在编辑期间已触发并自动删除，对它们的修改未保存</item>
-    </plurals>
-<plurals name="contacts_split_call_done_cleaned">
-        <item quantity="one">任务结束：成功 %1$d 次，失败 %2$d 次，已自动清理 %3$d 个假群</item>
-        <item quantity="other">任务结束：成功 %1$d 次，失败 %2$d 次，已自动清理 %3$d 个假群</item>
-    </plurals>
-<plurals name="contacts_split_call_done_cleanup_failed">
-        <item quantity="one">任务结束：成功 %1$d 次，失败 %2$d 次，自动清理 %3$d 个假群失败</item>
-        <item quantity="other">任务结束：成功 %1$d 次，失败 %2$d 次，自动清理 %3$d 个假群失败</item>
     </plurals>
 <plurals name="moments_fake_likes_set_count">
         <item quantity="one">已设置 %1$d 个伪点赞</item>

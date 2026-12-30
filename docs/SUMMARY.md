@@ -83,7 +83,6 @@
 * [移除消息批量转发限制](features/contacts/remove-message-batch-forward-limit.md)
 * [圆角头像](features/contacts/round-avatars.md)
 * [显示微信 ID](features/contacts/show-wx-id-in-contact-details.md)
-* [分裂群组](features/contacts/split-group-chats.md)
 * [群聊管理](features/contacts/group-chat-manage.md)
 * [进群自动移出](features/contacts/group-auto-kick.md)
 * [群广告清理](features/contacts/group-ad-kick.md)
@@ -119,7 +118,6 @@
 * [指纹支付](features/payment/fingerprint-pay.md)
 * [修改转账显示余额](features/payment/modify-transfer-wallet-balance-display.md)
 * [修改显示余额](features/payment/modify-wallet-balance-display.md)
-* [允许领取私聊红包](features/payment/allow-private-chat-receive-outgoing-red-packets.md)
 
 ## 界面美化
 
