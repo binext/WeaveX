@@ -1312,6 +1312,27 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }
     }
 
+    private fun snsDatabase(execSql: Method): Any? {
+        val storage = methodGetSnsInfoStorage.method.invoke(null) ?: return null
+        // SnsInfoStorage.d 持有当前朋友圈库，8.0.80 为 r2，8.0.81 为 q2。
+        return storage.reflekt().firstFieldOrNull {
+            name = "d"
+            type(execSql.declaringClass)
+        }?.get()
+    }
+
+    /** 删除同步与刷新可能并发，只有评论数据仍与读取时一致才写入标志。 */
+    internal fun markRetainedComment(info: Any, snsId: Long, execSql: Method, mark: (Any) -> Boolean) {
+        val before = attrBufFieldOf(info)?.get(info) as? ByteArray ?: return
+        val obj = parseSnsAttrBuf(before)
+        if (obj.reflekt().firstFieldOrNull { name = "Id" }?.get() != snsId) return
+        if (!obj.CommentUserList.orEmpty().any { it != null && mark(it) }) return
+        val db = snsDatabase(execSql) ?: return
+        val sql = "UPDATE SnsInfo SET attrBuf = X'${obj.toByteArray().toHexString()}' " +
+            "WHERE snsId = $snsId AND attrBuf = X'${before.toHexString()}'"
+        check(execSql.invoke(db, "SnsInfo", sql) == true)
+    }
+
     /** 回写留存动态。正文发生变化时保留宿主的新值，来源位仍可独立修复。 */
     internal fun replaceRetainedSnsFields(
         snsId: Long,
@@ -1320,12 +1341,7 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         restoreTimeline: Boolean,
         execSql: Method,
     ): Boolean {
-        val storage = methodGetSnsInfoStorage.method.invoke(null) ?: return false
-        // SnsInfoStorage.d 持有当前朋友圈库，8.0.80 为 r2，8.0.81 为 q2。
-        val db = storage.reflekt().firstFieldOrNull {
-            name = "d"
-            type(execSql.declaringClass)
-        }?.get() ?: return false
+        val db = snsDatabase(execSql) ?: return false
         val updates = buildList {
             if (after != null) {
                 add("content = CASE WHEN content = X'${before.toHexString()}' THEN X'${after.toHexString()}' ELSE content END")

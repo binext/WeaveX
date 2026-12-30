@@ -46,7 +46,7 @@ object AntiMomentsDelete : SwitchFeature(), IResolveDex,
     private const val TAG = "AntiMomentsDelete"
     private const val TBL_SNS_INFO = "SnsInfo"
     internal const val WECHAT_8080_BUILD = 3220L
-    private const val WECHAT_8081_BUILD = 3240L
+    internal const val WECHAT_8081_BUILD = 3240L
     private val supportsRetention get() = HostInfo.versionCode == WECHAT_8080_BUILD ||
         HostInfo.versionCode == WECHAT_8081_BUILD
     const val INTERCEPT_MARKER = "[拦截删除]"
@@ -205,7 +205,7 @@ object AntiMomentsDelete : SwitchFeature(), IResolveDex,
             .onFailure { WeLogger.w(TAG, "未能安装朋友圈同步分发诊断: ${it.javaClass.simpleName}") }
     }
 
-    private fun snsExecSqlMethod(): java.lang.reflect.Method? {
+    internal fun snsExecSqlMethod(): java.lang.reflect.Method? {
         val method = AntiMomentCommentsDelete.snsExecSqlMethod()
         val (dbClass, entry) = when (HostInfo.versionCode) {
             WECHAT_8080_BUILD -> "r2" to "A"
