@@ -91,28 +91,32 @@ object AutoLikeMoments : AutoMomentsBase(),
         activeStart, activeEnd, maxAgeHours, dailyLimit)
     private fun allowed(account: String, linked: Boolean) = if (linked) AutoCommentMoments.canLink(account) && currentAction == ACTION_LIKE else isActive && isEnabled
     internal fun isPendingLike(account: String, snsId: Long) = currentAction == ACTION_LIKE && (pending.any { it.startsWith("$account:") && it.endsWith(":moment:$snsId") } || MomentsInteractionLedger.likePending(account, snsId))
-    private fun enqueue(key: String, linked: Boolean = false, block: () -> Unit) {
+    private fun enqueue(key: String, linked: Boolean = false, finish: () -> Unit = {}, block: () -> Unit) {
         val account = WeApi.selfWxId
         val token = generation.get()
         val fullKey = "$account:$token:$key"
-        if (!allowed(account, linked) || account.isBlank() || !pending.add(fullKey)) return
+        if (!allowed(account, linked) || account.isBlank() || !pending.add(fullKey)) return finish()
         try {
             worker.execute {
                 try {
                     if (allowed(account, linked) && token == generation.get() && WeApi.selfWxId == account) block()
                 } catch (e: Exception) {
                     WeLogger.w(TAG, "auto like task failed", e)
-                } finally { pending.remove(fullKey) }
+                } finally { pending.remove(fullKey); finish() }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             pending.remove(fullKey)
+            finish()
         }
     }
 
     @Volatile
     private var lastActionSentAt = 0L
 
+    internal fun cancelLinkedLikes() = discovery.cancelAll(linkedOnly = true)
+
     override fun onEnable() {
+        discovery.markEnabled()
         WeDatabaseListenerApi.addListener(this)
         AutoRefresh.addListener(this)
 
@@ -479,13 +483,22 @@ object AutoLikeMoments : AutoMomentsBase(),
 
         val snsId = WeMomentsApi.getSnsNumericId(snsInfo) ?: snsTableId.removePrefix("sns_table_").toLongOrNull()
         val actionName = if (currentAction == ACTION_LIKE) "点赞" else "取消点赞"
-        fun recordSkip(reason: String) = MomentsInteractionLedger.record(account, snsTableId, owner, actionName, "跳过", reason, snsId, WeMomentsApi.momentSummary(snsInfo))
+        fun recordSkip(reason: String) {
+            val detail = if (due) "等待后复核，$reason" else reason
+            MomentsInteractionLedger.record(account, snsTableId, owner, actionName, "跳过", detail, snsId, WeMomentsApi.momentSummary(snsInfo))
+        }
         val rule = rules()
         val proto = if (rule.needsProto || currentMode == MODE_ALL_LOADED) WeMomentsApi.getTimelineProto(snsInfo) else null
         if (currentMode == MODE_ALL_LOADED && !linked) {
             val watermark = ensureWatermark()
             val created = proto?.createTime?.toLong() ?: 0L
             if (watermark <= 0 || created <= watermark || created > System.currentTimeMillis() / 1000) return
+        }
+        val linkToken = if (linked) AutoCommentMoments.linkGeneration() else null
+        val queueKey = "$account:$token:$snsId:$linkToken"
+        if (!due && snsId != null) {
+            if (discovery.isQueued(queueKey)) return
+            if (!linked && currentMode == MODE_ALL_LOADED) discovery.observe(account, snsId, source)
         }
         rule.skip(proto, currentAction == ACTION_LIKE, LocalTime.now(), System.currentTimeMillis() / 1000)?.let {
             if (it == "不在生效时段" && currentMode == MODE_ALL_LOADED && currentAction == ACTION_LIKE && snsId != null) MomentsInteractionLedger.setLikeState(account, snsId, "out_of_time", onlyNew = true)
@@ -524,11 +537,13 @@ object AutoLikeMoments : AutoMomentsBase(),
         if (action == ACTION_LIKE && snsId != null && MomentsInteractionLedger.likeState(account, snsId) != null) { recordSkip("已有点赞处理记录"); return }
         val minutes = discoveryMinutes
         if (!due && minutes > 0 && snsId != null) {
-            val linkToken = if (linked) AutoCommentMoments.linkGeneration() else null
             fun current() = token == generation.get() && account == WeApi.selfWxId && allowed(account, linked) &&
                 (linkToken == null || linkToken == AutoCommentMoments.linkGeneration())
-            val result = discovery.schedule("$account:$token:$snsId:$linkToken", minutes) {
-                if (current()) enqueue("due:$snsId:$linkToken", linked) {
+            val result = discovery.schedule(queueKey, minutes, account, snsId,
+                owner, actionName, source, WeMomentsApi.momentSummary(snsInfo),
+                shared = currentMode == MODE_ALL_LOADED && !linked) { finish ->
+                if (!current()) return@schedule finish()
+                enqueue("due:$snsId:$linkToken", linked, finish) {
                     if (!current()) return@enqueue
                     val fresh = WeMomentsApi.getSnsInfoBySnsId(snsId) ?: return@enqueue
                     if (WeMomentsApi.getOwnerWxId(fresh) == owner) processSnsInfo(fresh, source, due = true)
@@ -539,6 +554,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         }
         if (!canAttempt(accountSnsKey)) return
 
+        var sentAt = 0L
         var receiptId: String? = null
         val result = sendWithDelay {
             if (!allowed(account, linked) || token != generation.get() || account != WeApi.selfWxId ||
@@ -581,6 +597,7 @@ object AutoLikeMoments : AutoMomentsBase(),
                 recordSkip("已有点赞处理记录或无法保存")
                 return@sendWithDelay null
             }
+            sentAt = System.currentTimeMillis()
             val dispatched = if (action == ACTION_UNLIKE) WeMomentsApi.unlike(latest) else {
                 val request = receiptRequest(account, owner, snsId ?: return@sendWithDelay null, 1, worker)
                 receiptId = request.id
@@ -612,7 +629,7 @@ object AutoLikeMoments : AutoMomentsBase(),
             }
         }
         MomentsInteractionLedger.record(account, snsTableId, owner, actionName,
-            if (result.sent) "已提交" else if (result.error != null) "结果未知" else if (result.success) "跳过" else "失败", reason, snsId, WeMomentsApi.momentSummary(snsInfo), receiptId)
+            if (result.sent) "已提交" else if (result.error != null) "结果未知" else if (result.success) "跳过" else "失败", reason, snsId, WeMomentsApi.momentSummary(snsInfo), receiptId, sentAt)
         if (result.sent && snsId != null) {
             for (ms in listOf(2000L, 10000L, 30000L)) {
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({

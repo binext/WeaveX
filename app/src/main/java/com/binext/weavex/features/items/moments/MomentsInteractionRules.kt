@@ -142,7 +142,7 @@ internal object MomentsInteractionLedger {
     }.getOrDefault(true)
 
     @Synchronized
-    fun record(account: String, id: String, owner: String, action: String, status: String, reason: String, snsId: Long? = null, summary: String = "", request: String? = null) {
+    fun record(account: String, id: String, owner: String, action: String, status: String, reason: String, snsId: Long? = null, summary: String = "", request: String? = null, time: Long = System.currentTimeMillis()) {
         if (account.isBlank()) return
         runCatching {
             val arr = JSONArray(WePrefs.getStringOrDef(key(account), "[]"))
@@ -163,12 +163,21 @@ internal object MomentsInteractionLedger {
                 if (before.optString("status") == "结果未知") reason
                 else before.optString("reason").replaceFirst("${action}请求已提交", reason)
             } else reason
-            val token = if (confirmation) arr.getJSONObject(pendingIndex).optString("request") else request
-            val out = JSONArray().put(JSONObject().put("time", System.currentTimeMillis())
-                .apply { if (!token.isNullOrBlank()) put("request", token) }
-                .put("id", id).put("snsId", snsId?.toString().orEmpty()).put("owner", owner).put("action", action).put("status", status).put("reason", detail).put("summary", summary.take(120)))
-            for (i in 0 until arr.length()) if (i != pendingIndex && out.length() < 300) out.put(arr.get(i))
+            val out = if (confirmation) {
+                arr.getJSONObject(pendingIndex).put("status", status).put("reason", detail)
+                arr
+            } else {
+                val entry = JSONObject().put("time", time)
+                    .apply { if (!request.isNullOrBlank()) put("request", request) }
+                    .put("id", id).put("snsId", snsId?.toString().orEmpty()).put("owner", owner)
+                    .put("action", action).put("status", status).put("reason", detail).put("summary", summary.take(120))
+                JSONArray().put(entry).also { result ->
+                    for (i in 0 until minOf(arr.length(), 299)) result.put(arr.get(i))
+                }
+            }
             WePrefs.putString(key(account), out.toString())
+            MomentsDiscoveryDelay.changed()
+            snsId?.let { MomentsDiscoveryDelay.trace(account, it, action, status) }
         }
     }
 
@@ -204,6 +213,10 @@ internal object MomentsInteractionLedger {
             row.put("status", status).put("reason", if (marker in previous) previous.replaceFirst(marker, detail) else detail)
             row.remove("request")
             WePrefs.putString(key(account), arr.toString())
+            MomentsDiscoveryDelay.changed()
+            row.optString("snsId").toLongOrNull()?.let {
+                MomentsDiscoveryDelay.trace(account, it, row.optString("action"), "回执 $status")
+            }
         }
     }
 
@@ -232,11 +245,16 @@ internal object MomentsInteractionLedger {
             if (MomentsHistoryFilter.confirmed(row.status)) confirmations[key] = rows.size
             rows.add(row)
         }
-        rows
+        (rows + MomentsDiscoveryDelay.rows(account)).sortedByDescending { it.time }
     }.getOrDefault(emptyList())
 
     @Synchronized
-    fun clear(account: String, selected: List<String>) = removeHistorySnapshots(key(account), selected)
+    fun clear(account: String, selected: List<String>): Boolean {
+        val (pending, saved) = selected.partition { it.startsWith("waiting:") }
+        if (saved.isNotEmpty() && !removeHistorySnapshots(key(account), saved)) return false
+        MomentsDiscoveryDelay.hide(pending)
+        return true
+    }
 }
 
 // 调用方持有各自记录写入锁。重新读取以保留确认框打开后新增或已更新的记录。

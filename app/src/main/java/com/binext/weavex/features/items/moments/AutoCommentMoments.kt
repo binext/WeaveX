@@ -99,6 +99,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     }
 
     override fun onEnable() {
+        discovery.markEnabled()
         watermark(WeApi.selfWxId)
         WeMomentsApi.addPostStoredListener(this)
     }
@@ -106,6 +107,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     override fun onDisable() {
         generation.incrementAndGet()
         discovery.cancelAll()
+        AutoLikeMoments.cancelLinkedLikes()
         WeMomentsApi.removePostStoredListener(this)
         val account = WeApi.selfWxId
         if (account.isNotBlank()) WePrefs.putBool(resetPendingKey(account), true)
@@ -113,23 +115,24 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
 
     override fun onStored(snsId: Long) = queueComment(snsId)
 
-    private fun queueComment(snsId: Long, dueOwner: String? = null, expectedToken: Long? = null, expectedAccount: String? = null) {
+    private fun queueComment(snsId: Long, dueOwner: String? = null, expectedToken: Long? = null, expectedAccount: String? = null, finish: () -> Unit = {}) {
         val account = WeApi.selfWxId
-        if (!isActive || !isEnabled || account.isBlank()) return
+        if (!isActive || !isEnabled || account.isBlank()) return finish()
         val token = generation.get()
-        if (dueOwner != null && (expectedToken != token || account != expectedAccount)) return
+        if (dueOwner != null && (expectedToken != token || account != expectedAccount)) return finish()
         val key = "$account:$token:$snsId:${dueOwner != null}"
-        if (!queued.add(key)) return
+        if (!queued.add(key)) return finish()
         try {
             worker.execute {
                 try {
                     if (stillActive(account, token)) process(account, snsId, token, dueOwner = dueOwner)
                 } catch (e: Exception) {
                     WeLogger.w(TAG, "自动评论处理失败", e)
-                } finally { queued.remove(key) }
+                } finally { queued.remove(key); finish() }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             queued.remove(key)
+            finish()
         }
     }
 
@@ -198,7 +201,14 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         if (useWhitelist && owner !in whitelist || !useWhitelist && owner in blacklist) return
         if (WeDatabaseApi.getFriend(owner)?.wxId != owner) return
         if (MomentsInteractionLedger.hasCommentClaim(account, snsId)) return
-        fun skip(reason: String) = MomentsInteractionLedger.record(account, id, owner, "评论", "跳过", reason, snsId, WeMomentsApi.momentSummary(info))
+        if (dueOwner == null) {
+            if (discovery.isQueued("$account:$token:$snsId")) return
+            discovery.observe(account, snsId, "入库")
+        }
+        fun skip(reason: String) {
+            val detail = if (dueOwner == null) reason else "等待后复核，$reason"
+            MomentsInteractionLedger.record(account, id, owner, "评论", "跳过", detail, snsId, WeMomentsApi.momentSummary(info))
+        }
         val filters = MomentsInteractionRules("", "", types, start, end, ageHours, dailyLimit)
         filters.skip(proto, false, LocalTime.now(), current)?.let { reason ->
             // 明确在时段外观察到的动态不在稍后刷新时补发评论。
@@ -213,8 +223,9 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         if (skipOwn && own.isNotEmpty()) { skip("已有本人评论"); return }
         val minutes = discoveryMinutes
         if (minutes > 0 && dueOwner == null) {
-            val result = discovery.schedule("$account:$token:$snsId", minutes) {
-                if (stillActive(account, token)) queueComment(snsId, owner, token, account)
+            val result = discovery.schedule("$account:$token:$snsId", minutes, account, snsId,
+                owner, "评论", "入库", WeMomentsApi.momentSummary(info), shared = true) { finish ->
+                queueComment(snsId, owner, token, account, finish)
             }
             if (result == MomentsDiscoveryDelay.Result.FULL) skip("延迟评论队列已满或不可用")
             return
@@ -258,6 +269,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         val request = receiptRequest(account, owner, snsId, 2, worker) { rejected ->
             if (submitted[claimKey]?.requestId == rejected) submitted.remove(claimKey)
         }
+        val sentAt = System.currentTimeMillis()
         val result = MomentReceipts.submit(request) { WeMomentsApi.comment(info, comment) }
         if (result.sent) {
             lastSentAt = android.os.SystemClock.elapsedRealtime()
@@ -285,7 +297,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         }
         MomentsInteractionLedger.record(account, id, owner, "评论",
             if (result.sent) "已提交" else if (result.error != null) "结果未知" else "失败",
-            "${rule.title} · ${result.message}" + if (result.sent) " · $comment" else "", snsId, WeMomentsApi.momentSummary(info), request.id)
+            "${rule.title} · ${result.message}" + if (result.sent) " · $comment" else "", snsId, WeMomentsApi.momentSummary(info), request.id, sentAt)
     }
 
     override fun onClick(context: ComponentActivity) {
@@ -388,6 +400,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                     }
                     generation.incrementAndGet()
                     discovery.cancelAll()
+                    AutoLikeMoments.cancelLinkedLikes()
                     discoveryMinutes = (waitMinutes.toIntOrNull() ?: 0).coerceIn(0, 1440)
                     exclusions = blocked.trim()
                     rulesJson = MomentsCommentRule.encode(localRules)
