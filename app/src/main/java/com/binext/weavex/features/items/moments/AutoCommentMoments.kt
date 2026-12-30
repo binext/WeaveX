@@ -203,7 +203,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         if (MomentsInteractionLedger.hasCommentClaim(account, snsId)) return
         if (dueOwner == null) {
             if (discovery.isQueued("$account:$token:$snsId")) return
-            discovery.observe(account, snsId, "入库")
+            discovery.observe(account, snsId)
         }
         fun skip(reason: String) {
             val detail = if (dueOwner == null) reason else "等待后复核，$reason"

@@ -3,7 +3,6 @@ package com.binext.weavex.features.items.moments
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import com.binext.weavex.utils.WeLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.text.SimpleDateFormat
@@ -20,22 +19,15 @@ internal class MomentsDiscoveryDelay {
     enum class Result { QUEUED, FULL }
 
     companion object {
-        private data class Seen(val at: Long, val trace: String)
-        private val seen = android.util.LruCache<Pair<String, Long>, Seen>(4096)
+        private val seen = android.util.LruCache<Pair<String, Long>, Long>(4096)
         private val waiting = mutableMapOf<String, Pair<String, MomentsHistoryRow>>()
         val changes = MutableStateFlow(0L)
         fun changed() = changes.update { it + 1 }
 
         @Synchronized
-        private fun first(account: String, id: Long): Seen {
+        private fun first(account: String, id: Long): Long {
             val key = account to id
-            return seen.get(key) ?: Seen(SystemClock.elapsedRealtime(), UUID.randomUUID().toString().take(8))
-                .also { seen.put(key, it) }
-        }
-
-        fun trace(account: String, id: Long, action: String, stage: String) {
-            val event = seen.get(account to id) ?: return
-            WeLogger.i("MomentsInteraction", "${event.trace} $action $stage 发现后${SystemClock.elapsedRealtime() - event.at}ms")
+            return seen.get(key) ?: SystemClock.elapsedRealtime().also { seen.put(key, it) }
         }
 
         fun rows(account: String) = synchronized(waiting) {
@@ -53,11 +45,8 @@ internal class MomentsDiscoveryDelay {
     @Synchronized
     fun isQueued(key: String) = tasks.containsKey(key)
 
-    fun observe(account: String, id: Long, source: String) {
-        if (seen.get(account to id) == null) {
-            first(account, id)
-            trace(account, id, "发现", source)
-        }
+    fun observe(account: String, id: Long) {
+        first(account, id)
     }
 
     @Synchronized
@@ -67,7 +56,7 @@ internal class MomentsDiscoveryDelay {
         if (tasks.size >= 256) return Result.FULL
         // 刷到时、评论联动各自从触发时起算，后台任务不追溯至启用或修改配置之前。
         val now = SystemClock.elapsedRealtime()
-        val start = if (shared) maxOf(first(account, id).at, enabledAt) else now
+        val start = if (shared) maxOf(first(account, id), enabledAt) else now
         val delay = (start + minutes.coerceIn(1, 1440) * 60_000L - now).coerceAtLeast(0L)
         val ticket = "waiting:" + UUID.randomUUID()
         val time = System.currentTimeMillis()
@@ -76,7 +65,6 @@ internal class MomentsDiscoveryDelay {
             id.toString(), summary.take(120), snapshots = listOf(ticket))
         val task = Task(ticket, source == "linked", Runnable {
             if (synchronized(this) { tasks[key]?.ticket == ticket }) {
-                trace(account, id, action, "到期复核")
                 resume { finish(key, ticket) }
             }
         })
@@ -86,7 +74,6 @@ internal class MomentsDiscoveryDelay {
             finish(key, ticket)
             return Result.FULL
         }
-        trace(account, id, action, "$source 入队 预计$eta")
         changed()
         return Result.QUEUED
     }

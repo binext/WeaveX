@@ -177,7 +177,6 @@ internal object MomentsInteractionLedger {
             }
             WePrefs.putString(key(account), out.toString())
             MomentsDiscoveryDelay.changed()
-            snsId?.let { MomentsDiscoveryDelay.trace(account, it, action, status) }
         }
     }
 
@@ -214,9 +213,6 @@ internal object MomentsInteractionLedger {
             row.remove("request")
             WePrefs.putString(key(account), arr.toString())
             MomentsDiscoveryDelay.changed()
-            row.optString("snsId").toLongOrNull()?.let {
-                MomentsDiscoveryDelay.trace(account, it, row.optString("action"), "回执 $status")
-            }
         }
     }
 

@@ -498,7 +498,7 @@ object AutoLikeMoments : AutoMomentsBase(),
         val queueKey = "$account:$token:$snsId:$linkToken"
         if (!due && snsId != null) {
             if (discovery.isQueued(queueKey)) return
-            if (!linked && currentMode == MODE_ALL_LOADED) discovery.observe(account, snsId, source)
+            if (!linked && currentMode == MODE_ALL_LOADED) discovery.observe(account, snsId)
         }
         rule.skip(proto, currentAction == ACTION_LIKE, LocalTime.now(), System.currentTimeMillis() / 1000)?.let {
             if (it == "不在生效时段" && currentMode == MODE_ALL_LOADED && currentAction == ACTION_LIKE && snsId != null) MomentsInteractionLedger.setLikeState(account, snsId, "out_of_time", onlyNew = true)
