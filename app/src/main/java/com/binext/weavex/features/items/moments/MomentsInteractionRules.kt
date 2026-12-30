@@ -29,7 +29,7 @@ internal data class MomentsInteractionRules(
             if (created <= 0 || created > seconds) return "发布时间未知"
             if (seconds - created > ageHours * 3600L) return "超过有效期"
         }
-        MomentContentFilter.mismatch(proto?.contentObj?.type, types)?.let { return it }
+        MomentContentFilter.mismatch(proto?.contentObj?.type, types, proto?.contentObj?.description)?.let { return it }
         val block = words(blocked)
         val allow = if (like) words(allowed) else emptyList()
         if (block.isNotEmpty() || allow.isNotEmpty()) {
@@ -142,7 +142,7 @@ internal object MomentsInteractionLedger {
     }.getOrDefault(true)
 
     @Synchronized
-    fun record(account: String, id: String, owner: String, action: String, status: String, reason: String, snsId: Long? = null, summary: String = "") {
+    fun record(account: String, id: String, owner: String, action: String, status: String, reason: String, snsId: Long? = null, summary: String = "", request: String? = null, time: Long = System.currentTimeMillis()) {
         if (account.isBlank()) return
         runCatching {
             val arr = JSONArray(WePrefs.getStringOrDef(key(account), "[]"))
@@ -151,24 +151,120 @@ internal object MomentsInteractionLedger {
                 if (r.optString("id") == id && r.optString("action") == action &&
                     r.optString("status") == status && r.optString("reason") == reason) return
             }
-            val out = JSONArray().put(JSONObject().put("time", System.currentTimeMillis())
-                .put("id", id).put("snsId", snsId?.toString().orEmpty()).put("owner", owner).put("action", action).put("status", status).put("reason", reason).put("summary", summary.take(120)))
-            for (i in 0 until minOf(arr.length(), 299)) out.put(arr.get(i))
+            // 回读只更新同一动态同一动作的待确认记录，已被清空的记录不能重新出现。
+            val confirmation = MomentsHistoryFilter.confirmed(status)
+            val pendingIndex = if (!confirmation) -1 else (0 until arr.length()).firstOrNull { i ->
+                val r = arr.getJSONObject(i)
+                r.optString("id") == id && r.optString("owner") == owner && r.optString("action") == action &&
+                    r.optString("status") in setOf("已提交", "结果未知")
+            } ?: return
+            val detail = if (confirmation) {
+                val before = arr.getJSONObject(pendingIndex)
+                if (before.optString("status") == "结果未知") reason
+                else before.optString("reason").replaceFirst("${action}请求已提交", reason)
+            } else reason
+            val out = if (confirmation) {
+                arr.getJSONObject(pendingIndex).put("status", status).put("reason", detail)
+                arr
+            } else {
+                val entry = JSONObject().put("time", time)
+                    .apply { if (!request.isNullOrBlank()) put("request", request) }
+                    .put("id", id).put("snsId", snsId?.toString().orEmpty()).put("owner", owner)
+                    .put("action", action).put("status", status).put("reason", detail).put("summary", summary.take(120))
+                JSONArray().put(entry).also { result ->
+                    for (i in 0 until minOf(arr.length(), 299)) result.put(arr.get(i))
+                }
+            }
             WePrefs.putString(key(account), out.toString())
+            MomentsDiscoveryDelay.changed()
+        }
+    }
+
+    /** 只原位更新匹配的请求，清空后到达的回执不能重建记录。网络异常保留本地回读机会。 */
+    @Synchronized
+    fun receipt(account: String, request: String, type: Int, code: Int) {
+        if (account.isBlank() || request.isBlank()) return
+        runCatching {
+            val arr = JSONArray(WePrefs.getStringOrDef(key(account), "[]"))
+            val row = (0 until arr.length()).map { arr.getJSONObject(it) }
+                .singleOrNull { it.optString("request") == request } ?: return
+            val old = row.optString("status")
+            if (old !in setOf("已提交", "结果未知", "观察到新点赞", "观察到新评论")) return
+            val accepted = type == 0 && code == 0
+            val rejected = type == 4 && code != 0
+            if (!accepted && !rejected && MomentsHistoryFilter.confirmed(old)) return
+            val status = when {
+                accepted -> "服务端已确认"
+                rejected -> "失败"
+                else -> "结果未知"
+            }
+            val detail = when {
+                accepted -> "微信返回成功"
+                rejected -> "微信返回失败（$type / $code）"
+                else -> "未确认网络结果（$type / $code）"
+            }
+            val previous = row.optString("reason")
+            val marker = when (old) {
+                "观察到新评论" -> "本人同文评论已入库"
+                "观察到新点赞" -> "本人点赞已入库"
+                else -> row.optString("action") + "请求已提交"
+            }
+            row.put("status", status).put("reason", if (marker in previous) previous.replaceFirst(marker, detail) else detail)
+            row.remove("request")
+            WePrefs.putString(key(account), arr.toString())
+            MomentsDiscoveryDelay.changed()
         }
     }
 
     @Synchronized
     fun records(account: String): List<MomentsHistoryRow> = runCatching {
         val arr = JSONArray(WePrefs.getStringOrDef(key(account), "[]"))
-        List(arr.length()) { i ->
+        val rows = mutableListOf<MomentsHistoryRow>()
+        // 旧版同一次提交和回读是两行。只合并同一好友同一动态近期的对应操作。
+        val confirmations = mutableMapOf<Triple<String, String, String>, Int>()
+        for (i in 0 until arr.length()) {
             val r = arr.getJSONObject(i)
             val owner = r.optString("owner")
-            MomentsHistoryRow(r.optLong("time"), owner, owner, r.optString("action"), r.optString("status"),
-                r.optString("reason"), r.optString("snsId").ifBlank { r.optString("id") }, r.optString("summary"))
+            val row = MomentsHistoryRow(r.optLong("time"), owner, owner, r.optString("action"), r.optString("status"),
+                r.optString("reason"), r.optString("snsId").ifBlank { r.optString("id") }, r.optString("summary"),
+                snapshots = listOf(r.toString()))
+            val key = Triple(owner, row.rawId, row.action)
+            if (row.status == "已提交" && row.rawId.isNotEmpty()) {
+                val index = confirmations.remove(key)
+                if (index != null && rows[index].time - row.time in 0L..300000L) {
+                    val old = rows[index]
+                    rows[index] = old.copy(snapshots = old.snapshots + row.snapshots,
+                        reason = if (row.action == "评论") row.reason.replace("评论请求已提交", old.reason) else old.reason)
+                    continue
+                }
+            }
+            if (MomentsHistoryFilter.confirmed(row.status)) confirmations[key] = rows.size
+            rows.add(row)
         }
+        (rows + MomentsDiscoveryDelay.rows(account)).sortedByDescending { it.time }
     }.getOrDefault(emptyList())
 
     @Synchronized
-    fun clear(account: String) { WePrefs.remove(key(account)) }
+    fun clear(account: String, selected: List<String>): Boolean {
+        val (pending, saved) = selected.partition { it.startsWith("waiting:") }
+        if (saved.isNotEmpty() && !removeHistorySnapshots(key(account), saved)) return false
+        MomentsDiscoveryDelay.hide(pending)
+        return true
+    }
 }
+
+// 调用方持有各自记录写入锁。重新读取以保留确认框打开后新增或已更新的记录。
+internal fun removeHistorySnapshots(key: String, selected: List<String>): Boolean = runCatching {
+    val counts = selected.groupingBy { it }.eachCount().toMutableMap()
+    val old = JSONArray(WePrefs.getStringOrDef(key, "[]"))
+    val keep = JSONArray()
+    for (i in 0 until old.length()) {
+        val value = old.get(i)
+        val id = value.toString()
+        val n = counts[id] ?: 0
+        if (n > 0) counts[id] = n - 1 else keep.put(value)
+    }
+    val encoded = keep.toString()
+    WePrefs.putString(key, encoded)
+    WePrefs.getString(key) == encoded
+}.getOrDefault(false)

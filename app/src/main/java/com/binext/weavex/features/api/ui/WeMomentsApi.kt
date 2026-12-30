@@ -723,7 +723,46 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         InteractionEvent(id, actor, type, time, commentId, refActor, refId)
     }.getOrNull()
 
+    private val methodCommentResult by dexMethod(allowFailure = true) {
+        searchPackages("com.tencent.mm.plugin.sns.model")
+        matcher {
+            paramCount = 6
+            returnType("void")
+            usingEqStrings("onGYNetEnd", "com.tencent.mm.plugin.sns.model.NetSceneSnsComment")
+        }
+    }
+
+    // 3240 的普通点赞和评论共用 NetSceneSnsComment。构造时核对请求包，回调时只读错误码。
+    private fun observeReceipts3240() {
+        if (methodCommentResult.isPlaceholder) return
+        val method = methodCommentResult.method
+        val constructor = method.declaringClass.declaredConstructors.singleOrNull {
+            val p = it.parameterTypes
+            p.size == 3 && p[1] == String::class.java && p[2] == Int::class.javaPrimitiveType
+        } ?: return
+        constructor.hookAfter {
+            if (!MomentReceipts.capturing() || throwable != null) return@hookAfter
+            val scene = thisObject ?: return@hookAfter
+            val envelope = args.getOrNull(0) ?: return@hookAfter
+            runCatching {
+                fun read(obj: Any, key: String) = obj.javaClass.getField(key).get(obj)
+                val action = read(envelope, "f") ?: return@runCatching
+                MomentReceipts.bind(scene, read(action, "d") as String, read(action, "e") as String,
+                    read(envelope, "d") as Long, read(action, "h") as Int)
+            }
+        }
+        method.hookAfter {
+            val scene = thisObject ?: return@hookAfter
+            val type = args.getOrNull(1) as? Int ?: return@hookAfter
+            val code = args.getOrNull(2) as? Int ?: return@hookAfter
+            MomentReceipts.finish(scene, type, code)
+        }
+    }
+
     override fun onEnable() {
+        if (HostInfo.versionCode == 3240L) {
+            observeReceipts3240()
+        }
         if (HostInfo.versionCode in setOf(3220L, 3240L)) {
             runCatching { methodNormalInteraction.method }.getOrNull()?.hookAfter {
                 if (interactionListeners.isEmpty() || throwable != null) return@hookAfter
@@ -3192,11 +3231,6 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             val raw = sendLikeMethod().invoke(null, normalized, LIKE_COMMENT_TYPE, null, sourceScene)
             // 原生方法返回值不稳定（void / Boolean / 其它对象都见过），因此判据从宽：
             // 只有明确返回 Boolean(false) 才算失败，其余一律视为请求已发出。
-            WeLogger.i(
-                TAG,
-                "like: native returned ${describeRaw(raw)} method=${sendLikeSignature()} " +
-                    "(scene=$sourceScene, localFlag=${runCatching { readLikeFlag(normalized) }.getOrNull()})"
-            )
             if (raw is Boolean && !raw) {
                 ActionResult(success = false, sent = false, message = "native like returned false")
             } else {
@@ -3211,29 +3245,14 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
     private fun sendLikeMethod(): Method =
         runCatching { methodSendLike.method }.getOrElse { sendLikeMethod }
 
-    private fun sendLikeSignature(): String = runCatching {
-        val m = sendLikeMethod()
-        "${m.declaringClass?.name}#${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }}) -> ${m.returnType.simpleName}"
-    }.getOrElse { "resolve-failed(${it.message})" }
-
-    /** 点赞返回值的可读描述：null / Boolean(true|false) / 其它对象带类名与截断内容。 */
-    private fun describeRaw(raw: Any?): String = when (raw) {
-        null -> "null"
-        is Boolean -> "Boolean($raw)"
-        is Number -> "${raw.javaClass.simpleName}($raw)"
-        else -> "${raw.javaClass.name}(${raw.toString().take(80)})"
-    }
-
     private fun normalizeSnsInfo(snsInfo: Any?): Any? {
         if (snsInfo == null) return null
 
         return runCatching {
             if (snsInfoClass.isInstance(snsInfo)) {
-                WeLogger.d(TAG, "snsInfo is SnsInfo, returning directly")
                 return snsInfo
             }
 
-            WeLogger.d(TAG, "unwrapping snsInfo...")
             snsInfo.javaClass.reflekt()
                 .firstMethodOrNull {
                     parameterCount = 0

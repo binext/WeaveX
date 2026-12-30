@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,7 @@ import com.binext.weavex.ui.style.WxPalette
 import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.showToast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,20 +40,21 @@ import java.util.Locale
 
 internal data class MomentsHistoryRow(
     val time: Long, val actor: String, val owner: String, val action: String, val status: String,
-    val reason: String, val rawId: String, val summary: String, val legacy: String = ""
+    val reason: String, val rawId: String, val summary: String, val legacy: String = "", val snapshots: List<String> = emptyList()
 ) {
     val id get() = WeMomentsApi.parseMomentId(rawId)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 internal fun showMomentsHistory(context: ComponentActivity, title: String, account: String, interaction: Boolean,
-    load: () -> List<MomentsHistoryRow>, clear: () -> Unit) {
+    load: () -> List<MomentsHistoryRow>, clear: (List<String>) -> Boolean) {
     showSettingsDialog(context) {
         var rows by remember { mutableStateOf(emptyList<MomentsHistoryRow>()) }
         var names by remember { mutableStateOf(emptyMap<String, String>()) }
         var ready by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         var filter by remember { mutableStateOf("全部") }
+        val scope = rememberCoroutineScope()
         var revision by remember { mutableIntStateOf(0) }
         LaunchedEffect(revision) {
             val result = withContext(Dispatchers.IO) {
@@ -65,28 +68,28 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
         }
         val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
         val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
-        val filters = if (interaction) listOf("全部", "点赞", "评论", "跳过", "失败") else listOf("全部", "动态", "点赞", "评论", "未提醒")
+        val filters = if (interaction) MomentsHistoryFilter.interactionTabs else MomentsHistoryFilter.notificationTabs
         val shown = remember(rows, names, query, filter) {
             rows.filter { r ->
                 val haystack = "${names[r.actor].orEmpty()} ${r.action} ${r.status} ${r.reason} ${r.summary} ${r.legacy}"
-                val matched = when (filter) {
-                    "全部" -> true
-                    "跳过" -> r.status == "跳过"
-                    "失败" -> r.status == "失败" || r.status == "结果未知"
-                    "动态" -> "发布" in r.action
-                    "未提醒" -> r.status !in setOf("已提交系统通知", "已请求铃声")
-                    else -> filter in r.action
-                }
+                val matched = MomentsHistoryFilter.matches(filter, r.action, r.status, interaction)
                 matched && (query.isBlank() || haystack.contains(query.trim(), ignoreCase = true))
             }
         }
-        AlertDialogContent(title = { Text(title) }, text = {
+        AlertDialogContent(title = { Text(title) }, fillHeight = true, text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("搜索好友、内容或原因") })
-                MomentsSingleChoice(filters, filters.indexOf(filter), compact = true) { filter = filters[it] }
-                if (!ready) Text("正在加载记录…") else if (shown.isEmpty()) Text("暂无记录")
-                LazyColumn(Modifier.heightIn(max = 310.dp).fillMaxWidth()) {
+                LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(filters) { label ->
+                        MomentsChoice(label, filter == label, Modifier.widthIn(min = 60.dp), compact = true, singleChoice = true) {
+                            filter = label
+                        }
+                    }
+                }
+                if (!ready) Text("正在加载记录…")
+                else if (shown.isEmpty()) Text(if (query.isNotBlank()) "没有匹配的记录" else "暂无记录")
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = key(filter, query) { androidx.compose.foundation.lazy.rememberLazyListState() }) {
                     val groups = shown.groupBy { if (it.time > 0) dateFormat.format(Date(it.time)) else "历史记录" }
                     groups.forEach { (day, group) ->
                         item { Text(day, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
@@ -96,7 +99,11 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
                                 Text(r.legacy, Modifier.padding(vertical = 8.dp))
                             } else {
                                 val name = names[r.actor].orEmpty().ifBlank { "未知好友" }
-                                val statusColor = if (r.status in setOf("失败", "结果未知", "跳过")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                                val statusColor = when (r.status) {
+                                    "失败", "通知发送失败" -> MaterialTheme.colorScheme.error
+                                    "跳过", "结果未知", "已提交" -> com.binext.weavex.ui.content.SettingsSurfaces.secondary()
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
                                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                     Surface(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = r.actor.isNotBlank()) {
                                         if (WeApi.selfWxId == account) runCatching { WeApi.openContact(context, r.actor, WeApi.OpenContactDestination.HOMEPAGE) }
@@ -109,7 +116,11 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
                                             Text(name, Modifier.weight(1f), fontWeight = FontWeight.Medium)
                                             Text(if (r.time > 0) timeFormat.format(Date(r.time)) else "", style = MaterialTheme.typography.labelSmall)
                                         }
-                                        Text("${r.action} · ${r.status}", color = statusColor, style = MaterialTheme.typography.bodySmall)
+                                        Surface(color = statusColor.copy(alpha = .09f), shape = RoundedCornerShape(6.dp)) {
+                                            Text("${r.action} · ${MomentsHistoryFilter.display(r.status)}",
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                                color = statusColor, style = MaterialTheme.typography.labelMedium)
+                                        }
                                         val summary = r.summary.ifBlank { if (r.id != null) "查看朋友圈详情" else "动态内容不可用" }
                                         Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).combinedClickable(
                                             onClick = {
@@ -133,8 +144,22 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
                     }
                 }
             }
-        }, dismissButton = { TextButton({ confirmMomentsClear(context, title) {
-            if (WeApi.selfWxId == account) { clear(); rows = emptyList(); revision++ }
-        } }) { Text("清空") } }, confirmButton = { Button(onDismiss) { Text("关闭") } })
+        }, dismissButton = {
+            val label = if (query.isNotBlank()) "清空搜索结果" else "清空$filter"
+            TextButton({
+                val selected = shown.flatMap { it.snapshots }
+                val range = if (query.isBlank()) filter else "$filter · 当前搜索结果"
+                confirmMomentsClear(context, title, range, shown.size) {
+                    scope.launch {
+                        ready = false
+                        val ok = withContext(Dispatchers.IO) {
+                            account.isNotBlank() && WeApi.selfWxId == account && clear(selected)
+                        }
+                        if (!ok) showToast("账号已变化或记录未能清空")
+                        revision++
+                    }
+                }
+            }, enabled = ready && shown.isNotEmpty()) { Text(label) }
+        }, confirmButton = { Button(onDismiss) { Text("关闭") } })
     }
 }

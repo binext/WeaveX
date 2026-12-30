@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.binext.weavex.features.api.core.WeApi
 import com.binext.weavex.features.api.core.WeDatabaseApi
+import com.binext.weavex.features.api.ui.MomentReceipts
 import com.binext.weavex.features.api.ui.WeMomentsApi
 import com.binext.weavex.features.core.ClickableFeature
 import com.binext.weavex.features.core.Feature
@@ -56,13 +57,15 @@ import java.util.concurrent.atomic.AtomicLong
 object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener {
     private const val TAG = "AutoCommentMoments"
     private val generation = AtomicLong()
+    private val discovery = MomentsDiscoveryDelay()
+    private var discoveryMinutes by WePrefs.prefOption("moments_comment_discovery_minutes", 10)
     private val queued = ConcurrentHashMap.newKeySet<String>()
     private val worker = ThreadPoolExecutor(1, 1, 30L, TimeUnit.SECONDS,
         ArrayBlockingQueue<Runnable>(128), { r -> Thread(r, "MomentsCommentWorker") }).apply {
         allowCoreThreadTimeOut(true)
     }
     // 仅内存保留短时待确认：重启不补发评论或追加联动点赞。
-    private data class Submitted(val owner: String, val text: String, val ownIds: Set<Int>, val expires: Long, val token: Long)
+    private data class Submitted(val owner: String, val text: String, val ownIds: Set<Int>, val expires: Long, val token: Long, val requestId: String)
     private val submitted = LinkedHashMap<String, Submitted>()
     private var exclusions by WePrefs.prefOption("moments_comment_exclusions", MomentsCommentRule.DEFAULT_EXCLUSIONS)
     private var rulesJson by WePrefs.prefOption("moments_comment_rules", "[]")
@@ -74,7 +77,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     private var end by WePrefs.prefOption("moments_comment_end", "")
     private var ageHours by WePrefs.prefOption("moments_comment_age_hours", 0)
     private var dailyLimit by WePrefs.prefOption("moments_comment_daily_limit", 0)
-    private var delaySeconds by WePrefs.prefOption("moments_comment_interval_seconds", 0)
+    private var delaySeconds by WePrefs.prefOption("moments_comment_interval_seconds", 10)
     private var lastSentAt = 0L
     private var skipOwn by WePrefs.prefOption("moments_comment_skip_own", true)
     private var alsoLike by WePrefs.prefOption("moments_comment_also_like", false)
@@ -96,38 +99,44 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     }
 
     override fun onEnable() {
+        discovery.markEnabled()
         watermark(WeApi.selfWxId)
         WeMomentsApi.addPostStoredListener(this)
     }
 
     override fun onDisable() {
         generation.incrementAndGet()
+        discovery.cancelAll()
+        AutoLikeMoments.cancelLinkedLikes()
         WeMomentsApi.removePostStoredListener(this)
         val account = WeApi.selfWxId
         if (account.isNotBlank()) WePrefs.putBool(resetPendingKey(account), true)
     }
 
-    internal fun wantsRefresh(): Boolean = isActive && isEnabled &&
-        (!useWhitelist || whitelist.isNotEmpty()) && MomentsCommentRule.decode(rulesJson).any { it.enabled && it.choices().isNotEmpty() }
+    override fun onStored(snsId: Long) = queueComment(snsId)
 
-    override fun onStored(snsId: Long) {
+    private fun queueComment(snsId: Long, dueOwner: String? = null, expectedToken: Long? = null, expectedAccount: String? = null, finish: () -> Unit = {}) {
         val account = WeApi.selfWxId
-        if (!isActive || !isEnabled || account.isBlank()) return
+        if (!isActive || !isEnabled || account.isBlank()) return finish()
         val token = generation.get()
-        val key = "$account:$token:$snsId"
-        if (!queued.add(key)) return
+        if (dueOwner != null && (expectedToken != token || account != expectedAccount)) return finish()
+        val key = "$account:$token:$snsId:${dueOwner != null}"
+        if (!queued.add(key)) return finish()
         try {
             worker.execute {
                 try {
-                    if (stillActive(account, token)) process(account, snsId, token)
+                    if (stillActive(account, token)) process(account, snsId, token, dueOwner = dueOwner)
                 } catch (e: Exception) {
                     WeLogger.w(TAG, "自动评论处理失败", e)
-                } finally { queued.remove(key) }
+                } finally { queued.remove(key); finish() }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             queued.remove(key)
+            finish()
         }
     }
+
+    internal fun linkGeneration() = generation.get()
 
     internal fun canLink(account: String) = isActive && isEnabled && alsoLike && !onlyLiked && WeApi.selfWxId == account
 
@@ -144,14 +153,15 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             if (actor != account) continue
             val id = entry.reflekt().firstFieldOrNull { name = "m" }?.get() as? Int ?: return null
             val text = entry.reflekt().firstFieldOrNull { name = "h" }?.get() as? String ?: return null
+            // 本人无服务端 ID 的条目可能仍在发送，也可能是本机模拟数据。
+            if (id == 0) return null
             own.add(id to text)
         }
         return own
     }
 
-    /** 不使用乐观 likeFlag 作为仅赞后评论的确认依据。 */
+    /** 本机伪集赞只填用户名，乐观置位也不能证明点赞已入库。 */
     internal fun hasConfirmedLike(info: Any, account: String): Boolean {
-        if (FakeMomentsLikes.isActive) return false
         val obj = WeMomentsApi.readSnsObject(info) ?: return false
         return obj.LikeFlag != 0 && obj.LikeUserList.orEmpty().any { entry ->
             entry.reflekt().firstFieldOrNull { name = "d" }?.get() == account &&
@@ -159,29 +169,30 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         }
     }
 
-    private fun process(account: String, snsId: Long, token: Long, retry: Int = 0, delayed: Boolean = false) {
+    private fun process(account: String, snsId: Long, token: Long, retry: Int = 0, delayed: Boolean = false, checkOnly: Boolean = false, dueOwner: String? = null) {
         val current = now()
         submitted.entries.removeIf { it.value.expires <= current || it.value.token != token }
         val id = snsId.toString()
         val claimKey = "$account:$snsId"
         val info = WeMomentsApi.getSnsInfoBySnsId(snsId) ?: return
         val owner = WeMomentsApi.getOwnerWxId(info)?.trim().orEmpty()
+        if (dueOwner != null && owner != dueOwner) return
         if (owner.isBlank() || owner == account || owner.endsWith("@stranger") || HideContacts.isHiddenNow(owner)) return
         if (AntiMomentsDelete.wasIntercepted(account, snsId) || WeMomentsApi.isAd(info) ||
             WeMomentsApi.isDieItem(info) || WeMomentsApi.isWaitPost(info) || !WeMomentsApi.isSourceExist(info, 2)) return
-        if (FakeMomentsComments.isActive || FakeMomentsLikes.isActive) return
         val previous = submitted[claimKey]
         if (previous != null) {
             val own = ownComments(info, account) ?: return
             if (owner == previous.owner && own.any { (cid, text) -> cid != 0 && cid !in previous.ownIds && text == previous.text }) {
                 submitted.remove(claimKey)
                 MomentsInteractionLedger.record(account, id, owner, "评论", "观察到新评论", "本人同文评论已入库", snsId, WeMomentsApi.momentSummary(info))
-                // 原生回执与待发 ID 未实机验证，仅基于同文回读不宣称服务端确认。
+                // 同文回读不代表服务端确认。微信已明确拒绝的请求会移出待回读队列。
                 // 联动只在观察到新本人评论后请求，且沿用原点赞条件。
                 if (alsoLike && !onlyLiked && stillActive(account, token)) AutoLikeMoments.requestLinkedLike(account, snsId)
             }
             return
         }
+        if (checkOnly) return
         val boundary = watermark(account)
         val proto = WeMomentsApi.getTimelineProto(info) ?: return
         val created = proto.createTime.toLong()
@@ -190,7 +201,14 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         if (useWhitelist && owner !in whitelist || !useWhitelist && owner in blacklist) return
         if (WeDatabaseApi.getFriend(owner)?.wxId != owner) return
         if (MomentsInteractionLedger.hasCommentClaim(account, snsId)) return
-        fun skip(reason: String) = MomentsInteractionLedger.record(account, id, owner, "评论", "跳过", reason, snsId, WeMomentsApi.momentSummary(info))
+        if (dueOwner == null) {
+            if (discovery.isQueued("$account:$token:$snsId")) return
+            discovery.observe(account, snsId)
+        }
+        fun skip(reason: String) {
+            val detail = if (dueOwner == null) reason else "等待后复核，$reason"
+            MomentsInteractionLedger.record(account, id, owner, "评论", "跳过", detail, snsId, WeMomentsApi.momentSummary(info))
+        }
         val filters = MomentsInteractionRules("", "", types, start, end, ageHours, dailyLimit)
         filters.skip(proto, false, LocalTime.now(), current)?.let { reason ->
             // 明确在时段外观察到的动态不在稍后刷新时补发评论。
@@ -201,19 +219,32 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
         val text = listOfNotNull(proto.contentDesc, proto.contentObj?.title).joinToString("\n")
         val match = MomentsCommentRule.evaluate(MomentsCommentRule.decode(rulesJson), text, exclusions)
         val rule = match.rule ?: run { skip(match.reason); return }
-        val own = ownComments(info, account) ?: run { skip("本人评论状态未知"); return }
+        val own = ownComments(info, account) ?: run { skip("本人评论状态未知或列表不完整"); return }
         if (skipOwn && own.isNotEmpty()) { skip("已有本人评论"); return }
+        val minutes = discoveryMinutes
+        if (minutes > 0 && dueOwner == null) {
+            val result = discovery.schedule("$account:$token:$snsId", minutes, account, snsId,
+                owner, "评论", "入库", WeMomentsApi.momentSummary(info), shared = true) { finish ->
+                queueComment(snsId, owner, token, account, finish)
+            }
+            if (result == MomentsDiscoveryDelay.Result.FULL) skip("延迟评论队列已满或不可用")
+            return
+        }
         if (onlyLiked && !hasConfirmedLike(info, account)) {
+            if (FakeMomentsLikes.hasSimulatedList(info)) {
+                skip("当前动态含模拟点赞，无法确认本人点赞")
+                return
+            }
             if (retry < 3 && AutoLikeMoments.isPendingLike(account, snsId)) {
                 Thread.sleep(2000)
-                if (stillActive(account, token)) process(account, snsId, token, retry + 1, delayed)
+                if (stillActive(account, token)) process(account, snsId, token, retry + 1, delayed, dueOwner = dueOwner)
             } else skip("尚无可确认的本人点赞")
             return
         }
         val wait = delaySeconds.coerceIn(0, 300) * 1000L - (android.os.SystemClock.elapsedRealtime() - lastSentAt)
         if (!delayed && lastSentAt > 0 && wait > 0) {
             Thread.sleep(wait)
-            if (stillActive(account, token)) process(account, snsId, token, retry, true)
+            if (stillActive(account, token)) process(account, snsId, token, retry, true, dueOwner = dueOwner)
             return
         }
         val choices = rule.choices()
@@ -235,17 +266,38 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             skip("功能状态已变化")
             return
         }
-        val result = WeMomentsApi.comment(info, comment)
+        val request = receiptRequest(account, owner, snsId, 2, worker) { rejected ->
+            if (submitted[claimKey]?.requestId == rejected) submitted.remove(claimKey)
+        }
+        val sentAt = System.currentTimeMillis()
+        val result = MomentReceipts.submit(request) { WeMomentsApi.comment(info, comment) }
         if (result.sent) {
             lastSentAt = android.os.SystemClock.elapsedRealtime()
             if (!rule.random) WePrefs.putInt(cursorKey, (cursor + 1) % choices.size)
-            if (submitted.size < 128) submitted[claimKey] = Submitted(owner, comment, own.map { it.first }.toSet(), current + 300, token)
+            if (submitted.size < 128) {
+                submitted[claimKey] = Submitted(owner, comment, own.map { it.first }.toSet(), now() + 300, token, request.id)
+                // 入库可能发生在首次回调尚未出队时。复核只读，不能再次触发发送。
+                for (ms in listOf(2000L, 10000L, 30000L)) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        if (stillActive(account, token)) try {
+                            worker.execute {
+                                if (stillActive(account, token) && submitted[claimKey]?.token == token) {
+                                    runCatching { process(account, snsId, token, checkOnly = true) }
+                                        .onFailure { WeLogger.w(TAG, "评论状态回读失败", it) }
+                                }
+                            }
+                        } catch (_: java.util.concurrent.RejectedExecutionException) {
+                            // 后续入库事件仍可确认。
+                        }
+                    }, ms)
+                }
+            }
         } else if (result.error == null) {
             MomentsInteractionLedger.release(account, owner, budget, "comment")
         }
         MomentsInteractionLedger.record(account, id, owner, "评论",
             if (result.sent) "已提交" else if (result.error != null) "结果未知" else "失败",
-            "${rule.title} · ${result.message}" + if (result.sent) " · $comment" else "", snsId, WeMomentsApi.momentSummary(info))
+            "${rule.title} · ${result.message}" + if (result.sent) " · $comment" else "", snsId, WeMomentsApi.momentSummary(info), request.id, sentAt)
     }
 
     override fun onClick(context: ComponentActivity) {
@@ -260,74 +312,85 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             var until by remember { mutableStateOf(end) }
             var age by remember { mutableStateOf(ageHours.toString()) }
             var limit by remember { mutableStateOf(dailyLimit.toString()) }
+            var waitMinutes by remember { mutableStateOf(discoveryMinutes.toString()) }
             var delay by remember { mutableStateOf(delaySeconds.toString()) }
             var skip by remember { mutableStateOf(skipOwn) }
             var linked by remember { mutableStateOf(alsoLike) }
             var liked by remember { mutableStateOf(onlyLiked) }
-            AlertDialogContent(title = { Text("自动评论") }, text = {
-                MomentsSettingsColumn {
-                    MomentsSection("基础设置", contentTopSpacing = 6.dp) {
-                        MomentsSingleChoice(listOf("黑名单", "白名单"), if (white) 1 else 0) { white = it == 1 }
-                        MomentsEntry(if (white) "配置白名单" else "配置黑名单",
-                            "已选 ${if (white) whites.size else blacks.size} 人") {
-                            showSettingsDialog(context) {
-                                ContactsSelector(title = "选择好友", contacts = WeDatabaseApi.getFriends(),
-                                    initialSelectedWxIds = if (white) whites else blacks, confirmLabel = "确定", onDismiss = onDismiss) { ids ->
-                                    if (white) whites = ids else blacks = ids; onDismiss()
+            AlertDialogContent(title = { MomentsTitle("自动评论") { AutoLikeMoments.showRecords(context) } }, text = {
+                MomentsPages(listOf("内容", "范围", "时间")) { page ->
+                    when (page) {
+                        0 -> {
+                            MomentsSection("评论内容", style = SettingsGroupStyle.Grouped) {
+                                MomentsEntry("全局排除词", if (blocked.isBlank()) "未设置" else "已设置", "命中后不发评论") {
+                                    showSettingsDialog(context) {
+                                        var draft by remember { mutableStateOf(blocked) }
+                                        AlertDialogContent(title = { Text("全局排除词") }, text = {
+                                            OutlinedTextField(draft, { draft = it.take(2000) }, label = { Text("逗号或换行分隔") },
+                                                modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 7)
+                                        }, dismissButton = { TextButton(onDismiss) { Text("取消") } },
+                                            confirmButton = { Button({ blocked = draft; onDismiss() }) { Text("确定") } })
+                                    }
+                                }
+                                MomentsEntry("场景评论", "${localRules.count { !it.isGeneral }} 个", "按列表顺序匹配") {
+                                    manageScenes(context, localRules) { localRules = it }
+                                }
+                                val general = localRules.firstOrNull { it.isGeneral }
+                                MomentsEntry("通用评论库", if (general == null) "未设置" else "${general.choices().size} 条",
+                                    "未命中场景时使用") {
+                                    if (general == null && localRules.size >= 50) {
+                                        showToast("最多 50 条规则，请先移除一个场景")
+                                        return@MomentsEntry
+                                    }
+                                    editRule(context, general ?: MomentsCommentRule(title = "通用评论库", matchAll = true), true) { updated ->
+                                        localRules = localRules.filterNot { it.isGeneral } + updated
+                                    }
+                                }
+                                if (general != null) MomentsSwitch("启用通用评论库", general.enabled) { enabled ->
+                                    localRules = localRules.map { if (it.id == general.id) it.copy(enabled = enabled) else it }
+                                }
+                                MomentsEntry("测试匹配", "预览", "预览命中结果，不发送评论") {
+                                    showSettingsDialog(context) {
+                                        var sample by remember { mutableStateOf("") }
+                                        AlertDialogContent(title = { Text("测试匹配") }, text = {
+                                            MomentsSettingsColumn {
+                                                OutlinedTextField(sample, { sample = it.take(3000) }, label = { Text("动态正文或分享标题") },
+                                                    modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
+                                                val match = MomentsCommentRule.evaluate(localRules, sample, blocked)
+                                                Text(match.details)
+                                                match.rule?.let {
+                                                    Text("可用 ${it.choices().size} 条 · 示例：${it.choices().first()}")
+                                                }
+                                            }
+                                        }, confirmButton = { Button(onDismiss) { Text("关闭") } })
+                                    }
                                 }
                             }
                         }
-                    }
-                    MomentsSection("评论内容", style = SettingsGroupStyle.Grouped) {
-                        MomentsEntry("全局排除词", if (blocked.isBlank()) "未设置" else "编辑", "优先于所有场景，命中后不使用通用库") {
-                            showSettingsDialog(context) {
-                                var draft by remember { mutableStateOf(blocked) }
-                                AlertDialogContent(title = { Text("全局排除词") }, text = {
-                                    OutlinedTextField(draft, { draft = it.take(2000) }, label = { Text("逗号或换行分隔") },
-                                        modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 7)
-                                }, dismissButton = { TextButton(onDismiss) { Text("取消") } },
-                                    confirmButton = { Button({ blocked = draft; onDismiss() }) { Text("确定") } })
-                            }
-                        }
-                        MomentsEntry("测试匹配", "预览", "仅测试文案，不发送、不计次数") {
-                            showSettingsDialog(context) {
-                                var sample by remember { mutableStateOf("") }
-                                AlertDialogContent(title = { Text("测试匹配") }, text = {
-                                    MomentsSettingsColumn {
-                                        OutlinedTextField(sample, { sample = it.take(3000) }, label = { Text("动态正文或分享标题") },
-                                            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
-                                        val match = MomentsCommentRule.evaluate(localRules, sample, blocked)
-                                        Text(match.details)
-                                        match.rule?.let {
-                                            Text("可用 ${it.choices().size} 条 · 示例：${it.choices().first()}")
+                        1 -> {
+                            MomentsSection("好友范围", style = SettingsGroupStyle.Grouped) {
+                                MomentsSingleChoice(listOf("黑名单", "白名单"), if (white) 1 else 0) { white = it == 1 }
+                                MomentsEntry(if (white) "配置白名单" else "配置黑名单",
+                                    "已选 ${if (white) whites.size else blacks.size} 人",
+                                    audienceHint(white, if (white) whites.size else blacks.size)) {
+                                    showSettingsDialog(context) {
+                                        ContactsSelector(title = "选择好友", contacts = WeDatabaseApi.getFriends(),
+                                            initialSelectedWxIds = if (white) whites else blacks, confirmLabel = "确定", onDismiss = onDismiss) { ids ->
+                                            if (white) whites = ids else blacks = ids; onDismiss()
                                         }
                                     }
-                                }, confirmButton = { Button(onDismiss) { Text("关闭") } })
+                                }
+                            }
+                            MomentsTypes(context, selectedTypes) { selectedTypes = it }
+                            MomentsSection("互动联动", style = SettingsGroupStyle.Grouped) {
+                                MomentsSwitch("已有本人评论时跳过", skip) { skip = it }
+                                MomentsSwitch("仅评论已点赞的动态", liked) { liked = it }
+                                if (!liked) MomentsSwitch("评论后再点赞", linked, description = "沿用点赞筛选和延迟") { linked = it }
                             }
                         }
-                        val general = localRules.firstOrNull { it.isGeneral }
-                        MomentsEntry("随机评论库", if (general == null) "未设置" else "${general.choices().size} 条",
-                            "未命中场景时使用") {
-                            editRule(context, general ?: MomentsCommentRule(title = "通用评论库", matchAll = true), true) { updated ->
-                                localRules = localRules.filterNot { it.isGeneral } + updated
-                            }
-                        }
-                        if (general != null) MomentsSwitch("启用通用评论库", general.enabled) { enabled ->
-                            localRules = localRules.map { if (it.id == general.id) it.copy(enabled = enabled) else it }
-                        }
-                        MomentsEntry("场景评论", "${localRules.count { !it.isGeneral }} 个", "按优先级匹配第一条启用规则") {
-                            manageScenes(context, localRules) { localRules = it }
-                        }
+                        else -> MomentsFrequency(context, from, until, { a, b -> from = a; until = b },
+                            age, { age = it }, limit, { limit = it }, delay, { delay = it }, false, waitMinutes) { waitMinutes = it }
                     }
-                    MomentsSection("内容筛选") { MomentsTypes(selectedTypes) { selectedTypes = it } }
-                    MomentsFrequency(context, from, until, { a, b -> from = a; until = b },
-                        age, { age = it }, limit, { limit = it }, delay, { delay = it }, false)
-                    MomentsSection("互动联动", style = SettingsGroupStyle.Grouped) {
-                        MomentsSwitch("已有本人评论时跳过", skip) { skip = it }
-                        MomentsSwitch("仅评论已点赞的动态", liked) { liked = it }
-                        MomentsSwitch("评论后同时点赞", linked, enabled = !liked, description = "沿用点赞筛选") { linked = it }
-                    }
-                    MomentsSection("互动记录") { MomentsEntry("自动互动记录", "查看") { AutoLikeMoments.showRecords(context) } }
                 }
             }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
                 Button(onClick = {
@@ -336,6 +399,9 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                         return@Button
                     }
                     generation.incrementAndGet()
+                    discovery.cancelAll()
+                    AutoLikeMoments.cancelLinkedLikes()
+                    discoveryMinutes = (waitMinutes.toIntOrNull() ?: 0).coerceIn(0, 1440)
                     exclusions = blocked.trim()
                     rulesJson = MomentsCommentRule.encode(localRules)
                     useWhitelist = white; whitelist = whites; blacklist = blacks; types = selectedTypes
@@ -400,16 +466,6 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                                         DropdownMenuItem(text = { Text("下移") }, onClick = { menu = false; move(rule.id, 1) },
                                             enabled = scenes.lastOrNull()?.id != rule.id)
                                         val preset = MomentsCommentRule.presetFor(rule)
-                                        if (preset != null) DropdownMenuItem(text = { Text("补充新版预设") }, onClick = {
-                                            menu = false
-                                            val merged = rule.supplement(preset)
-                                            showSettingsDialog(context) {
-                                                AlertDialogContent(title = { Text("补充「${rule.title}」？") }, text = {
-                                                    Text("合并内置触发词、排除词及评论。保留现有内容及开关。新增触发词可能扩大匹配范围，请检查后保存。")
-                                                }, dismissButton = { TextButton(onDismiss) { Text("取消") } },
-                                                    confirmButton = { Button({ replace(merged); onDismiss() }) { Text("补充") } })
-                                            }
-                                        })
                                         if (preset != null) DropdownMenuItem(text = { Text("恢复默认模板") }, onClick = {
                                             menu = false
                                             showSettingsDialog(context) {

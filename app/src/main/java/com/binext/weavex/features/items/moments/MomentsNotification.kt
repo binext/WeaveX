@@ -241,7 +241,8 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
             if (!eligible(account, event.actor, event.time)) return@enqueue
             val info = validInfo(account, event.snsId) ?: return@enqueue
             val owner = WeMomentsApi.getOwnerWxId(info).orEmpty()
-            if (FakeMomentsComments.isActive || FakeMomentsLikes.isActive) return@enqueue
+            // 只采信原生事件与入库列表都能匹配的条目。伪评论没有服务端 ID，伪赞没有时间戳。
+            if (event.time <= 0L) return@enqueue
             val obj = WeMomentsApi.readSnsObject(info) ?: return@enqueue
             if (obj.Username != owner) return@enqueue
             val likes = obj.LikeUserList.orEmpty()
@@ -364,12 +365,12 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                 val a = org.json.JSONArray(WePrefs.getStringOrDef(key, "[]"))
                 List(a.length()) { i ->
                     val o = a.optJSONObject(i)
-                    if (o == null) MomentsHistoryRow(0, "", "", "", "", "", "", "", a.optString(i))
+                    if (o == null) MomentsHistoryRow(0, "", "", "", "", "", "", "", a.optString(i), listOf(a.get(i).toString()))
                     else MomentsHistoryRow(o.optLong("time"), o.optString("actor"), o.optString("owner"), o.optString("action"),
-                        o.optString("status"), "", o.optString("snsId"), o.optString("summary"))
+                        o.optString("status"), "", o.optString("snsId"), o.optString("summary"), snapshots = listOf(o.toString()))
                 }
             }.getOrDefault(emptyList())
-        }, { WePrefs.remove(key) })
+        }, { selected -> synchronized(this) { removeHistorySnapshots(key, selected) } })
     }
 
     private fun editPolicy(context: ComponentActivity, name: String, original: Policy, independent: Boolean, save: (Policy?) -> Unit) {
