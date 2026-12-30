@@ -1,16 +1,8 @@
 package com.binext.weavex.features.items.moments
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
+import com.binext.weavex.ui.content.SettingsSlidingTabs
 import com.binext.weavex.ui.content.SettingsSurfaces
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -32,7 +24,6 @@ import com.binext.weavex.ui.content.SettingsValueEntry
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.CompactTimePickerDialog
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.style.WxPalette
 import com.binext.weavex.ui.utils.showSettingsDialog
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -70,26 +61,7 @@ internal fun MomentsTitle(title: String, records: () -> Unit) {
 internal fun MomentsPages(labels: List<String>, content: @Composable ColumnScope.(Int) -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(shape = RoundedCornerShape(14.dp), color = SettingsSurfaces.group()) {
-            Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 4.dp)) {
-                labels.forEachIndexed { i, label ->
-                    val active = i == page
-                    val interactions = remember { MutableInteractionSource() }
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(11.dp))
-                        .selectable(selected = active, role = Role.Tab, interactionSource = interactions, indication = null) {
-                            page = i
-                        }, contentAlignment = Alignment.Center) {
-                        Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(10.dp),
-                            color = if (active) SettingsSurfaces.card() else Color.Transparent,
-                            shadowElevation = if (active) 1.dp else 0.dp) {
-                            Text(label, modifier = Modifier.padding(vertical = 9.dp), textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.labelLarge, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                color = if (active) MaterialTheme.colorScheme.primary else SettingsSurfaces.secondary())
-                        }
-                    }
-                }
-            }
-        }
+        SettingsSlidingTabs(labels, page) { page = it }
         Box(Modifier.weight(1f)) {
             key(page) { MomentsSettingsColumn { content(page) } }
         }

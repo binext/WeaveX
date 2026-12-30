@@ -3,20 +3,12 @@ package com.binext.weavex.features.items.moments
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -26,9 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -40,6 +30,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.GlobalImageLoader
 import com.binext.weavex.ui.content.OutlinedTextField
+import com.binext.weavex.ui.content.SettingsSlidingTabs
 import com.binext.weavex.ui.content.SettingsSurfaces
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.style.WxPalette
@@ -111,34 +102,7 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("搜索好友、内容或原因") })
-                Surface(shape = RoundedCornerShape(12.dp), color = SettingsSurfaces.group()) {
-                    LazyRow(Modifier.fillMaxWidth().selectableGroup(), contentPadding = PaddingValues(horizontal = 3.dp)) {
-                        items(filters, key = { it }) { label ->
-                            val active = filter == label
-                            val interactions = remember { MutableInteractionSource() }
-                            val pressed by interactions.collectIsPressedAsState()
-                            val accent = MaterialTheme.colorScheme.primary
-                            val fill by animateColorAsState(when {
-                                active && pressed -> accent.copy(alpha = .80f)
-                                active -> accent
-                                pressed -> accent.copy(alpha = .12f)
-                                else -> Color.Transparent
-                            }, tween(if (pressed) 85 else 150), label = "HistoryFilterFill")
-                            Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .selectable(selected = active, role = Role.Tab, interactionSource = interactions, indication = null) { filter = label },
-                                contentAlignment = Alignment.Center) {
-                                Text(label, modifier = Modifier.padding(horizontal = 1.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(fill)
-                                    .padding(horizontal = 11.dp, vertical = 7.dp),
-                                    color = if (active) MaterialTheme.colorScheme.onPrimary else SettingsSurfaces.secondary(),
-                                    style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-                            }
-                        }
-                    }
-                }
+                SettingsSlidingTabs(filters, filters.indexOf(filter), scrollable = true) { filter = filters[it] }
                 if (!ready) Text("正在加载记录…")
                 else if (shown.isEmpty()) Text(if (query.isNotBlank()) "没有匹配的记录" else "暂无记录")
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = key(filter, query) { androidx.compose.foundation.lazy.rememberLazyListState() }) {
