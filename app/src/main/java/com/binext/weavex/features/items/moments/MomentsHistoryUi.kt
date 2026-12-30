@@ -91,12 +91,18 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
         val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
         val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
         val filters = if (interaction) MomentsHistoryFilter.interactionTabs else MomentsHistoryFilter.notificationTabs
-        val shown = remember(rows, contacts, query, filter) {
-            rows.filter { r ->
+        val searched = remember(rows, contacts, query) {
+            val term = query.trim()
+            if (term.isEmpty()) rows else rows.filter { r ->
                 val haystack = "${contacts[r.actor]?.name.orEmpty()} ${r.action} ${r.status} ${MomentsHistoryFilter.display(r.status)} ${r.reason} ${r.summary} ${r.legacy}"
-                val matched = MomentsHistoryFilter.matches(filter, r.action, r.status, interaction)
-                matched && (query.isBlank() || haystack.contains(query.trim(), ignoreCase = true))
+                haystack.contains(term, ignoreCase = true)
             }
+        }
+        val shown = remember(searched, filter, interaction) {
+            searched.filter { MomentsHistoryFilter.matches(filter, it.action, it.status, interaction) }
+        }
+        val groups = remember(shown) {
+            shown.groupBy { if (it.time > 0) dateFormat.format(Date(it.time)) else "历史记录" }
         }
         AlertDialogContent(title = { Text(title) }, fillHeight = true, text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -104,9 +110,8 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
                     placeholder = { Text("搜索好友、内容或原因") })
                 SettingsSlidingTabs(filters, filters.indexOf(filter), scrollable = true) { filter = filters[it] }
                 if (!ready) Text("正在加载记录…")
-                else if (shown.isEmpty()) Text(if (query.isNotBlank()) "没有匹配的记录" else "暂无记录")
+                else if (groups.isEmpty()) Text(if (query.isNotBlank()) "没有匹配的记录" else "暂无记录")
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = key(filter, query) { androidx.compose.foundation.lazy.rememberLazyListState() }) {
-                    val groups = shown.groupBy { if (it.time > 0) dateFormat.format(Date(it.time)) else "历史记录" }
                     groups.forEach { (day, group) ->
                         item { Text(day, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(top = 9.dp, bottom = 3.dp)) }
