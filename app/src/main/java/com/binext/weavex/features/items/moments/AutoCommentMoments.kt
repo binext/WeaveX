@@ -64,6 +64,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
     // 仅内存保留短时待确认：重启不补发评论或追加联动点赞。
     private data class Submitted(val owner: String, val text: String, val ownIds: Set<Int>, val expires: Long, val token: Long)
     private val submitted = LinkedHashMap<String, Submitted>()
+    private var exclusions by WePrefs.prefOption("moments_comment_exclusions", MomentsCommentRule.DEFAULT_EXCLUSIONS)
     private var rulesJson by WePrefs.prefOption("moments_comment_rules", "[]")
     private var useWhitelist by WePrefs.prefOption("moments_comment_use_whitelist", true)
     private var whitelist by WePrefs.prefOption("moments_comment_whitelist", emptySet())
@@ -198,9 +199,8 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
             return
         }
         val text = listOfNotNull(proto.contentDesc, proto.contentObj?.title).joinToString("\n")
-        val rule = MomentsCommentRule.select(MomentsCommentRule.decode(rulesJson), text) ?: run {
-            skip("未匹配评论规则"); return
-        }
+        val match = MomentsCommentRule.evaluate(MomentsCommentRule.decode(rulesJson), text, exclusions)
+        val rule = match.rule ?: run { skip(match.reason); return }
         val own = ownComments(info, account) ?: run { skip("本人评论状态未知"); return }
         if (skipOwn && own.isNotEmpty()) { skip("已有本人评论"); return }
         if (onlyLiked && !hasConfirmedLike(info, account)) {
@@ -250,11 +250,12 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
 
     override fun onClick(context: ComponentActivity) {
         showSettingsDialog(context) {
+            var blocked by remember { mutableStateOf(exclusions) }
             var localRules by remember { mutableStateOf(MomentsCommentRule.decode(rulesJson)) }
             var white by remember { mutableStateOf(useWhitelist) }
             var whites by remember { mutableStateOf(whitelist) }
             var blacks by remember { mutableStateOf(blacklist) }
-            var selectedTypes by remember { mutableStateOf(types) }
+            var selectedTypes by remember { mutableStateOf(MomentContentFilter.expand(types)) }
             var from by remember { mutableStateOf(start) }
             var until by remember { mutableStateOf(end) }
             var age by remember { mutableStateOf(ageHours.toString()) }
@@ -278,6 +279,32 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                         }
                     }
                     MomentsSection("评论内容", style = SettingsGroupStyle.Grouped) {
+                        MomentsEntry("全局排除词", if (blocked.isBlank()) "未设置" else "编辑", "优先于所有场景，命中后不使用通用库") {
+                            showSettingsDialog(context) {
+                                var draft by remember { mutableStateOf(blocked) }
+                                AlertDialogContent(title = { Text("全局排除词") }, text = {
+                                    OutlinedTextField(draft, { draft = it.take(2000) }, label = { Text("逗号或换行分隔") },
+                                        modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 7)
+                                }, dismissButton = { TextButton(onDismiss) { Text("取消") } },
+                                    confirmButton = { Button({ blocked = draft; onDismiss() }) { Text("确定") } })
+                            }
+                        }
+                        MomentsEntry("测试匹配", "预览", "仅测试文案，不发送、不计次数") {
+                            showSettingsDialog(context) {
+                                var sample by remember { mutableStateOf("") }
+                                AlertDialogContent(title = { Text("测试匹配") }, text = {
+                                    MomentsSettingsColumn {
+                                        OutlinedTextField(sample, { sample = it.take(3000) }, label = { Text("动态正文或分享标题") },
+                                            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5)
+                                        val match = MomentsCommentRule.evaluate(localRules, sample, blocked)
+                                        Text(match.details)
+                                        match.rule?.let {
+                                            Text("可用 ${it.choices().size} 条 · 示例：${it.choices().first()}")
+                                        }
+                                    }
+                                }, confirmButton = { Button(onDismiss) { Text("关闭") } })
+                            }
+                        }
                         val general = localRules.firstOrNull { it.isGeneral }
                         MomentsEntry("随机评论库", if (general == null) "未设置" else "${general.choices().size} 条",
                             "未命中场景时使用") {
@@ -309,6 +336,7 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                         return@Button
                     }
                     generation.incrementAndGet()
+                    exclusions = blocked.trim()
                     rulesJson = MomentsCommentRule.encode(localRules)
                     useWhitelist = white; whitelist = whites; blacklist = blacks; types = selectedTypes
                     start = from; end = until; ageHours = age.toIntOrNull() ?: 0; dailyLimit = limit.toIntOrNull() ?: 0
@@ -372,6 +400,16 @@ object AutoCommentMoments : ClickableFeature(), WeMomentsApi.PostStoredListener 
                                         DropdownMenuItem(text = { Text("下移") }, onClick = { menu = false; move(rule.id, 1) },
                                             enabled = scenes.lastOrNull()?.id != rule.id)
                                         val preset = MomentsCommentRule.presetFor(rule)
+                                        if (preset != null) DropdownMenuItem(text = { Text("补充新版预设") }, onClick = {
+                                            menu = false
+                                            val merged = rule.supplement(preset)
+                                            showSettingsDialog(context) {
+                                                AlertDialogContent(title = { Text("补充「${rule.title}」？") }, text = {
+                                                    Text("合并内置触发词、排除词及评论。保留现有内容及开关。新增触发词可能扩大匹配范围，请检查后保存。")
+                                                }, dismissButton = { TextButton(onDismiss) { Text("取消") } },
+                                                    confirmButton = { Button({ replace(merged); onDismiss() }) { Text("补充") } })
+                                            }
+                                        })
                                         if (preset != null) DropdownMenuItem(text = { Text("恢复默认模板") }, onClick = {
                                             menu = false
                                             showSettingsDialog(context) {

@@ -159,7 +159,7 @@ object AutoLikeMoments : AutoMomentsBase(),
             var optimistic by remember { mutableStateOf(optimisticEnabled) }
             var blocked by remember { mutableStateOf(blockedWords) }
             var allowed by remember { mutableStateOf(allowedWords) }
-            var types by remember { mutableStateOf(contentTypes) }
+            var types by remember { mutableStateOf(MomentContentFilter.expand(contentTypes)) }
             var start by remember { mutableStateOf(activeStart) }
             var end by remember { mutableStateOf(activeEnd) }
             var age by remember { mutableStateOf(maxAgeHours.toString()) }

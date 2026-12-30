@@ -2,8 +2,6 @@ package com.binext.weavex.features.items.moments
 
 import com.binext.weavex.features.api.net.models.protobuf.TimelineObjectProto
 import com.binext.weavex.preferences.WePrefs
-import h.Hchat.hooks.api.sns.SnsContentKind
-import h.Hchat.hooks.api.sns.SnsContentTypes
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -31,10 +29,7 @@ internal data class MomentsInteractionRules(
             if (created <= 0 || created > seconds) return "发布时间未知"
             if (seconds - created > ageHours * 3600L) return "超过有效期"
         }
-        if (types.isNotEmpty()) {
-            val raw = proto?.contentObj?.type ?: return "类型未知"
-            if (SnsContentTypes.classify(raw).name !in types) return "类型不匹配"
-        }
+        MomentContentFilter.mismatch(proto?.contentObj?.type, types)?.let { return it }
         val block = words(blocked)
         val allow = if (like) words(allowed) else emptyList()
         if (block.isNotEmpty() || allow.isNotEmpty()) {
@@ -47,7 +42,7 @@ internal data class MomentsInteractionRules(
     }
 
     companion object {
-        val typeOptions = SnsContentKind.entries
+        val typeOptions = MomentContentFilter.entries
         private fun parseTime(v: String): LocalTime? = runCatching {
             if (!Regex("[0-2]\\d:[0-5]\\d").matches(v)) return null
             LocalTime.parse(v)
