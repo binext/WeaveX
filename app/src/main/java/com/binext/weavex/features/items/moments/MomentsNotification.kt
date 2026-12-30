@@ -280,7 +280,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
             val created = obj.javaClass.getField("CreateTime").getInt(obj).toLong()
             if (!eligible(account, owner, created)) return@enqueue
             // 新动态对象还没有 SnsInfo。缺字段或类型有歧义时等正常入库。
-            val (style, preview, url) = syncedContent(obj, showText) ?: return@enqueue
+            val (style, preview, url) = syncedContent(obj) ?: return@enqueue
             val p = policy(owner)
             if (!active(account, token) || WeMomentsApi.receivedDelete(account, id)) return@enqueue
             knownPosts.put(account to id, owner)
@@ -288,11 +288,14 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
             // 同步包不一定带落地页。只选了网页和文章其中一项时，等完整数据入库再判断。
             if (style == 3 && url.isNullOrBlank() && (("LINK" in selected) != ("ARTICLE" in selected))) return@enqueue
             if (Kind.POST.name !in p.events || MomentContentFilter.mismatch(style, selected, url) != null) return@enqueue
-            publish(account, owner, Kind.POST, "post:$id", created, preview, id, owner, MomentContentFilter.classify(style, url).label)
+            // 通知栏是否展示正文由 publish 控制，记录摘要独立保存。
+            val summary = preview.replace(Regex("\\s+"), " ").take(100)
+                .ifBlank { MomentContentFilter.classify(style, url).label }
+            publish(account, owner, Kind.POST, "post:$id", created, preview, id, owner, summary)
         }
     }
 
-    private fun syncedContent(obj: SnsObject, withPreview: Boolean): Triple<Int, String, String?>? = runCatching {
+    private fun syncedContent(obj: SnsObject): Triple<Int, String, String?>? = runCatching {
         val desc = obj.javaClass.getField("ObjectDesc").get(obj) ?: return null
         val content = desc.javaClass.getField("f").get(desc) ?: return null
         val data = content.javaClass.getMethod("f").invoke(content) as? ByteArray ?: return null
@@ -313,7 +316,7 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                     if (url != null) return null
                     url = parser.nextText().trim()
                 }
-                "contentDesc" -> if (withPreview) preview = parser.nextText().trim().take(120)
+                "contentDesc" -> preview = parser.nextText().trim().take(120)
                 "contentStyle" -> {
                     if (style != null) return null
                     style = parser.nextText().trim().toIntOrNull() ?: return null
@@ -344,7 +347,8 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
                 pair.first
             }
             if (HideContacts.isHiddenNow(owner) || !active(account, token)) return@enqueue
-            publish(account, event.actor, kind, key, event.time, "", id, owner, "")
+            val summary = localSummary(account, id, owner)
+            publish(account, event.actor, kind, key, event.time, "", id, owner, summary)
         }
     }
 
@@ -628,18 +632,46 @@ object MomentsNotification : ClickableFeature(), WeMomentsApi.PostStoredListener
         }
     }
 
+    private fun localSummary(account: String, id: Long, owner: String): String = runCatching {
+        if (account != WeApi.selfWxId || owner.isBlank() || HideContacts.isHiddenNow(owner)) return ""
+        val info = WeMomentsApi.getSnsInfoBySnsId(id) ?: return ""
+        if (WeMomentsApi.getOwnerWxId(info) != owner || WeMomentsApi.getSnsNumericId(info) != id ||
+            WeMomentsApi.isAd(info) || account != WeApi.selfWxId) return ""
+        WeMomentsApi.momentSummary(info).takeUnless { it == "动态内容不可用" }.orEmpty()
+    }.getOrDefault("")
+
+    // 旧通知可能只有类型，删除通知也可能缺少摘要。按动态复用查询，保留原始快照供筛选清空。
+    private fun fillSummaries(account: String, rows: List<MomentsHistoryRow>): List<MomentsHistoryRow> {
+        val labels = MomentContentFilter.entries.map { it.label }.toSet()
+        fun hasSummary(text: String) = text.isNotBlank() && text !in labels && text != "动态内容不可用"
+        val summaries = mutableMapOf<Pair<String, Long>, String>()
+        for (row in rows) {
+            val id = row.id ?: continue
+            if (hasSummary(row.summary)) {
+                summaries.putIfAbsent(row.owner to id, row.summary)
+            }
+        }
+        return rows.map { row ->
+            val id = row.id ?: return@map row
+            if (hasSummary(row.summary)) return@map row
+            val summary = summaries.getOrPut(row.owner to id) { localSummary(account, id, row.owner) }
+            if (summary.isBlank()) row else row.copy(summary = summary)
+        }
+    }
+
     private fun showRecords(context: ComponentActivity) {
         val account = WeApi.selfWxId
         val key = "moments_notification_records_$account"
         showMomentsHistory(context, "通知记录", account, false, {
             runCatching {
                 val a = org.json.JSONArray(WePrefs.getStringOrDef(key, "[]"))
-                List(a.length()) { i ->
+                val rows = List(a.length()) { i ->
                     val o = a.optJSONObject(i)
                     if (o == null) MomentsHistoryRow(0, "", "", "", "", "", "", "", a.optString(i), listOf(a.get(i).toString()))
                     else MomentsHistoryRow(o.optLong("time"), o.optString("actor"), o.optString("owner"), o.optString("action"),
                         o.optString("status"), "", o.optString("snsId"), o.optString("summary"), snapshots = listOf(o.toString()))
                 }
+                fillSummaries(account, rows)
             }.getOrDefault(emptyList())
         }, { selected -> synchronized(this) { removeHistorySnapshots(key, selected) } })
     }
