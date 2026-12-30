@@ -795,6 +795,9 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }
     }
 
+    internal fun deletedPostEvent(envelope: Any?, snsId: Long): InteractionEvent? =
+        envelope?.let { interactionEvent(it, 11) }?.takeIf { it.snsId == snsId }
+
     private fun observeSync3240() {
         if (!methodSyncedPost.isPlaceholder) methodSyncedPost.hookBefore {
             if (interactionListeners.isEmpty()) return@hookBefore
@@ -805,7 +808,7 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
                 runCatching { listener.onSyncedPost(obj) }.onFailure { WeLogger.w(TAG, "新动态同步回调失败", it) }
             }
         }
-        // 只在原生处理返回后读取删除动作，不改写结果，不将列表缺失视为删除。
+        // 原生处理或防撤回确认成功后再分发，不将列表缺失视为删除。
         for ((method, type) in listOf(methodDeletedPost to 11, methodDeletedComment to 9)) {
             if (method.isPlaceholder) continue
             method.hookAfter {
@@ -1318,7 +1321,7 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         execSql: Method,
     ): Boolean {
         val storage = methodGetSnsInfoStorage.method.invoke(null) ?: return false
-        // 微信 8.0.80 的 SnsInfoStorage.d 持有当前朋友圈库的 r2 实例。
+        // SnsInfoStorage.d 持有当前朋友圈库，8.0.80 为 r2，8.0.81 为 q2。
         val db = storage.reflekt().firstFieldOrNull {
             name = "d"
             type(execSql.declaringClass)
