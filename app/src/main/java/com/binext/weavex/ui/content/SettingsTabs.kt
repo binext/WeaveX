@@ -4,6 +4,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -19,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -60,7 +65,9 @@ fun SettingsTabs(
                 labels.forEachIndexed { index, label ->
                     val selected = index == selectedIndex
                     val interactions = remember { MutableInteractionSource() }
-                    val pressed by interactions.collectIsPressedAsState()
+                    val interactionPressed by interactions.collectIsPressedAsState()
+                    var touchPressed by remember { mutableStateOf(false) }
+                    val pressed = touchPressed || interactionPressed
                     val selectionAlpha by animateFloatAsState(
                         if (selected) 1f else 0f, tween(140), label = "TabSelection",
                     )
@@ -78,6 +85,18 @@ fun SettingsTabs(
                         Modifier.then(if (scrollable) Modifier.widthIn(min = 48.dp) else Modifier.weight(1f))
                             .heightIn(min = 48.dp)
                             .onPlaced { bounds[index] = IntRect(it.positionInParent().round(), it.size) }
+                            // 直接观察触摸以统一按压反馈，点击和手势取消仍交给 selectable。
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(pass = PointerEventPass.Initial)
+                                    touchPressed = true
+                                    try {
+                                        waitForUpOrCancellation()
+                                    } finally {
+                                        touchPressed = false
+                                    }
+                                }
+                            }
                             .selectable(selected, interactionSource = interactions,
                                 indication = null, role = Role.Tab) { if (!selected) onSelect(index) },
                         contentAlignment = Alignment.Center,

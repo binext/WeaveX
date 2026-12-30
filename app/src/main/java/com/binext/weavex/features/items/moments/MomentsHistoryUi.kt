@@ -101,8 +101,13 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
         val shown = remember(searched, filter, interaction) {
             searched.filter { MomentsHistoryFilter.matches(filter, it.action, it.status, interaction) }
         }
-        val groups = remember(shown) {
-            shown.groupBy { if (it.time > 0) dateFormat.format(Date(it.time)) else "历史记录" }
+        val dayLabels = remember(rows, dateFormat) {
+            rows.asSequence().map { it.time }.distinct().associateWith {
+                if (it > 0) dateFormat.format(Date(it)) else "历史记录"
+            }
+        }
+        val groups = remember(shown, dayLabels) {
+            shown.groupBy { dayLabels.getValue(it.time) }
         }
         AlertDialogContent(title = { Text(title) }, fillHeight = true, text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
