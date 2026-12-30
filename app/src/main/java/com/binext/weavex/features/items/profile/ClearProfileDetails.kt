@@ -1,4 +1,4 @@
-package com.binext.weavex.features.items.entertain
+package com.binext.weavex.features.items.profile
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
@@ -17,7 +17,7 @@ import com.binext.weavex.ui.utils.showComposeDialog
 import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.WeLogger
 
-@Feature(name = "清空资料信息", categories = ["娱乐"], description = "清空当前用户的地区与性别等资料信息")
+@Feature(name = "清空资料信息", categories = ["个人资料"], description = "清空当前用户的地区与性别等资料信息")
 object ClearProfileDetails : ClickableFeature() {
 
     private const val TAG = "ClearProfileDetails"

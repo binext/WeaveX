@@ -198,6 +198,7 @@
 * [设置微信昵称](features/profile/set-profile-nickname.md)
 * [上传透明头像](features/profile/upload-transparent-avatars.md)
 * [移除个性签名限制](features/profile/remove-signature-limits.md)
+* [清空资料信息](features/profile/clear-profile-details.md)
 
 ## 脚本引擎
 
@@ -231,7 +232,6 @@
 ## 娱乐
 
 * [分类概览](features/entertain/README.md)
-* [清空资料信息](features/entertain/clear-profile-details.md)
 * [防止封号](features/entertain/troll-ban.md)
 
 ## 彩蛋
