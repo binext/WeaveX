@@ -30,7 +30,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.GlobalImageLoader
 import com.binext.weavex.ui.content.OutlinedTextField
-import com.binext.weavex.ui.content.SettingsSlidingTabs
+import com.binext.weavex.ui.content.SettingsTabs
 import com.binext.weavex.ui.content.SettingsSurfaces
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.style.WxPalette
@@ -108,7 +108,7 @@ internal fun showMomentsHistory(context: ComponentActivity, title: String, accou
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(query, { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
                     placeholder = { Text("搜索好友、内容或原因") })
-                SettingsSlidingTabs(filters, filters.indexOf(filter), scrollable = true) { filter = filters[it] }
+                SettingsTabs(filters, filters.indexOf(filter), scrollable = true) { filter = filters[it] }
                 if (!ready) Text("正在加载记录…")
                 else if (groups.isEmpty()) Text(if (query.isNotBlank()) "没有匹配的记录" else "暂无记录")
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = key(filter, query) { androidx.compose.foundation.lazy.rememberLazyListState() }) {

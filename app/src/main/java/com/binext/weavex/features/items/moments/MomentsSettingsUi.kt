@@ -1,11 +1,8 @@
 package com.binext.weavex.features.items.moments
 
 import androidx.activity.ComponentActivity
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
-import com.binext.weavex.ui.content.SettingsSlidingTabs
+import com.binext.weavex.ui.content.SettingsTabs
 import com.binext.weavex.ui.content.SettingsSurfaces
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -64,17 +61,8 @@ internal fun MomentsTitle(title: String, records: () -> Unit) {
 internal fun MomentsPages(labels: List<String>, content: @Composable ColumnScope.(Int) -> Unit) {
     var page by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsSlidingTabs(labels, page) { page = it }
-        val opacity = remember { Animatable(1f) }
-        var previousPage by remember { mutableIntStateOf(page) }
-        LaunchedEffect(page) {
-            if (previousPage != page) {
-                previousPage = page
-                opacity.snapTo(0.35f)
-                opacity.animateTo(1f, tween(140))
-            }
-        }
-        Box(Modifier.weight(1f).graphicsLayer { alpha = opacity.value }) {
+        SettingsTabs(labels, page) { page = it }
+        Box(Modifier.weight(1f)) {
             key(page) { MomentsSettingsColumn { content(page) } }
         }
     }
