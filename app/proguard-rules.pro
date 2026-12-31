@@ -102,7 +102,6 @@
 # 迁移引入的反射/DexKit 相关库
 -dontwarn io.github.skylot.jadx.**
 -dontwarn com.android.tools.smali.**
--dontwarn com.github.REAndroid.**
 -dontwarn org.jf.dexlib2.**
 -dontwarn dev.rikka.ndk.thirdparty.**
 -keep class com.highcapable.kavaref.** { *; }
