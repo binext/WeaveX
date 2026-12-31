@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
-@Feature(name = "检测单向删除好友", categories = ["联系人与群组"], description = "批量扫描全部好友, 检测是否被对方单向删除")
+@Feature(name = "检测单向删除好友", categories = ["联系人"], description = "批量扫描全部好友, 检测是否被对方单向删除")
 object DetectDeletedFriends : ClickableFeature() {
 
     override val noSwitchWidget = true

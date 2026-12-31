@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
  */
 @Feature(
     name = "群管理命令",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "在群里发「#踢 @昵称 / #警告 @昵称 / #拉黑 @昵称 / #白名单 @昵称 / #查 @昵称」直接管理成员，协管发的指令由我执行"
 )
 object GroupAdminCommand : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {

@@ -40,7 +40,7 @@ import kotlinx.serialization.json.Json
  */
 @Feature(
     name = "群内屏蔽指定成员",
-    categories = ["聊天"],
+    categories = ["群聊"],
     description = "只屏蔽指定群里某些成员的消息，本机生效、对方无感；支持完全隐藏与静默（可在日志里回看）两种模式",
 )
 object GroupMemberBlock : ClickableFeature(), WeDatabaseListenerApi.IInsertFilter {

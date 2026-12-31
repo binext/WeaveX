@@ -6,7 +6,7 @@ import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.utils.WeLogger
 
-@Feature(name = "移除消息批量转发限制", categories = ["联系人与群组"], description = "移除消息多选目标的 9 个数量限制")
+@Feature(name = "移除消息批量转发限制", categories = ["聊天"], description = "移除消息多选目标的 9 个数量限制")
 object RemoveMessageBatchForwardLimit : SwitchFeature() {
 
     private const val TAG = "RemoveMessageBatchForwardLimit"

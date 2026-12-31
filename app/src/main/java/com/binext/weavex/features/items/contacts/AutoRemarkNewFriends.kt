@@ -38,7 +38,7 @@ import com.binext.weavex.utils.formatEpoch
 
 @Feature(
     name = "添加自动备注",
-    categories = ["联系人与群组"],
+    categories = ["联系人"],
     description = "添加好友时自动备注"
 )
 object AutoRemarkNewFriends : ClickableFeature() {

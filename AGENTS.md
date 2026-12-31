@@ -19,8 +19,8 @@
 - `app/` — main Android module, entrypoints, hooks, UI, native Rust lib
 - `libs/common/annotation-scanner/` — KSP annotation processor (`@Feature` scanner)
 - `libs/common/libxposed-api/` — compileOnly LibXposed API interface stubs (compileOnly since they are provided by user's Xposed framework)
-- `libs/common/bsh/` — BeanShell interpreter with snapshot serialization (`BshSnapshot`, `BshSnapshotHelper`)
-- `libs/common/reflekt/` — submodule: reflection utility library (`com.Johnny.reflekt`)
+- `app/src/main/java/bsh/` — BeanShell interpreter with snapshot serialization (`BshSnapshot`, `BshSnapshotHelper`)
+- `libs/common/reflekt/` — in-tree reflection utility library
 - `libs/common/stubs/` — compileOnly stubs for WeChat and Android hidden classes
 - `buildSrc/` — custom Gradle tasks: `GenerateMethodHashesTask` (`IResolveDex` `resolveDex` method MD5 cache), `ConfigureCargoTask` (Rust NDK linker config)
 
@@ -45,8 +45,6 @@
 - Process targeting via `TargetProcesses`: override `startup()` to check
   `TargetProcesses.isInMain` / `TargetProcesses.currentType`. Default: main process only.
 - No unit tests — manual testing on real WeChat only
-- If `JsApiExposer` (`hooks/items/scripting_js/JsApiExposer.kt`) is modified, keep `globals.d.ts` in
-  the same directory in sync — it's the TypeScript type declaration for the JS scripting API
 - NEVER wrap `hookBefore` and `hookAfter` in a `try-catch`/`runCatching` block. They should NOT fail. If they fail, then it's the module developer's problem.
 - Use `WePrefs.Companion.prefOption` delegates to declare & use preference items easily.
 

@@ -11,7 +11,7 @@ import com.binext.weavex.utils.HookParam
 
 @Feature(
     name = "解除群成员昵称长度限制",
-    categories = ["聊天"],
+    categories = ["群聊"],
     description = "移除微信为群成员昵称设置的固定最大宽度, 让昵称尽可能使用消息区域的可用空间"
 )
 object RemoveGroupMemberNicknameLengthLimit : SwitchFeature(),

@@ -41,7 +41,7 @@ import com.binext.weavex.utils.collections.LruCache
 import com.binext.weavex.utils.unreachable
 import kotlin.math.roundToInt
 
-@Feature(name = "显示群成员身份", categories = ["聊天"], description = "在群聊中显示群成员的身份: 群主, 管理员, 成员")
+@Feature(name = "显示群成员身份", categories = ["群聊"], description = "在群聊中显示群成员的身份: 群主, 管理员, 成员")
 object DisplayGroupMemberRoles : ClickableFeature(), IResolveDex,
     WeChatMessageViewApi.ICreateViewListener {
 

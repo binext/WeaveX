@@ -25,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 @Feature(
     name = "群聊备注优先显示",
-    categories = ["聊天"],
+    categories = ["群聊"],
     description = "会话列表里的群聊优先显示你设置的「群备注」，没有备注时照常显示群名",
 )
 object GroupRemarkTitle : SwitchFeature(), IResolveDex {

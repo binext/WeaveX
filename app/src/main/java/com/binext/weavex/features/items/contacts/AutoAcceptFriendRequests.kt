@@ -63,7 +63,7 @@ import kotlin.random.Random
 @SuppressLint("SetTextI18n")
 @Feature(
     name = "自动同意好友申请",
-    categories = ["联系人与群组"],
+    categories = ["联系人"],
     description = "自动同意好友申请，支持延迟设置、自动发送欢迎语、黑名单过滤"
 )
 object AutoAcceptFriendRequests : ClickableFeature(), IResolveDex,

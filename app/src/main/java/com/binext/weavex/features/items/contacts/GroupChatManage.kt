@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
  */
 @Feature(
     name = "群聊管理",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "群配置中心：进退群提醒、关键词踢人、进群自动移出、群广告清理、群签到，可一键应用到所有群"
 )
 object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInfoProvider {

@@ -41,7 +41,7 @@ import org.json.JSONObject
  */
 @Feature(
     name = "群邀请统计",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "统计每个群里谁邀请了多少人，可指定群查看排行榜，用于运营考核"
 )
 object GroupInviteStats : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {

@@ -177,8 +177,7 @@ private fun HideContacts.installMultiTalkHooks() {
  * Pulls (chatroom, inviter) out of a `MultiTalkGroup`.
  *
  * Both `com.tencent.mm.modeltalkroom.MultiTalkGroup` and `MultiTalkGroupMember` keep their real
- * names, but their fields are obfuscated, so we go by declared type and position — the same
- * approach SplitGroupCall already uses for `ILinkMember`:
+ * names, but their fields are obfuscated, so the lookup uses declared type and position.
  *
  * - MultiTalkGroup  String fields: [?, ?, chatroom, ?]  -> index 2; the only List field is members
  * - MultiTalkGroupMember String fields: [username, inviterUsername] -> [0], [1]

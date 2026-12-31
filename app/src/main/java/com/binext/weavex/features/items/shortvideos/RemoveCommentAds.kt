@@ -15,7 +15,7 @@ import java.util.WeakHashMap
 
 @Feature(
     name = "移除评论区广告",
-    categories = ["公众号"],
+    categories = ["公众号与视频号"],
     description = "隐藏视频号评论区中的广告卡片"
 )
 object RemoveCommentAds : SwitchFeature(), IResolveDex {

@@ -182,7 +182,6 @@ android {
         resources.merges += listOf(
             "META-INF/io.netty.versions.properties",
             "META-INF/xposed/*",
-            "org/mozilla/javascript/**"
         )
     }
 
@@ -254,19 +253,6 @@ androidComponents {
             EmbedErudaTask::getOutputDir
         )
 
-//        val embedMonetAssets = tasks.register<EmbedMonetAssetsTask>("embedMonetAssets$variantName") {
-//            group = "wekit"
-//            description = "Embed Monet overlay templates/tables as byte-array constants for $variantName"
-//
-//            inputDir.set(layout.projectDirectory.dir("embedded/monet"))
-//            outputDir.set(layout.buildDirectory.dir("generated/source/monet/${variant.name}"))
-//            namespace.set(libs.versions.namespace.get())
-//        }
-//
-//        kotlinSources.addGeneratedSourceDirectory(
-//            embedMonetAssets,
-//            EmbedMonetAssetsTask::outputDir
-//        )
     }
 }
 
@@ -338,9 +324,6 @@ dependencies {
     implementation("io.github.billywei01:fastkv:3.0.1")
     implementation("com.google.flatbuffers:flatbuffers-java:23.5.26")
     implementation("dev.rikka.ndk.thirdparty:cxx:1.2.0")
-    // 内置 ARSCLib：JitPack 在该构件上经常 30s+ 才响应，CI 里会直接判成 Could not find。
-    // 该库无传递依赖（POM 只有自身坐标），内置后构建可复现。升级时手动替换 jar 即可。
-    implementation(files("libs/ARSCLib-V1.3.8.jar"))
     implementation("io.github.skylot:jadx-dex-input:1.5.5") {
         exclude(group = "com.google.guava", module = "guava")
     }
@@ -363,10 +346,6 @@ dependencies {
     implementation(project(":libs:common:reflekt"))
     implementation(libs.libsu.core)
     implementation(libs.dexmaker)
-//    implementation(libs.arsclib)
-//    implementation(libs.apksig)
-//    implementation(libs.bouncycastle.prov)
-//    implementation(libs.bouncycastle.pkix)
     @Suppress("AvoidDuplicateDependencies")
     implementation(project(":libs:common:annotation-scanner"))
     @Suppress("AvoidDuplicateDependencies")

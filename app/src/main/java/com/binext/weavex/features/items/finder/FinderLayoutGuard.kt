@@ -15,7 +15,7 @@ import com.binext.weavex.utils.WeLogger
  */
 @Feature(
     name = "视频号崩溃防御",
-    categories = ["视频号"],
+    categories = ["公众号与视频号"],
     description = "修复视频号翻评论时 StaticLayout 收到负宽度导致的崩溃（Layout: -42 < 0）"
 )
 object FinderLayoutGuard : SwitchFeature() {

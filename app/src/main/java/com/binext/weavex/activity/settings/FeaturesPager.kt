@@ -27,21 +27,12 @@ import com.composables.icons.materialsymbols.outlined.Arrow_back
 import com.composables.icons.materialsymbols.outlined.Close
 import com.composables.icons.materialsymbols.outlined.Search
 import com.binext.weavex.features.core.SwitchFeature
-import com.binext.weavex.features.items.easter_egg.AprilFools
-import com.binext.weavex.features.items.easter_egg.isAprilFools
 import com.binext.weavex.preferences.WePrefs
-import com.binext.weavex.utils.android.showToastSuspend
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import com.binext.weavex.ui.content.SearchField
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.time.LocalDate
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,8 +88,6 @@ internal val CATEGORY_COLORS = listOf(
 
 @Composable
 fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true) {
-    val showAprilFools = remember { LocalDate.now().isAprilFools }
-
     val queryState = rememberTextFieldState()
     val query = queryState.text.toString()
     val searching = query.isNotBlank()
@@ -191,25 +180,6 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
         if (searching) {
             featureSearchResults(searchGroups, switchStates, onOpenCategory)
         } else {
-            if (showAprilFools) {
-                item {
-                    Card(
-                        modifier = Modifier
-                            .padding(top = 12.dp)
-                            .fillMaxWidth()
-                    ) {
-                        ArrowPreference(
-                            title = "🏳",
-                            summary = "投降喵投降喵",
-                            onClick = {
-                                WePrefs.putBool(AprilFools.KEY_SURRENDER, true)
-                                CoroutineScope(Dispatchers.Main).launch { showToastSuspend("重启生效") }
-                            },
-                        )
-                    }
-                }
-            }
-
             // 分类列表：一张白卡内多行 + 细分隔线（iOS 分组列表）
             item {
                 val shape = RoundedCornerShape(WxPalette.CardRadius)
@@ -333,10 +303,13 @@ fun CategoryDetailScreen(
     onBack: () -> Unit,
     onOpenHiddenContactsDiagnostics: () -> Unit,
 ) {
-    val items = remember(categoryName) {
+    val registeredItems = remember(categoryName) {
         // 当前微信版本已不支持的功能不进列表（隐藏，而不是显示「失效」）
         VisibleHookItems
             .filter { categoryName in it.categories && it.unavailableReason == null }
+    }
+    val items = remember(categoryName, registeredItems) {
+        FeatureDisplayOrder.sort(categoryName, registeredItems)
     }
     val switchStates = remember(categoryName) {
         mutableStateMapOf<String, Boolean>().apply {
@@ -358,7 +331,7 @@ fun CategoryDetailScreen(
     fun applyMasterSwitch(next: Boolean) {
         masterEnabled = next
         Preferences.hiddenContactsMasterEnabled = next
-        items.filterIsInstance<SwitchFeature>().forEach { feature ->
+        registeredItems.filterIsInstance<SwitchFeature>().forEach { feature ->
             feature.isEnabled = next && WePrefs.getBoolOrFalse(feature.name)
         }
         syncFromRuntime()

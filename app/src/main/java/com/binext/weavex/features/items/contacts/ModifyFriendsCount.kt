@@ -37,7 +37,7 @@ import com.binext.weavex.utils.WeLogger
 
 @Feature(
     name = "修改好友数量",
-    categories = ["联系人与群组"],
+    categories = ["联系人"],
     description = "修改联系人页显示的好友数量，不会改变实际联系人数据"
 )
 object ModifyFriendsCount : ClickableFeature() {

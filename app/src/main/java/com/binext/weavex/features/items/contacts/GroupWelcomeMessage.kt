@@ -65,7 +65,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @Feature(
     name = "入群欢迎语",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "新成员入群时自动发送欢迎语, 支持 {nickname} / {group} 变量、白名单群与延迟发送"
 )
 object GroupWelcomeMessage : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {

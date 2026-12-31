@@ -91,8 +91,8 @@ import java.lang.reflect.Modifier as JavaModifier
 
 @Feature(
     name = "隐藏联系人",
-    // 双分类：密友功能（设置列表最后一项，隐蔽入口）与联系人与群组（原入口）。
-    categories = ["联系人与群组", "密友功能"],
+    // 双分类：密友功能（设置列表最后一项，隐蔽入口）与联系人。
+    categories = ["联系人", "密友功能"],
     description = "隐藏指定的联系人"
 )
 object HideContacts : ClickableFeature(), IResolveDex, WeChatInputBarApi.IInputBarListener,

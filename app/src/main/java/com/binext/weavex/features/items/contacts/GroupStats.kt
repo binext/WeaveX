@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
  */
 @Feature(
     name = "群活跃统计",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "统计群消息量、活跃成员、发言排行与进退群数量"
 )
 object GroupStats : ClickableFeature() {
