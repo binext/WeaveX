@@ -253,19 +253,6 @@ androidComponents {
             EmbedErudaTask::getOutputDir
         )
 
-//        val embedMonetAssets = tasks.register<EmbedMonetAssetsTask>("embedMonetAssets$variantName") {
-//            group = "wekit"
-//            description = "Embed Monet overlay templates/tables as byte-array constants for $variantName"
-//
-//            inputDir.set(layout.projectDirectory.dir("embedded/monet"))
-//            outputDir.set(layout.buildDirectory.dir("generated/source/monet/${variant.name}"))
-//            namespace.set(libs.versions.namespace.get())
-//        }
-//
-//        kotlinSources.addGeneratedSourceDirectory(
-//            embedMonetAssets,
-//            EmbedMonetAssetsTask::outputDir
-//        )
     }
 }
 
