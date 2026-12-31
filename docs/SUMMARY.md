@@ -28,12 +28,9 @@
 * [禁用消息折叠](features/chat/disable-message-collapsing.md)
 * [禁用置顶聊天折叠](features/chat/disable-pinned-chats-collapsing.md)
 * [禁止上传正在输入状态](features/chat/disable-typing-status-uploading.md)
-* [显示群成员实名尾字](features/chat/display-group-member-real-names-last-char.md)
-* [显示群成员身份](features/chat/display-group-member-roles.md)
 * [显示消息详情](features/chat/display-message-details.md)
 * [显示消息时间](features/chat/message-time-enhancements.md)
 * [表情游戏控制](features/chat/emoji-game-control.md)
-* [爆破群成员实名首字](features/chat/exploit-group-member-real-names-first-char.md)
 * [伪造聊天记录消息](features/chat/fabricate-chat-history-message.md)
 * [伪装语音时长](features/chat/fake-voice-duration.md)
 * [转发收藏语音](features/chat/forward-favorite-voices.md)
@@ -55,31 +52,22 @@
 * [显隐全部对话](features/chat/toggle-all-conversations-visibility.md)
 * [虚拟视频通话](features/chat/virtual-voip-video.md)
 * [消息截图](features/chat/message-screenshot.md)
+* [移除消息批量转发限制](features/contacts/remove-message-batch-forward-limit.md)
+* [聊天输入栏菜单](features/chat_input_bar_menu/README.md)
 
-## 聊天输入栏菜单
-
-* [分类概览](features/chat_input_bar_menu/README.md)
-
-## 首页右上角菜单
-
-* [分类概览](features/home_screen_menu/README.md)
-
-## 音视频通话
-
-* [分类概览](features/voip/README.md)
-
-## 联系人与群组
+## 联系人
 
 * [分类概览](features/contacts/README.md)
 * [自定义好友本地头像](features/contacts/custom-local-friend-avatars.md)
 * [检测单向删除好友](features/contacts/detect-deleted-friends.md)
-* [查看群成员消息历史](features/contacts/display-group-member-messages.md)
 * [显示隐藏朋友设置项](features/contacts/display-hidden-contact-settings.md)
 * [隐藏联系人](features/contacts/hide-contacts.md)
-* [退群监控](features/contacts/group-chat-manage.md)
-* [移除消息批量转发限制](features/contacts/remove-message-batch-forward-limit.md)
-* [圆角头像](features/contacts/round-avatars.md)
 * [显示微信 ID](features/contacts/show-wx-id-in-contact-details.md)
+
+## 群聊
+
+* [分类概览](features/contacts/groups.md)
+* [查看群成员消息历史](features/contacts/display-group-member-messages.md)
 * [群聊管理](features/contacts/group-chat-manage.md)
 * [进群自动移出](features/contacts/group-auto-kick.md)
 * [群广告清理](features/contacts/group-ad-kick.md)
@@ -89,11 +77,9 @@
 * [群签到](features/contacts/group-check-in.md)
 * [群活跃统计](features/contacts/group-stats.md)
 * [群成员导出](features/contacts/group-member-export.md)
-
-## 批量操作
-
-* [分类概览](features/batch/README.md)
-* [通讯录导出](features/batch/contact-export.md)
+* [显示群成员实名尾字](features/chat/display-group-member-real-names-last-char.md)
+* [显示群成员身份](features/chat/display-group-member-roles.md)
+* [爆破群成员实名首字](features/chat/exploit-group-member-real-names-first-char.md)
 
 ## 朋友圈
 
@@ -116,6 +102,36 @@
 * [修改转账显示余额](features/payment/modify-transfer-wallet-balance-display.md)
 * [修改显示余额](features/payment/modify-wallet-balance-display.md)
 
+## 公众号与视频号
+
+* [公众号](features/official_accounts/README.md)
+* [允许公众号网页多开](features/official_accounts/use-multi-webview-for-official-accounts.md)
+* [恢复旧版公众号列表](features/official_accounts/use-legacy-official-accounts-view.md)
+* [视频号](features/shortvideos/README.md)
+* [禁用评论长度限制](features/shortvideos/disable-comment-size-limit.md)
+* [下载媒体](features/shortvideos/download-media.md)
+
+## 小程序
+
+* [分类概览](features/miniapps/README.md)
+* [移除嵌入广告](features/miniapps/remove-embedded-ads.md)
+* [移除开屏广告](features/miniapps/remove-splash-ads.md)
+* [移除视频广告](features/miniapps/remove-video-ads.md)
+* [去除菜单限制](features/miniapps/remove-menu-limits.md)
+* [伪装宿主版本](features/miniapps/spoof-host-version.md)
+* [跳过启动页面](features/miniapps/skip-splash.md)
+
+## 音视频通话
+
+* [分类概览](features/voip/README.md)
+
+## 通知
+
+* [分类概览](features/notifications/README.md)
+* [通知进化](features/notifications/notifications-evolved.md)
+* [消息语音播报](features/notifications/tts-announce.md)
+* [通知免打扰](features/notifications/notify-quiet.md)
+
 ## 界面美化
 
 * [分类概览](features/beautify/README.md)
@@ -128,6 +144,24 @@
 * [DPI 修改](features/beautify/custom-dpi.md)
 * [隐藏主页下滑「最近」页](features/beautify/hide-home-screen-swipe-down-page.md)
 * [隐藏其他设备横幅](features/beautify/hide-other-devices-banner.md)
+* [圆角头像](features/contacts/round-avatars.md)
+
+## 个人资料
+
+* [分类概览](features/profile/README.md)
+* [设置微信昵称](features/profile/set-profile-nickname.md)
+* [上传透明头像](features/profile/upload-transparent-avatars.md)
+* [移除个性签名限制](features/profile/remove-signature-limits.md)
+* [清空资料信息](features/profile/clear-profile-details.md)
+
+## 首页右上角菜单
+
+* [分类概览](features/home_screen_menu/README.md)
+
+## 批量操作
+
+* [分类概览](features/batch/README.md)
+* [通讯录导出](features/batch/contact-export.md)
 
 ## 系统与隐私
 
@@ -158,48 +192,6 @@
 * [环境伪装](features/system/spoof-environment.md)
 * [恢复旧版「我」界面卡包](features/system/use-legacy-wallet-view-in-me-page.md)
 
-## 通知
-
-* [分类概览](features/notifications/README.md)
-* [通知进化](features/notifications/notifications-evolved.md)
-* [消息语音播报](features/notifications/tts-announce.md)
-* [通知免打扰](features/notifications/notify-quiet.md)
-
-## 公众号
-
-* [分类概览](features/official_accounts/README.md)
-* [允许公众号网页多开](features/official_accounts/use-multi-webview-for-official-accounts.md)
-* [恢复旧版公众号列表](features/official_accounts/use-legacy-official-accounts-view.md)
-
-## 小程序
-
-* [分类概览](features/miniapps/README.md)
-* [移除嵌入广告](features/miniapps/remove-embedded-ads.md)
-* [移除开屏广告](features/miniapps/remove-splash-ads.md)
-* [移除视频广告](features/miniapps/remove-video-ads.md)
-* [去除菜单限制](features/miniapps/remove-menu-limits.md)
-* [伪装宿主版本](features/miniapps/spoof-host-version.md)
-* [跳过启动页面](features/miniapps/skip-splash.md)
-
-## 视频号
-
-* [分类概览](features/shortvideos/README.md)
-* [禁用评论长度限制](features/shortvideos/disable-comment-size-limit.md)
-* [下载媒体](features/shortvideos/download-media.md)
-
-## 个人资料
-
-* [分类概览](features/profile/README.md)
-* [设置微信昵称](features/profile/set-profile-nickname.md)
-* [上传透明头像](features/profile/upload-transparent-avatars.md)
-* [移除个性签名限制](features/profile/remove-signature-limits.md)
-* [清空资料信息](features/profile/clear-profile-details.md)
-
-## 脚本（Java）
-
-* [分类概览](features/scripting_java/README.md)
-* [Java 脚本 API](script-api.md)
-
 ## 调试
 
 * [分类概览](features/debug/README.md)
@@ -214,3 +206,8 @@
 * [发包调试](features/debug/send-packet.md)
 * [测试崩溃](features/debug/trigger-crash.md)
 * [测试](features/debug/experiments.md)
+
+## 脚本（Java）
+
+* [分类概览](features/scripting_java/README.md)
+* [Java 脚本 API](script-api.md)
