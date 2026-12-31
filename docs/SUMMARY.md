@@ -195,15 +195,6 @@
 * [移除个性签名限制](features/profile/remove-signature-limits.md)
 * [清空资料信息](features/profile/clear-profile-details.md)
 
-## 脚本引擎
-
-* [分类概览](features/scripting_js/README.md)
-* [脚本引擎](features/scripting_js/js-scripting-hook.md)
-* [脚本引擎 API 参考](features/scripting_js/js-api-reference.md)
-* [触发器: 收到消息](features/scripting_js/on-message.md)
-* [触发器: 发起请求](features/scripting_js/on-request.md)
-* [触发器: 收到响应](features/scripting_js/on-response.md)
-
 ## 脚本（Java）
 
 * [分类概览](features/scripting_java/README.md)

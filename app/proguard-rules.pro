@@ -63,7 +63,6 @@
 -dontwarn com.google.protobuf.**
 -dontwarn com.tencent.wcdb.**
 -dontwarn org.slf4j.**
--dontwarn org.mozilla.javascript.**
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn io.ktor.**
@@ -112,11 +111,6 @@
 -dontwarn com.termux.**
 -keep class com.termux.** { *; }
 
-# 内置 rhino jar (app/libs/rhino-45f29f6.jar) 含 fork 的 Kotlin 可空性检测扩展
-# (org.mozilla.kotlin.KotlinNullabilityDetector)，其引用 Kotlin 编译器内部 metadata API
-# (kotlin.metadata.*)，运行环境不提供该依赖。禁用 R8 缺失类告警，不影响常规 JS 功能。
--dontwarn kotlin.metadata.**
--dontwarn org.mozilla.kotlin.**
 # ─── Hchat 脚本子系统：R8 不可见的「按类名解析」引用 ─────────────────
 # BeanShell 用户脚本引擎：脚本与 API 前置代码在运行时按【原始类名】解析类，
 # R8 静态分析看不到这类引用，会把类重命名/裁掉，表现为

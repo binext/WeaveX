@@ -182,7 +182,6 @@ android {
         resources.merges += listOf(
             "META-INF/io.netty.versions.properties",
             "META-INF/xposed/*",
-            "org/mozilla/javascript/**"
         )
     }
 

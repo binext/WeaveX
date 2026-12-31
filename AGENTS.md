@@ -45,8 +45,6 @@
 - Process targeting via `TargetProcesses`: override `startup()` to check
   `TargetProcesses.isInMain` / `TargetProcesses.currentType`. Default: main process only.
 - No unit tests — manual testing on real WeChat only
-- If `JsApiExposer` (`hooks/items/scripting_js/JsApiExposer.kt`) is modified, keep `globals.d.ts` in
-  the same directory in sync — it's the TypeScript type declaration for the JS scripting API
 - NEVER wrap `hookBefore` and `hookAfter` in a `try-catch`/`runCatching` block. They should NOT fail. If they fail, then it's the module developer's problem.
 - Use `WePrefs.Companion.prefOption` delegates to declare & use preference items easily.
 
