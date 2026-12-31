@@ -104,6 +104,10 @@ import com.binext.weavex.utils.fs.KnownPaths
 import com.binext.weavex.utils.reflection.BString
 import com.binext.weavex.utils.serialization.DefaultJson
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import java.lang.reflect.Proxy
 import java.text.Collator
 import java.util.Locale
@@ -3173,6 +3177,49 @@ object ConversationAggregation : ClickableFeature(),
         }.onFailure {
             WeLogger.w(TAG, "failed to resolve latest active member", it)
         }.getOrNull()
+    }
+
+    @Serializable
+    private data class FolderBackup(val account: String, val folders: List<ChatFolder>)
+
+    internal fun exportFolderBackup(): JsonElement? = synchronized(foldersLock) {
+        val account = currentAccountWxid() ?: return@synchronized null
+        val folders = checkNotNull(loadFoldersLocked(account)) { "无法读取对话归拢配置" }
+        check(account == currentAccountWxid()) { "微信账号已切换，请重新导出" }
+        DefaultJson.encodeToJsonElement(FolderBackup(account, folders))
+    }
+
+    /** 仅用当前登录账号定位文件。旧备份和其他账号的配置都不能清空本地归拢。 */
+    internal suspend fun restoreFolderBackup(
+        data: JsonElement,
+        confirmSql: suspend () -> Boolean,
+    ): String {
+        val backup = Json.decodeFromJsonElement<FolderBackup>(data)
+        val (account, folders) = backup
+        require(account.isNotBlank()) { "归拢备份缺少账号" }
+        val current = currentAccountWxid() ?: return "账号未就绪，已跳过对话归拢"
+        if (account != current) return "账号不同，已跳过对话归拢"
+        // 本地旧文件允许缺省字段，备份必须完整，避免缺失 members 被当作空列表覆盖。
+        require(DefaultJson.encodeToJsonElement(backup) == data) { "对话归拢备份不完整" }
+        val ids = HashSet<String>()
+        require(folders.all { folder ->
+            isFolderId(folder.id) && folder.id.removePrefix(FOLDER_PREFIX).toLongOrNull() != null &&
+                ids.add(folder.id) && folder.name.isNotBlank() &&
+                folder.members.none { it.isBlank() || isFolderId(it) }
+        }) { "对话归拢配置无效" }
+        if (folders.any { it.type == FolderType.SQL } && !confirmSql()) {
+            return "已跳过对话归拢"
+        }
+        synchronized(foldersLock) {
+            check(current == currentAccountWxid()) { "微信账号已切换，请重新导入" }
+            Files.createDirectories(KnownPaths.moduleData)
+            check(saveFoldersTo(foldersFileFor(current), folders)) { "对话归拢写入失败" }
+            foldersCache = folders
+            foldersCacheWxid = current
+            folderMembersCache.clear()
+        }
+        if (isEnabled) syncFoldersToDatabase()
+        return "已恢复 ${folders.size} 个归拢文件夹"
     }
 
     private fun loadFolders(): List<ChatFolder> = synchronized(foldersLock) {

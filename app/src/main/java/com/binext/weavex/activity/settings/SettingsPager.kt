@@ -99,6 +99,7 @@ import com.binext.weavex.activity.TransparentActivity
 import com.binext.weavex.constants.PackageNames
 import com.binext.weavex.constants.Preferences
 import com.binext.weavex.features.api.core.WeApi
+import com.binext.weavex.features.items.chat.ConversationAggregation
 import com.binext.weavex.features.items.debug.ResetDexCache
 import com.binext.weavex.preferences.WePrefs
 import kotlin.io.path.writeText
@@ -310,13 +311,13 @@ fun SettingsPager(
             ) {
                 PrefArrow(
                     title = "导出配置",
-                    summary = "导出模块偏好与聊天分组（不含所有插件或媒体数据）",
+                    summary = "导出模块偏好、聊天分组和当前账号的对话归拢（含成员标识，不含头像）",
                     icon = MaterialSymbols.Outlined.Upload,
                     onClick = { exportConfig(context) },
                 )
                 PrefArrow(
                     title = "导入配置",
-                    summary = "仅支持 WeaveX 配置备份；导入项覆盖现有同名配置",
+                    summary = "仅导入可信备份。同账号的对话归拢将整组替换",
                     icon = MaterialSymbols.Outlined.Download,
                     onClick = { importConfig(context) },
                 )
@@ -775,11 +776,13 @@ private fun exportConfig(context: Context) {
                             })
                         }
                     }
+                    val folders = ConversationAggregation.exportFolderBackup()
                     val exportJson = DefaultJson.encodeToString(buildJsonObject {
                         put("project", "WeaveX")
                         put("schemaVersion", 1)
                         put("appVersion", BuildConfig.VERSION_NAME)
                         put("preferences", preferences)
+                        folders?.let { put("conversationAggregation", it) }
                         val groupsFile = KnownPaths.moduleData / "conversation_groups.json"
                         if (groupsFile.exists()) {
                             put("conversationGroups", DefaultJson.parseToJsonElement(groupsFile.readText()))
@@ -788,14 +791,31 @@ private fun exportConfig(context: Context) {
                     requireNotNull(contentResolver.openOutputStream(uri, "w")).use { fos ->
                         fos.writer().use { it.write(exportJson) }
                     }
+                    folders != null
                 }.onFailure {
-                    showToastSuspend("导出失败!")
+                    showToastSuspend("导出失败：${it.message ?: "未知错误"}")
                     WeLogger.e("WePrefs", "failed to export", it)
-                }.onSuccess { showToastSuspend("导出成功") }
+                }.onSuccess { showToastSuspend(if (it) "导出成功" else "账号未就绪，导出未包含对话归拢") }
                 withContext(Dispatchers.Main) { finish() }
             }
         }
         exportLauncher.launch("weavex_prefs_backup.json")
+    }
+}
+
+private suspend fun Context.confirmFolderSql(): Boolean = withContext(Dispatchers.Main) {
+    kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+        fun answer(allow: Boolean) {
+            if (continuation.isActive) continuation.resumeWith(Result.success(allow))
+        }
+        val dialog = android.app.AlertDialog.Builder(this@confirmFolderSql)
+            .setTitle("归拢备份含自定义 SQL 规则")
+            .setMessage("恢复后这些规则会查询微信数据库。仅在信任备份来源时恢复。跳过将保留现有归拢，继续导入其他设置。")
+            .setPositiveButton("恢复归拢") { _, _ -> answer(true) }
+            .setNegativeButton("跳过归拢") { _, _ -> answer(false) }
+            .setOnCancelListener { answer(false) }
+            .show()
+        continuation.invokeOnCancellation { dialog.window?.decorView?.post { dialog.dismiss() } }
     }
 }
 
@@ -840,6 +860,9 @@ private fun importConfig(context: Context) {
                         DefaultJson.decodeFromString<List<com.binext.weavex.features.items.chat.ConversationGrouping.ChatGroup>>(it.toString())
                         it.toString()
                     }
+                    val folderResult = backup["conversationAggregation"]?.let {
+                        ConversationAggregation.restoreFolderBackup(it) { confirmFolderSql() }
+                    } ?: "备份未包含对话归拢"
                     for ((key, value) in values) {
                         WePrefs.default.putObject(key, value)
                     }
@@ -848,10 +871,11 @@ private fun importConfig(context: Context) {
                         target.parent?.toFile()?.mkdirs()
                         target.writeText(groups)
                     }
+                    folderResult
                 }.onFailure {
                     showToastSuspend("导入失败：${it.message ?: "未知错误"}")
                     WeLogger.e("WePrefs", "failed to import", it)
-                }.onSuccess { showToastSuspend("导入成功：聊天分组等数据文件已还原，其余设置重启微信后生效") }
+                }.onSuccess { showToastSuspend("导入成功，$it。请重启微信") }
                 withContext(Dispatchers.Main) { finish() }
             }
         }
