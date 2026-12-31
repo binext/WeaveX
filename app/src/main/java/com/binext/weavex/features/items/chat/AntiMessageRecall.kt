@@ -265,14 +265,15 @@ object AntiMessageRecall : ClickableFeature(), WeXmlParserApi.IAfterParseListene
     }
 
     private fun hookOutgoingMediaCleanup() {
-        if (HostInfo.versionCode != 3220L) return
+        val v81 = HostInfo.versionCode == 3240L
+        if (!v81 && HostInfo.versionCode != 3220L) return
         val loader = ClassLoaders.HOST
         fun hostClass(name: String) = Class.forName(name, false, loader)
 
         val cleanup = runCatching {
-            hostClass("w41.ba").getDeclaredMethod(
-                "g", hostClass("com.tencent.mm.storage.f9"), Boolean::class.javaPrimitiveType,
-                hostClass("w41.ja"),
+            hostClass(if (v81) "o61.ba" else "w41.ba").getDeclaredMethod(
+                if (v81) "h" else "g", hostClass(if (v81) "com.tencent.mm.storage.i9" else "com.tencent.mm.storage.f9"), Boolean::class.javaPrimitiveType,
+                hostClass(if (v81) "o61.ja" else "w41.ja"),
             ).also { check(it.returnType == Void.TYPE) }
         }.getOrElse {
             WeLogger.w(TAG, "发送端撤回媒体清理入口不可用", it)
@@ -280,13 +281,13 @@ object AntiMessageRecall : ClickableFeature(), WeXmlParserApi.IAfterParseListene
         }
         val callbacks = listOf(
             "单条" to {
-                hostClass("com.tencent.mm.modelsimple.d1").getDeclaredMethod(
+                hostClass(if (v81) "com.tencent.mm.modelsimple.e1" else "com.tencent.mm.modelsimple.d1").getDeclaredMethod(
                     "onGYNetEnd", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
                     Int::class.javaPrimitiveType, String::class.java, hostClass("com.tencent.mm.network.y0"),
                     ByteArray::class.java,
                 )
             },
-            "批量" to { hostClass("gg0.s").getDeclaredMethod("invokeSuspend", Any::class.java) },
+            "批量" to { hostClass(if (v81) "mh0.s" else "gg0.s").getDeclaredMethod("invokeSuspend", Any::class.java) },
         )
         for ((label, findCallback) in callbacks) {
             val callback = runCatching(findCallback)

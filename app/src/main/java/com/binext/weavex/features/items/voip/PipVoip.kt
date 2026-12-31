@@ -31,7 +31,7 @@ import java.util.WeakHashMap
 @Feature(
     name = "音视频通话使用画中画",
     categories = ["音视频通话"],
-    description = "让微信的音视频通话使用原生的画中画模式而非悬浮窗 (没写完)"
+    description = "实验功能。允许 WeaveX 使用系统画中画后，通话时按 Home 显示通话控制卡片。多人通话先缩为微信小窗。卡片不显示视频画面。"
 )
 object PipVoip : SwitchFeature(), IResolveDex {
 
@@ -125,8 +125,9 @@ object PipVoip : SwitchFeature(), IResolveDex {
         abstract fun toggleMic()
         open fun toggleVideo() = Unit
 
-        fun enterPip(limited: Boolean = false) {
-            if (pipActive) return
+        fun enterPip(limited: Boolean = false): Boolean {
+            if (pipActive) return true
+            if (!activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
             // 8.0.77 加固: 取值(micMuted) 与启动画中画都 runCatching 兜底, 失败回滚 pipActive,
             // 异常只进模块日志, 不进微信执行栈。
             pipActive = true
@@ -149,6 +150,7 @@ object PipVoip : SwitchFeature(), IResolveDex {
                 pipActive = false
                 WeLogger.e(TAG, "failed to enter pip", it)
             }
+            return pipActive
         }
 
         @SuppressLint("MissingPermission")
@@ -565,7 +567,7 @@ object PipVoip : SwitchFeature(), IResolveDex {
                 // 8.0.77 加固: as? + 空返; 取值与 Dart 回调 invoke 用 runCatching 兜底
                 val activity = fieldFlutterVoipActivity.field.get(thisObject) as? VideoActivity
                     ?: return@hookBefore
-                sessions[activity]?.enterPip() ?: WeLogger.w(TAG, "no session for $activity, leaving wechat alone")
+                if (sessions[activity]?.enterPip() != true) return@hookBefore
                 runCatching {
                     val callbackArg = args?.getOrNull(3) ?: return@runCatching
                     methodFlutterCallbackInvoke.method.invoke(callbackArg, true)
@@ -589,7 +591,7 @@ object PipVoip : SwitchFeature(), IResolveDex {
                 // 8.0.77 加固: firstOrNull + 空返, 找不到匹配 session 时静默放行
                 val session = sessions.values.filterIsInstance<SingleSession>()
                     .firstOrNull { it.manager === thisObject } ?: return@hookBefore
-                session.enterPip()
+                if (!session.enterPip()) return@hookBefore
                 try {
                     // 仅当原方法返回 boolean 时才设置 result = true
                     if (method is java.lang.reflect.Method) {
@@ -608,7 +610,7 @@ object PipVoip : SwitchFeature(), IResolveDex {
             methodMultiTalkMinimize.hookBefore {
                 // 8.0.77 加固: as? + 空返
                 val activity = thisObject as? MultiTalkMainUI ?: return@hookBefore
-                sessions[activity]?.enterPip() ?: WeLogger.w(TAG, "no session for $activity, leaving wechat alone")
+                if (sessions[activity]?.enterPip() != true) return@hookBefore
                 try {
                     // 仅当原方法返回 void 时才设置 result = null
                     if (method is java.lang.reflect.Method) {
@@ -748,7 +750,7 @@ object PipVoip : SwitchFeature(), IResolveDex {
         runCatching {
             context.startActivity(
                 Intent {
-                    component = ComponentName(PackageNames.WECHAT, PipVoipActivity::class.java.name)
+                    component = ComponentName(PackageNames.MODULE, PipVoipActivity::class.java.name)
                     action = PipVoipActivity.ACTION_CLOSE
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }

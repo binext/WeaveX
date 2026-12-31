@@ -1,6 +1,7 @@
 package com.binext.weavex.features.items.chat
 
 import android.content.Context
+import com.binext.weavex.features.api.ui.WeChatInputBarMenuApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,6 +62,15 @@ object ChatInputBarEnhancements : SwitchFeature(), IResolveDex {
                             .fillMaxWidth()
                             .clip(MaterialTheme.shapes.large)
                     ) {
+                        val extensions = WeChatInputBarMenuApi.actions(context, chatFooter)
+                            .filter { it.id == "send_sec_msg" }
+                            .distinctBy { it.id }
+                        extensions.forEach { action ->
+                            item(key = action.id) {
+                                WeChatInputBarMenuApi.ActionItemRow(action, context, chatFooter, onDismiss)
+                            }
+                        }
+                        if (!isEnabled) return@LazyColumn
                         item {
                             ActionItem(
                                 icon = MaterialSymbols.Outlined.Voice_chat,

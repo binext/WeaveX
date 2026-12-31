@@ -48,25 +48,35 @@ object QuickRevokeAndEdit : SwitchFeature(), WeChatMessageContextMenuApi.IMenuIt
     }
 
     fun quickRevokeAndEdit(context: Context, msgInfo: MessageInfo) {
-        val chatFooter = WeCurrentConversationApi.chatFooter ?: return
-        WeMessageApi.revokeMsg(msgInfo)
-        if (msgInfo.type == MessageType.QUOTE) {
-            chatFooter.lastText = msgInfo.quoteMsgActualContent ?: ""
-            WeMessageApi.setReferringMessage(
-                chatFooter,
-                WeMessageApi.getMsgInfoInstanceByMsgSvrId(msgInfo.toQuoteMessage()!!.svrid, msgInfo.talker)
-            )
-        } else {
-            chatFooter.lastText = msgInfo.actualContent
+        val chatFooter = WeCurrentConversationApi.chatFooter
+        if (chatFooter == null || !chatFooter.isAttachedToWindow || WeCurrentConversationApi.value != msgInfo.talker) {
+            com.binext.weavex.utils.android.showToast(context, "当前会话输入框未就绪，请重新进入会话")
+            return
         }
-
+        val text = if (msgInfo.type == MessageType.QUOTE) msgInfo.quoteMsgActualContent else msgInfo.actualContent
+        if (text.isNullOrBlank() || chatFooter.lastText.isNotEmpty()) {
+            com.binext.weavex.utils.android.showToast(context, "请确认消息可编辑，且输入框没有草稿")
+            return
+        }
+        // 先验证原文能够写回，再发起撤回，避免输入控件不兼容时丢失内容。
         chatFooter.setMode(1)
-        val toSendEt = chatFooter.reflekt().invokeMethod("getToSendEt")!!
-
-        val etView = toSendEt.reflekt().firstMethod {
-            returnType = View::class
-        }.invoke()!! as View
-
+        chatFooter.lastText = text
+        if (chatFooter.lastText.isBlank() || !WeMessageApi.revokeMsg(msgInfo)) {
+            com.binext.weavex.utils.android.showToast(context, "未能发起撤回，请检查原消息")
+            return
+        }
+        if (msgInfo.type == MessageType.QUOTE) {
+            runCatching {
+                val quote = msgInfo.toQuoteMessage() ?: return@runCatching
+                WeMessageApi.setReferringMessage(
+                    chatFooter, WeMessageApi.getMsgInfoInstanceByMsgSvrId(quote.svrid, msgInfo.talker)
+                )
+            }.onFailure { com.binext.weavex.utils.android.showToast(context, "已填入正文，原引用未恢复") }
+        }
+        val etView = runCatching {
+            val editor = chatFooter.reflekt().invokeMethod("getToSendEt") ?: return@runCatching null
+            editor.reflekt().firstMethod { returnType = View::class }.invoke() as? View
+        }.getOrNull() ?: return
         etView.requestFocus()
         val im = context.getSystemService<InputMethodManager>()
         etView.post {
