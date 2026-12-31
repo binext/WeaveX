@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.binext.weavex.features.api.core.WeApi
 import com.binext.weavex.features.api.core.WeDatabaseApi
@@ -275,10 +279,13 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
             val privateRules = remember { mutableStateListOf<KeywordRule>().also { it.addAll(getPrivateRules()) } }
             val groupRules = remember { mutableStateListOf<KeywordRule>().also { it.addAll(getGroupRules()) } }
 
+            val density = LocalDensity.current
+            var parentSize by remember { mutableStateOf<DpSize?>(null) }
+
             fun manage(title: String, target: MutableList<KeywordRule>) {
+                val size = parentSize ?: return
                 showSettingsDialog(context) {
-                    com.binext.weavex.ui.utils.RequestFullScreenDialog()
-                    RulesEditor(title, target) { updated ->
+                    RulesEditor(title, target, size) { updated ->
                         if (updated != null) {
                             target.clear()
                             target.addAll(updated)
@@ -289,6 +296,9 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
             }
 
             AlertDialogContent(
+                modifier = Modifier.onSizeChanged { size ->
+                    parentSize = with(density) { DpSize(size.width.toDp(), size.height.toDp()) }
+                },
                 title = { Text("关键词自动回复设置") },
                 text = {
                     Column(
@@ -469,7 +479,12 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
     }
 
     @Composable
-    private fun RulesEditor(title: String, initial: List<KeywordRule>, close: (List<KeywordRule>?) -> Unit) {
+    private fun RulesEditor(
+        title: String,
+        initial: List<KeywordRule>,
+        parentSize: DpSize,
+        close: (List<KeywordRule>?) -> Unit
+    ) {
         val rules = remember { mutableStateListOf<KeywordRule>().apply { addAll(initial) } }
         val list = rememberLazyListState()
         val scope = rememberCoroutineScope()
@@ -520,7 +535,11 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
         }
 
         AlertDialogContent(
-            modifier = Modifier.imePadding(),
+            // 以父弹窗实际尺寸为上限，键盘弹出时优先压缩可滚动的列表。
+            modifier = Modifier.imePadding().sizeIn(
+                maxWidth = (parentSize.width - 16.dp).coerceAtLeast(0.dp),
+                maxHeight = (parentSize.height - 32.dp).coerceAtLeast(0.dp)
+            ),
             fillHeight = true,
             title = { Text("$title · ${rules.size} 条") },
             text = {
