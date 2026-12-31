@@ -112,6 +112,7 @@ object ReplaceNavigationBar : ClickableFeature(), IResolveDex {
     /** 导航栏高度 (dp)：同时作用于悬浮玻璃栏与普通 Material 栏。 */
     private var navBarHeightDp by prefOption("nav_bar_height", 56)
     /** 悬浮模式：与屏幕底部的距离 (dp)，在系统导航条 padding 之上叠加。 */
+    private var sideGap by prefOption("nav_bar_side_gap", 0)
     private var navBarBottomGapDp by prefOption("nav_bar_bottom_gap", 12)
 
     private const val MIN_BLUR_RADIUS = 0
@@ -380,6 +381,8 @@ object ReplaceNavigationBar : ClickableFeature(), IResolveDex {
                                             indication = null,
                                             onClick = {},
                                         )
+                                        .padding(horizontal = sideGap.coerceIn(0, 24).dp)
+                                        .then(if (sideGap > 0) Modifier.fillMaxWidth() else Modifier)
                                         .padding(
                                             bottom = navBarBottomGapDp.dp + WindowInsets.navigationBars.asPaddingValues()
                                                 .calculateBottomPadding()
@@ -601,6 +604,7 @@ object ReplaceNavigationBar : ClickableFeature(), IResolveDex {
         showSettingsDialog(context) {
             var useFloatingInput by remember { mutableStateOf(useFloating) }
             var navHeightInput by remember { mutableIntStateOf(navBarHeightDp) }
+            var sideInput by remember { mutableIntStateOf(sideGap.coerceIn(0, 24)) }
             var navGapInput by remember { mutableIntStateOf(navBarBottomGapDp) }
             var useBackdropInput by remember { mutableStateOf(useBackdrop) }
             var showFinderBadgeInput by remember { mutableStateOf(showFinderBadge) }
@@ -628,6 +632,7 @@ object ReplaceNavigationBar : ClickableFeature(), IResolveDex {
                         AppearanceSettingsSection("布局") {
                             AppearanceSettingsSwitch("使用悬浮底栏", useFloatingInput) { useFloatingInput = it }
                             AppearanceSettingsSlider("导航栏高度", navHeightInput, 40..80) { navHeightInput = it }
+                            AppearanceSettingsSlider("左右边距（0 为原宽）", sideInput, 0..24, enabled = useFloatingInput) { sideInput = it }
                             AppearanceSettingsSlider("底部间距", navGapInput, 0..48, enabled = useFloatingInput) {
                                 navGapInput = it
                             }
@@ -656,6 +661,7 @@ object ReplaceNavigationBar : ClickableFeature(), IResolveDex {
                         showFinderBadge = showFinderBadgeInput
                         blurRadius = blurRadiusInput
                         navBarHeightDp = navHeightInput
+                        sideGap = sideInput
                         navBarBottomGapDp = navGapInput
                         onDismiss()
                     }) { Text("保存") }

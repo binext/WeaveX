@@ -22,7 +22,7 @@ import com.binext.weavex.utils.WeLogger
 import org.json.JSONArray
 import org.json.JSONObject
 
-@Feature(name = "修改转账显示余额", categories = ["红包与支付"], description = "伪装转账时显示的余额文字")
+@Feature(name = "修改转账显示余额", categories = ["红包与支付"], description = "仅针对转账确认付款时收银台的零钱余额提示（2882 响应）。不改变账户余额，未匹配该收银台时无效果")
 object ModifyTransferWalletBalanceDisplay : ClickableFeature(), IWePacketInterceptor {
 
     private const val TAG = "ModifyTransferWalletBalanceDisplay"
@@ -144,6 +144,7 @@ object ModifyTransferWalletBalanceDisplay : ClickableFeature(), IWePacketInterce
                 title = { Text("修改转账显示余额") },
                 text = {
                     DefaultColumn {
+                        Text("在好友转账确认付款时查看付款方式中的零钱或零钱通。仅匹配部分收银台，不改变实际余额。")
                         TextField(
                             value = cftInput,
                             onValueChange = { cftInput = it },

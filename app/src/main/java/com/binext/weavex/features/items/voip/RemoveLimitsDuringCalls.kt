@@ -24,7 +24,7 @@ import java.lang.reflect.Method
  * com.tencent.mm.voipmp.helper.DeviceOccupyHelper，混淆名 Lpq/b;），不再依赖任何锚点。
  * 微信改类名/挪包都不影响，只有日志串变化才会失效——失效时日志会明确写出来。
  */
-@Feature(name = "移除通话时聊天限制", categories = ["音视频通话"], description = "绕过正在通话时聊天限制")
+@Feature(name = "移除通话时聊天限制", categories = ["音视频通话"], description = "尝试解除多人通话、麦克风和摄像头占用提示（含小程序）。不能保证同时录音或拍摄，8.0.81 不覆盖旧的扬声器检查。")
 object RemoveLimitsDuringCalls : SwitchFeature(), IResolveDex {
 
     private const val TAG = "RemoveLimitsDuringCalls"

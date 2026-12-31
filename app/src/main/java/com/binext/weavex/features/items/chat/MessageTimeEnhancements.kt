@@ -57,14 +57,62 @@ import com.binext.weavex.utils.formatEpoch
 
 @Feature(name = "消息时间增强", categories = ["聊天"], description = "显示精确消息发送时间并允许显示更多详情")
 object MessageTimeEnhancements : ClickableFeature(),
-    WeChatMessageViewApi.ICreateViewListener {
+    WeChatMessageViewApi.ICreateViewListener, WeChatMessageViewApi.BeforeBindListener {
+
+    private var keepNative by prefOption("msg_time_keep_native", false)
+    private class Original(time: TextView) {
+        val text = time.text
+        val colors = time.textColors
+        val size = time.textSize
+        val visibility = time.visibility
+        val gravity = time.gravity
+        val top = time.paddingTop
+        val bottom = time.paddingBottom
+        val layout = (time.layoutParams as? RelativeLayout.LayoutParams)?.let { RelativeLayout.LayoutParams(it) }
+
+        fun restore(time: TextView) {
+            time.text = text
+            time.visibility = visibility
+            time.setTextColor(colors)
+            time.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+            time.gravity = gravity
+            time.setPadding(time.paddingLeft, top, time.paddingRight, bottom)
+            if (layout != null) time.layoutParams = layout
+        }
+    }
+
+    private val originals = java.util.WeakHashMap<TextView, Original>()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun timeView(holder: Any): TextView? = holder.reflekt().firstFieldOrNull {
+        name = "timeTV"
+        superclass()
+    }?.get() as? TextView
+
+    override fun beforeBind(view: View) {
+        if (originals.isEmpty()) return
+        val time = timeView(view.tag ?: return) ?: return
+        originals.remove(time)?.restore(time)
+    }
+
+    private fun refreshTimes() {
+        main.post {
+            originals.toMap().forEach { (view, original) -> original.restore(view) }
+            originals.clear()
+            if (isActive) WeChatMessageViewApi.findBoundViews { true }.forEach { (view, message) ->
+                if (view.isAttachedToWindow) runCatching { decorate(view, message) }
+            }
+        }
+    }
 
     override fun onEnable() {
         WeChatMessageViewApi.addListener(this)
+        refreshTimes()
     }
 
     override fun onDisable() {
         WeChatMessageViewApi.removeListener(this)
+        refreshTimes()
     }
 
     private var timeFormat by prefOption("msg_time_pattern", "yyyy/MM/dd HH:mm:ss")
@@ -143,24 +191,18 @@ object MessageTimeEnhancements : ClickableFeature(),
         param: XC_MethodHook.MethodHookParam,
         view: View
     ) {
-        val tag = view.tag ?: return
-        val msgInfo = WeChatMessageViewApi.getMsgInfoFromParam(param)
+        decorate(view, WeChatMessageViewApi.getMsgInfoFromParam(param))
+    }
+
+    private fun decorate(view: View, msgInfo: MessageInfo) {
+        val time = timeView(view.tag ?: return) ?: return
+        if (keepNative && time.isVisible && time.text.isNotBlank()) return
+        if (!isAlwaysVisible && !time.isVisible) return
         val text = getFormattedText(msgInfo)
-
-        val time = tag.reflekt()
-            .firstField {
-                name = "timeTV"
-                superclass()
-            }
-            .get() as? TextView? ?: return
-
+        originals.getOrPut(time) { Original(time) }
         val context = time.context
 
-        if (isAlwaysVisible) {
-            time.visibility = View.VISIBLE
-        } else {
-            if (!time.isVisible) return
-        }
+        if (isAlwaysVisible) time.visibility = View.VISIBLE
 
         time.text = text
 
@@ -240,6 +282,7 @@ object MessageTimeEnhancements : ClickableFeature(),
             var timeFormatInput by remember { mutableStateOf(timeFormat) }
             var textSizeInputRaw by remember { mutableStateOf(textSize.toString()) }
             var isAlwaysCenteredInput by remember { mutableStateOf(isAlwaysCentered) }
+            var keepInput by remember { mutableStateOf(keepNative) }
             var isAlwaysVisibleInput by remember { mutableStateOf(isAlwaysVisible) }
             var textColorLightInput by remember { mutableStateOf(textColorLight) }
             var textColorDarkInput by remember { mutableStateOf(textColorDark) }
@@ -343,6 +386,12 @@ object MessageTimeEnhancements : ClickableFeature(),
                             headlineContent = { Text("时间居中显示") },
                         )
                         ListItem(
+                            modifier = Modifier.clickable { keepInput = !keepInput },
+                            headlineContent = { Text("保留微信原生时间") },
+                            supportingContent = { Text("原有时间保持不变。开启每条消息显示后，仅为没有时间的消息补充增强时间。") },
+                            trailingContent = { Switch(checked = keepInput, onCheckedChange = null) }
+                        )
+                        ListItem(
                             modifier = Modifier.clickable {
                                 isAlwaysVisibleInput = !isAlwaysVisibleInput
                             },
@@ -369,7 +418,9 @@ object MessageTimeEnhancements : ClickableFeature(),
                         timeFormat = timeFormatInput
                         textSize = textSizeInput
                         isAlwaysCentered = isAlwaysCenteredInput
+                        keepNative = keepInput
                         isAlwaysVisible = isAlwaysVisibleInput
+                        refreshTimes()
                         textColorLight = textColorLightInput
                         textColorDark = textColorDarkInput
                         onDismiss()

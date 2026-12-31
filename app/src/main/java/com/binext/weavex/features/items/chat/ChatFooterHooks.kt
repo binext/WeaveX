@@ -45,6 +45,21 @@ object ChatFooterHooks : ApiFeature(), IResolveDex {
         footerListeners.remove(listener)
     }
 
+    // 3240 的 ChatFooter.r1 将 r2 发送监听器绑定到 n，p 是语音键。
+    // 初始化时发送键可能尚无文字，先按已核验字段取值，再按资源或文案回退。
+    private val nativeSend by lazy {
+        if (com.binext.weavex.utils.HostInfo.versionCode != 3240L) null else runCatching {
+            ChatFooter::class.java.getDeclaredField("n").apply {
+                check(type == AndroidButton::class.java)
+                isAccessible = true
+            }
+        }.getOrNull()
+    }
+
+    internal fun sendButton(footer: ChatFooter): AndroidButton? =
+        runCatching { nativeSend?.get(footer) as? AndroidButton }.getOrNull()
+            ?: footer.findViewWhich<AndroidButton>(::isSendButton)
+
     internal fun isSendButton(view: View): Boolean {
         if (view !is AndroidButton) return false
         when (resourceEntryName(view)) {
@@ -75,6 +90,19 @@ object ChatFooterHooks : ApiFeature(), IResolveDex {
                     .onFailure { WeLogger.w(TAG, "footer 监听回调失败：${it.message}") }
             }
 
+            fun bindMenu(button: View, send: Boolean) {
+                button.setOnLongClickListener { view ->
+                    if (!ChatInputBarEnhancements.isEnabled && !(send && SendSecMsg.showSendAction)) {
+                        return@setOnLongClickListener false
+                    }
+                    ChatInputBarEnhancements.showMenu(view.context, chatFooter)
+                    true
+                }
+            }
+            chatFooter.post {
+                sendButton(chatFooter)?.let { bindMenu(it, true) }
+            }
+
             // 2) 原生按钮绑定：结构变化只跳过本次，绝不让 NPE 带走主线程。
             val searchedView = chatFooter.findViewByChildIndexes<View>(0) ?: run {
                 WeLogger.w(TAG, "ChatFooter 子层级变化，跳过长按绑定")
@@ -98,16 +126,8 @@ object ChatFooterHooks : ApiFeature(), IResolveDex {
                 }
             }
 
-            if (ChatInputBarEnhancements.isEnabled) {
-                val menuBtn = imgButtons.lastOrNull()
-                val sendBtn = searchedView.findViewWhich<AndroidButton>(::isSendButton)
-                listOfNotNull(menuBtn, sendBtn).forEach { button ->
-                    button.setOnLongClickListener { view ->
-                        ChatInputBarEnhancements.showMenu(view.context, chatFooter)
-                        true
-                    }
-                }
-            }
+            if (ChatInputBarEnhancements.isEnabled) imgButtons.lastOrNull()?.let { bindMenu(it, false) }
+
         }
     }
 }

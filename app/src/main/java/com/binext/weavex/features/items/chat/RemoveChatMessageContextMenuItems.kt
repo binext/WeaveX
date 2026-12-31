@@ -34,10 +34,8 @@ object RemoveChatMessageContextMenuItems : ClickableFeature(), IResolveDex {
         }
     }
 
-    private var removedItemNames by prefOption(
-        "removed_menu_item_names",
-        "收藏,总结,提醒,翻译,搜一搜,打开,相关表情,合拍,查看专辑,静音播放,听筒播放,背景播放,从当前听"
-    )
+    private const val DEFAULT_REMOVED = "收藏,总结,提醒,翻译,搜一搜,打开,相关表情,合拍,查看专辑,静音播放,听筒播放,背景播放,从当前听"
+    private var removedItemNames by prefOption("removed_menu_item_names", DEFAULT_REMOVED)
 
     override fun onEnable() {
         methodCreateMenu.hookAfter {
@@ -71,7 +69,12 @@ object RemoveChatMessageContextMenuItems : ClickableFeature(), IResolveDex {
                         onValueChange = { removedNames = it },
                         label = { Text("要移除的菜单项名称 (以逗号分割):") })
                 },
-                dismissButton = { TextButton(onDismiss) { Text("取消") } },
+                dismissButton = {
+                    androidx.compose.foundation.layout.Row {
+                        TextButton({ removedNames = DEFAULT_REMOVED }) { Text("恢复默认") }
+                        TextButton(onDismiss) { Text("取消") }
+                    }
+                },
                 confirmButton = {
                     Button(onClick = {
                         removedItemNames = removedNames
