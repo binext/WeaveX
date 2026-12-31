@@ -159,8 +159,8 @@ object ModifyWalletBalanceDisplay : ClickableFeature(), IResolveDex {
     private var lqtRealtimeOffsetYuan by prefOption(KEY_LQT_REALTIME_OFFSET, "")
 
     override fun onEnable() {
-        if (HostInfo.versionCode == WECHAT_8080) {
-            installWallet8080()
+        if (HostInfo.versionCode == WECHAT_8080 || HostInfo.versionCode == 3240L) {
+            installRowAwareWallet()
             return
         }
         installLegacyWallet()
@@ -206,7 +206,7 @@ object ModifyWalletBalanceDisplay : ClickableFeature(), IResolveDex {
     private val kindaMoney = WeakHashMap<View, Unit>()
     private val deferredMoney = WeakHashMap<View, MoneyRefresh>()
 
-    private fun installWallet8080() {
+    private fun installRowAwareWallet() {
         val loader = HostInfo.application.classLoader
         val widget = loader.loadClass(MONEY_VIEW)
         val primitiveBoolean = Boolean::class.javaPrimitiveType!!

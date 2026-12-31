@@ -547,11 +547,15 @@ object SwipeMessageOperations : ClickableFeature(), IResolveDex,
                             modifier = Modifier.clickable {
                                 useEdit = !useEdit
                                 useEditInsteadOfRepeat = useEdit
+                                if (useEdit) {
+                                    secondary = true
+                                    enableSecondary = true
+                                }
                             },
                             trailingContent = {
                                 Switch(checked = useEdit, onCheckedChange = null)
                             },
-                            supportingContent = { Text("启用后, 次要划动操作变为「编辑」 (仅文字消息); 关闭时为「复读」") },
+                            supportingContent = { Text("开启时同步启用次要操作。仅可撤回并重新编辑自己两分钟内发出的文字，关闭时为复读") },
                             headlineContent = { Text("使用「编辑」而非「复读」作为次要操作") },
                         )
                         ListItem(
@@ -603,7 +607,10 @@ object SwipeMessageOperations : ClickableFeature(), IResolveDex,
 
     private fun onSwipeEdit(view: View, s: SwipeState) {
         val msgInfo = s.msgInfo ?: return
-        if (!QuickRevokeAndEdit.isSupported(msgInfo)) return
+        if (!QuickRevokeAndEdit.isSupported(msgInfo)) {
+            com.binext.weavex.utils.android.showToast(view.context, "仅可编辑自己两分钟内发送的文字")
+            return
+        }
         QuickRevokeAndEdit.quickRevokeAndEdit(view.context, msgInfo)
     }
 

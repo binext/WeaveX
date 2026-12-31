@@ -83,21 +83,35 @@ object WeChatMessageViewApi : ApiFeature(), IResolveDex {
         }
     }
 
+    interface BeforeBindListener {
+        fun beforeBind(view: View)
+    }
+
+    private fun rowView(holder: Any): View? = holder.reflekt()
+        .firstFieldOrNull {
+            type = View::class
+            superclass()
+        }
+        ?.get() as? View
+
     override fun onEnable() {
         if (methodChatItemOnBindView.isPlaceholder) {
             WeLogger.w(TAG, "onBindView 锚点未命中：消息 View 监听（含防撤回徽标）将不可用")
+        }
+        methodChatItemOnBindView.hookBefore {
+            val holder = args.firstOrNull() ?: return@hookBefore
+            for (listener in listeners) {
+                if (listener !is BeforeBindListener) continue
+                runCatching { rowView(holder)?.let(listener::beforeBind) }
+                    .onFailure { WeLogger.w(TAG, "beforeBind failed", it) }
+            }
         }
         methodChatItemOnBindView.hookAfter {
             // adapter 缓存要在 View 解析之前做：即使下面拿不到 View 而提前返回，
             // 也要把 adapter 存下来，供 findMessageViewById 按消息 id 反查气泡。
             cacheAdapter(this)
             val holder = args[0] ?: return@hookAfter
-            val view = holder.reflekt()
-                .firstFieldOrNull {
-                    type = View::class
-                    superclass()
-                }
-                ?.get() as? View ?: return@hookAfter
+            val view = rowView(holder) ?: return@hookAfter
             val message = runCatching { getMsgInfoFromParam(this) }.getOrElse {
                 WeLogger.w(TAG, "getMsgInfoFromParam failed: ${it.message}")
                 return@hookAfter

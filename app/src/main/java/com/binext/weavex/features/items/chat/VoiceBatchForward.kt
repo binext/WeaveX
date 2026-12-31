@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -618,13 +620,24 @@ object VoiceBatchForward : ClickableFeature(), WeChatMessageContextMenuApi.IMenu
                 text = {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.padding(vertical = 4.dp)
+                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 4.dp)
                     ) {
                         Text(
                             "用法一：聊天里多选若干条语音 → 底部 WeaveX 菜单 → 语音批量转发 → 勾选目标会话。\n" +
                                 "用法二：下面的按钮，手动选源会话与目标会话（多选菜单失效时用这条）。",
                             style = MaterialTheme.typography.bodySmall
                         )
+                        Button(onClick = {
+                            if (!isEnabled) {
+                                showToast("请先开启语音批量转发")
+                                return@Button
+                            }
+                            val limit = sourceLimitInput.toIntOrNull()?.coerceIn(1, MAX_SOURCE_LIMIT)
+                                ?: DEFAULT_SOURCE_LIMIT
+                            WePrefs.putInt(KEY_SOURCE_LIMIT, limit)
+                            onDismiss()
+                            startManualBatch(context)
+                        }) { Text("手动选择会话批量转发") }
                         TextField(
                             value = intervalInput,
                             onValueChange = { intervalInput = it.filter(Char::isDigit).take(5) },
@@ -645,13 +658,6 @@ object VoiceBatchForward : ClickableFeature(), WeChatMessageContextMenuApi.IMenu
                             onValueChange = { sourceLimitInput = it.filter(Char::isDigit).take(2) },
                             label = { Text("源会话最多取多少条语音 (1-${MAX_SOURCE_LIMIT})") }
                         )
-                        Button(onClick = {
-                            val limit = sourceLimitInput.toIntOrNull()?.coerceIn(1, MAX_SOURCE_LIMIT)
-                                ?: DEFAULT_SOURCE_LIMIT
-                            WePrefs.putInt(KEY_SOURCE_LIMIT, limit)
-                            onDismiss()
-                            startManualBatch(context)
-                        }) { Text("手动选择会话批量转发") }
                         Text(
                             "间隔太短容易触发微信服务端风控（表现为后面一批发不出去），建议不低于 1000ms。",
                             style = MaterialTheme.typography.bodySmall
