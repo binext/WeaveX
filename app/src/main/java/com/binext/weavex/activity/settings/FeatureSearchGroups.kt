@@ -42,7 +42,7 @@ internal fun rememberFeatureSearchGroups(query: String): List<FeatureSearchGroup
         }
         FEATURE_CATEGORIES.mapNotNull { (category, _) ->
             val members = matches.filter { category in it.categories }
-            if (members.isEmpty()) null else FeatureSearchGroup(category, members)
+            if (members.isEmpty()) null else FeatureSearchGroup(category, FeatureDisplayOrder.sort(category, members))
         }
     }
 }

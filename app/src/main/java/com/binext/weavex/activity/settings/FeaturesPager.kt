@@ -303,10 +303,13 @@ fun CategoryDetailScreen(
     onBack: () -> Unit,
     onOpenHiddenContactsDiagnostics: () -> Unit,
 ) {
-    val items = remember(categoryName) {
+    val registeredItems = remember(categoryName) {
         // 当前微信版本已不支持的功能不进列表（隐藏，而不是显示「失效」）
         VisibleHookItems
             .filter { categoryName in it.categories && it.unavailableReason == null }
+    }
+    val items = remember(categoryName, registeredItems) {
+        FeatureDisplayOrder.sort(categoryName, registeredItems)
     }
     val switchStates = remember(categoryName) {
         mutableStateMapOf<String, Boolean>().apply {
@@ -328,7 +331,7 @@ fun CategoryDetailScreen(
     fun applyMasterSwitch(next: Boolean) {
         masterEnabled = next
         Preferences.hiddenContactsMasterEnabled = next
-        items.filterIsInstance<SwitchFeature>().forEach { feature ->
+        registeredItems.filterIsInstance<SwitchFeature>().forEach { feature ->
             feature.isEnabled = next && WePrefs.getBoolOrFalse(feature.name)
         }
         syncFromRuntime()
