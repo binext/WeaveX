@@ -70,10 +70,8 @@ object RemoveChatMessageContextMenuItems : ClickableFeature(), IResolveDex {
                         label = { Text("要移除的菜单项名称 (以逗号分割):") })
                 },
                 dismissButton = {
-                    androidx.compose.foundation.layout.Row {
-                        TextButton({ removedNames = DEFAULT_REMOVED }) { Text("恢复默认") }
-                        TextButton(onDismiss) { Text("取消") }
-                    }
+                    TextButton({ removedNames = DEFAULT_REMOVED }) { Text("恢复默认") }
+                    TextButton(onDismiss) { Text("取消") }
                 },
                 confirmButton = {
                     Button(onClick = {

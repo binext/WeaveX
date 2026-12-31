@@ -381,7 +381,7 @@ object ReplaceNavigationBar : ClickableFeature(), IResolveDex {
                                             indication = null,
                                             onClick = {},
                                         )
-                                        .padding(horizontal = sideGap.coerceIn(0, 24).dp)
+                                        .padding(horizontal = sideGap.coerceIn(0, 30).dp)
                                         .then(if (sideGap > 0) Modifier.fillMaxWidth() else Modifier)
                                         .padding(
                                             bottom = navBarBottomGapDp.dp + WindowInsets.navigationBars.asPaddingValues()
@@ -604,7 +604,7 @@ object ReplaceNavigationBar : ClickableFeature(), IResolveDex {
         showSettingsDialog(context) {
             var useFloatingInput by remember { mutableStateOf(useFloating) }
             var navHeightInput by remember { mutableIntStateOf(navBarHeightDp) }
-            var sideInput by remember { mutableIntStateOf(sideGap.coerceIn(0, 24)) }
+            var sideInput by remember { mutableIntStateOf(sideGap.coerceIn(0, 30)) }
             var navGapInput by remember { mutableIntStateOf(navBarBottomGapDp) }
             var useBackdropInput by remember { mutableStateOf(useBackdrop) }
             var showFinderBadgeInput by remember { mutableStateOf(showFinderBadge) }
@@ -632,7 +632,7 @@ object ReplaceNavigationBar : ClickableFeature(), IResolveDex {
                         AppearanceSettingsSection("布局") {
                             AppearanceSettingsSwitch("使用悬浮底栏", useFloatingInput) { useFloatingInput = it }
                             AppearanceSettingsSlider("导航栏高度", navHeightInput, 40..80) { navHeightInput = it }
-                            AppearanceSettingsSlider("左右边距（0 为原宽）", sideInput, 0..24, enabled = useFloatingInput) { sideInput = it }
+                            AppearanceSettingsSlider("左右边距（0 为原宽）", sideInput, 0..30, enabled = useFloatingInput) { sideInput = it }
                             AppearanceSettingsSlider("底部间距", navGapInput, 0..48, enabled = useFloatingInput) {
                                 navGapInput = it
                             }
