@@ -1395,11 +1395,11 @@ private fun hiddenContactsSection(): List<HealthItem> {
     val master = runCatching { HideContacts.isEnabled }.getOrDefault(false)
     val turnOn: () -> String = {
         runCatching { HideContacts.enable() }
-        "隐藏联系人已启用；若名单为空请到「联系人与群组 → 隐藏联系人 → 配置隐藏列表」添加"
+        "隐藏联系人已启用；若名单为空请到「联系人 → 隐藏联系人 → 配置隐藏列表」添加"
     }
     out += HealthItem(
         "隐藏联系人开关", section, if (master) "开启" else "关闭", master,
-        "隐藏联系人在「联系人与群组」分类下。关闭后所有隐藏与拦截都不生效，名单保留。",
+        "隐藏联系人在「联系人」分类下。关闭后所有隐藏与拦截都不生效，名单保留。",
         actionLabel = if (master) null else "启用",
         action = if (master) null else turnOn,
         inactive = !master,

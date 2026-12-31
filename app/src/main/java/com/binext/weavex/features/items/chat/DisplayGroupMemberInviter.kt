@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 
 @Feature(
     name = "查看群成员邀请者",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "在群成员详情页面添加入口, 可查看该成员的进群邀请者"
 )
 object DisplayGroupMemberInviter : SwitchFeature(), IContactInfoProvider {

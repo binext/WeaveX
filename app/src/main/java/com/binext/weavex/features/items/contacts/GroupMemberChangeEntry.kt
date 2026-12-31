@@ -13,7 +13,7 @@ import com.binext.weavex.utils.android.showToast
  */
 @Feature(
     name = "群成员变动提醒",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "进群、退群提醒"
 )
 object GroupMemberChangeEntry : ClickableFeature() {

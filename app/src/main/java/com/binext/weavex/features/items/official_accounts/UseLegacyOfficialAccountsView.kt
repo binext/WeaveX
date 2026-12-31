@@ -10,7 +10,7 @@ import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.utils.HostInfo
 import com.binext.weavex.utils.WeLogger
 
-@Feature(name = "恢复旧版公众号列表", categories = ["公众号"], description = "!!! 仅适用于旧版本微信 !!!\n新版本已在代码中移除旧 UI, 无法继续使用本功能")
+@Feature(name = "恢复旧版公众号列表", categories = ["公众号与视频号"], description = "!!! 仅适用于旧版本微信 !!!\n新版本已在代码中移除旧 UI, 无法继续使用本功能")
 object UseLegacyOfficialAccountsView : SwitchFeature(), WeStartActivityApi.IStartActivityListener {
 
     override fun onEnable() {

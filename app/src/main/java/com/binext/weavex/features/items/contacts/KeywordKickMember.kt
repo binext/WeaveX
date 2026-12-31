@@ -71,7 +71,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @Feature(
     name = "关键词踢人",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "群内消息命中关键词时自动撤回并踢出该成员, 仅对白名单群且仅群主/管理员生效"
 )
 object KeywordKickMember : ClickableFeature(), WeDatabaseListenerApi.IInsertListener, IResolveDex {

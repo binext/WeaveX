@@ -66,11 +66,10 @@ import com.composables.icons.materialsymbols.outlined.Camera
 import com.composables.icons.materialsymbols.outlined.Chat
 import com.composables.icons.materialsymbols.outlined.Checklist
 import com.composables.icons.materialsymbols.outlined.Comedy_mask
-import com.composables.icons.materialsymbols.outlined.Contact_page
+import com.composables.icons.materialsymbols.outlined.Groups
 import com.composables.icons.materialsymbols.outlined.Contacts
 import com.composables.icons.materialsymbols.outlined.Home
 import com.composables.icons.materialsymbols.outlined.Imagesearch_roller
-import com.composables.icons.materialsymbols.outlined.Movie
 import com.composables.icons.materialsymbols.outlined.Newspaper
 import com.composables.icons.materialsymbols.outlined.Notifications
 import com.composables.icons.materialsymbols.outlined.Package_2
@@ -155,22 +154,21 @@ class SettingsActivity : ComponentActivity() {
 
 val FEATURE_CATEGORIES = listOf(
     "聊天" to MaterialSymbols.Outlined.Chat,
-    "联系人与群组" to MaterialSymbols.Outlined.Contacts,
-    "红包与支付" to MaterialSymbols.Outlined.Payments,
+    "联系人" to MaterialSymbols.Outlined.Contacts,
+    "群聊" to MaterialSymbols.Outlined.Groups,
     "朋友圈" to MaterialSymbols.Outlined.Camera,
-    "系统与隐私" to MaterialSymbols.Outlined.Wand_stars,
+    "红包与支付" to MaterialSymbols.Outlined.Payments,
+    "公众号与视频号" to MaterialSymbols.Outlined.Newspaper,
+    "小程序" to MaterialSymbols.Outlined.Package_2,
     "音视频通话" to MaterialSymbols.Outlined.Call,
     "通知" to MaterialSymbols.Outlined.Notifications,
     "界面美化" to MaterialSymbols.Outlined.Imagesearch_roller,
-    "公众号" to MaterialSymbols.Outlined.Newspaper,
-    "小程序" to MaterialSymbols.Outlined.Package_2,
-    "视频号" to MaterialSymbols.Outlined.Movie,
     "个人资料" to MaterialSymbols.Outlined.Account_circle,
-    "调试" to MaterialSymbols.Outlined.Bug_report,
-    "批量操作" to MaterialSymbols.Outlined.Checklist,
     "首页右上角菜单" to MaterialSymbols.Outlined.Add_circle,
-    "联系人详情页面" to MaterialSymbols.Outlined.Contact_page,
-    // 「密友功能」刻意放在列表**最后**（隐蔽入口，不显眼）；搜索页会排除该分类。
+    "批量操作" to MaterialSymbols.Outlined.Checklist,
+    "系统与隐私" to MaterialSymbols.Outlined.Wand_stars,
+    "调试" to MaterialSymbols.Outlined.Bug_report,
+    // 密友总开关控制双入口，搜索继续排除所有密友项。
     "密友功能" to MaterialSymbols.Outlined.Contacts,
 )
 

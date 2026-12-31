@@ -43,7 +43,7 @@ import org.json.JSONObject
  */
 @Feature(
     name = "群协管",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "给群指定协管成员，协管在群里发管理指令（#踢/#警告/#拉黑）同样生效，可设统一名单跨群共享"
 )
 object GroupModerators : ClickableFeature() {

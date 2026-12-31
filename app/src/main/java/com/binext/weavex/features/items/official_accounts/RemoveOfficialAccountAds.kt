@@ -50,7 +50,7 @@ import org.json.JSONObject
  */
 @Feature(
     name = "公众号去广告",
-    categories = ["公众号"],
+    categories = ["公众号与视频号"],
     description = "清除公众号信息流中的广告内容\n（订阅号信息流 / 推荐流 / 聚合页的广告投放位）"
 )
 object RemoveOfficialAccountAds : SwitchFeature(), IWePacketInterceptor {

@@ -466,22 +466,21 @@
     <string name="licenses_license_names">许可：%1$s</string>
     <!-- Feature categories -->
     <string name="feature_category_chat_title">聊天</string>
-    <string name="feature_category_contacts_groups_title">联系人与群组</string>
+    <string name="feature_category_contacts_title">联系人</string>
+    <string name="feature_category_group_chats_title">群聊</string>
     <string name="feature_category_payment_title">红包与支付</string>
     <string name="feature_category_moments_title">朋友圈</string>
     <string name="feature_category_system_privacy_title">系统与隐私</string>
     <string name="feature_category_voip_title">音视频通话</string>
     <string name="feature_category_notifications_title">通知</string>
     <string name="feature_category_beautify_title">界面美化</string>
-    <string name="feature_category_official_accounts_title">公众号</string>
+    <string name="feature_category_official_accounts_channels_title">公众号与视频号</string>
     <string name="feature_category_miniapps_title">小程序</string>
-    <string name="feature_category_channels_title">视频号</string>
     <string name="feature_category_profile_title">个人资料</string>
     <string name="feature_category_debug_title">调试</string>
     <string name="feature_category_scripting_java_title">脚本 (Java)</string>
     <string name="feature_category_batch_title">批量操作</string>
     <string name="feature_category_home_screen_menu_title">首页右上角菜单</string>
-    <string name="feature_category_contact_details_title">联系人详情页面</string>
     <string name="feature_category_api_title">API</string>
     <string name="feature_category_new_features_title">新功能</string>
     <string name="feature_category_enabled_title">已启用功能</string>

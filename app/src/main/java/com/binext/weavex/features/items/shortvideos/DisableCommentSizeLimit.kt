@@ -5,7 +5,7 @@ import dev.ujhhgtg.reflekt.utils.toClass
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.core.SwitchFeature
 
-@Feature(name = "禁用评论长度限制", categories = ["视频号"], description = "禁用视频号发送评论的字数行数限制 (不保证有效, 云端可能有二次限制)")
+@Feature(name = "禁用评论长度限制", categories = ["公众号与视频号"], description = "禁用视频号发送评论的字数行数限制 (不保证有效, 云端可能有二次限制)")
 object DisableCommentSizeLimit : SwitchFeature() {
 
     override fun onEnable() {

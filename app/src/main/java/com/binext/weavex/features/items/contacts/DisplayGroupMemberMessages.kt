@@ -12,8 +12,8 @@ import com.binext.weavex.utils.strings.isGroupChatWxId
 
 @Feature(
     name = "查看群成员消息历史",
-    categories = ["联系人详情页面"],
-    description = "在联系人与群组详情页面添加入口, 可查看任意群成员的全部历史消息"
+    categories = ["群聊"],
+    description = "在群成员详情页面添加入口, 可查看任意群成员的全部历史消息"
 )
 object DisplayGroupMemberMessages : SwitchFeature(), WeContactPrefsScreenApi.IContactInfoProvider {
 

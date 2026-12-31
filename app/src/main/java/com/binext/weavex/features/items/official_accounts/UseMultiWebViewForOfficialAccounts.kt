@@ -8,7 +8,7 @@ import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.utils.WeLogger
 
 @Feature(
-    name = "允许公众号网页多开", categories = ["公众号"],
+    name = "允许公众号网页多开", categories = ["公众号与视频号"],
     description = "为公众号时间线预加载网页启用多任务"
 )
 object UseMultiWebViewForOfficialAccounts : SwitchFeature(), WeStartActivityApi.IStartActivityListener {
