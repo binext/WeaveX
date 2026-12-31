@@ -93,7 +93,6 @@
 | --- | --- | --- |
 | 8.0.77 起 | 删除多人通话模块（MultiTalk / ILink） | 群通话拆分、通话小窗里的多人通话部分、密友功能的通话隐藏 |
 | 8.0.78 起 | 删除表情面板的 `setSelection: %s` | 美化 - 表情面板 Tab 图标 |
-| 8.0.79 起 | 「附近的人」页面改版（`NearbyPersonUIC`、`NearbySayHiListUI` 均已不存在） | 自动添加附近的人 |
 | 8.0.80 起 | `DeviceOccupyHelper` 删除 `checkDeviceUsing` / `checkSpeakerUsing` / `checkAudioDeviceUsing` 等方法 | 移除通话时聊天限制（部分场景） |
 | 8.0.81 起 | `NetSceneVerifyUser`、`SnsCore` 等类被整体混淆到其他包；`ImageGalleryUI.xa()/p8()` 已无调用者 | 联系人服务、批量删除朋友圈、自动查看原图（已有相应适配，实际以运行情况为准） |
 

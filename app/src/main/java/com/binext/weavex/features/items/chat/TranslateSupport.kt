@@ -4,7 +4,6 @@ import com.binext.weavex.features.ai.AiConfig as AiSettings
 
 import com.binext.weavex.preferences.WePrefs.Companion.prefOption
 import com.binext.weavex.utils.WeLogger
-import com.binext.weavex.utils.collections.LruCache
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -17,34 +16,15 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
-import java.net.URLEncoder
 import java.net.UnknownHostException
 
-/**
- * 「消息翻译 / 边写边译 / 聊天记录 AI 总结」共用的网络与配置工具。
- *
- * 设计约束（与 P0 规范一致）：
- * 1. **不新增依赖**：只用 [HttpURLConnection] + kotlinx.serialization（项目已有），与
- *    `AIAutoReply.callAI()` 的实现方式保持一致；
- * 2. **不另建密钥**：直接复用 `AIAutoReply` 的三个配置键
- *    `ai_reply_api_url` / `ai_reply_api_key` / `ai_reply_model`，
- *    用户在「AI 自动回复」里配一次，翻译与总结就都能用；本文件不保存任何 Key；
- * 3. **全部方法都是同步阻塞的**，调用方必须放在 IO 线程（Dispatchers.IO）里，
- *    内部超时固定 [TIMEOUT_MS]（15s）；
- * 4. 失败一律返回 [Result.failure]，异常消息已经是可直接展示给用户的中文文案。
- */
+/** AI 工具共用的配置和同步请求，调用方需在 IO 线程执行。 */
 object TranslateSupport {
 
     private const val TAG = "WcxTranslate"
 
     /** 单次网络请求超时（毫秒）。规范要求 15s。 */
     const val TIMEOUT_MS = 15_000L
-
-    /** 免费 Google 翻译接口单次能承受的最大字符数（URL 长度限制），超出直接提示换引擎。 */
-    private const val FREE_ENGINE_MAX_CHARS = 1500
-
-    /** 译文内存缓存上限；同一文本（同引擎同语言）不重复请求。 */
-    private const val CACHE_LIMIT = 128
 
     // ─── 与 AIAutoReply 共享的配置键（禁止在这里写死任何 Key） ───────────────────
     private var aiApiUrl by prefOption("ai_reply_api_url", "https://api.deepseek.com/chat/completions")
@@ -54,46 +34,8 @@ object TranslateSupport {
     /** 与 AIAutoReply.callAI() 相同的 Json 配置，忽略未知字段。 */
     private val json = Json { ignoreUnknownKeys = true }
 
-    private val cache = LruCache<String, String>(maxLimit = CACHE_LIMIT)
-
-    private const val SYSTEM_TRANSLATE_PROMPT = "你是一个翻译引擎，只输出译文本身，不要解释、不要加引号。"
-
     const val SYSTEM_SUMMARY_PROMPT =
         "你是一个聊天记录整理助手，擅长把零散的对话压缩成要点。只输出总结正文，不要复述原文。"
-
-    // ─── 引擎 ────────────────────────────────────────────────────────────────
-
-    /** 翻译引擎。只能二选一，见设置项「引擎」。 */
-    enum class Engine(val value: Int, val label: String) {
-        AI(0, "AI 模型（复用 AI 自动回复的接口）"),
-        FREE(1, "免费翻译接口（Google，无需 Key）"),
-        ;
-
-        companion object {
-            fun fromValue(value: Int): Engine = entries.firstOrNull { it.value == value } ?: AI
-        }
-    }
-
-    // ─── 目标语言 ─────────────────────────────────────────────────────────────
-
-    /** 目标语言。源语言固定自动识别（`sl=auto` / 交给 AI）。 */
-    enum class Lang(val label: String, val aiName: String, val googleCode: String) {
-        CHINESE("中文", "简体中文", "zh-CN"),
-        TRADITIONAL_CHINESE("繁体中文", "繁体中文", "zh-TW"),
-        ENGLISH("英语", "英语", "en"),
-        JAPANESE("日语", "日语", "ja"),
-        KOREAN("韩语", "韩语", "ko"),
-        RUSSIAN("俄语", "俄语", "ru"),
-        FRENCH("法语", "法语", "fr"),
-        GERMAN("德语", "德语", "de"),
-        SPANISH("西班牙语", "西班牙语", "es"),
-        ;
-
-        companion object {
-            fun fromLabel(label: String?): Lang =
-                entries.firstOrNull { it.label == label } ?: CHINESE
-        }
-    }
 
     // ─── AI 配置 ──────────────────────────────────────────────────────────────
 
@@ -153,64 +95,6 @@ object TranslateSupport {
             t.endsWith("/chat/completions", ignoreCase = true) -> t
             t.endsWith("/completions", ignoreCase = true) -> t
             else -> "$t/chat/completions"
-        }
-    }
-
-    // ─── 对外：翻译 ───────────────────────────────────────────────────────────
-
-    /**
-     * 翻译单段文本。命中内存缓存时不会发起网络请求。
-     * 必须在 IO 线程调用（内部是阻塞 socket）。
-     */
-    fun translate(text: String, engine: Engine, lang: Lang): Result<String> {
-        val content = text.trim()
-        if (content.isEmpty()) return Result.failure(IOException("没有可翻译的内容"))
-
-        val key = "${engine.value}|${lang.googleCode}|$content"
-        cache[key]?.let { return Result.success(it) }
-
-        val result = when (engine) {
-            Engine.AI -> aiTranslate(content, lang)
-            Engine.FREE -> googleTranslate(content, lang)
-        }
-        result.onSuccess { cache[key] = it }
-        return result
-    }
-
-    /** AI 引擎翻译：POST chat/completions，prompt「把下面内容翻译成X，只输出译文」。 */
-    private fun aiTranslate(text: String, lang: Lang): Result<String> {
-        val userPrompt = "把下面内容翻译成${lang.aiName}，只输出译文，不要解释、不要加引号：\n\n$text"
-        return chatCompletion(SYSTEM_TRANSLATE_PROMPT, userPrompt)
-            .mapCatching { cleanAiOutput(it) }
-    }
-
-    /**
-     * 免费引擎翻译：`translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=xx&dt=t`。
-     * 无需 Key；失败时由调用方提示用户切换 AI 引擎。
-     */
-    fun googleTranslate(text: String, lang: Lang): Result<String> {
-        val content = text.trim()
-        if (content.length > FREE_ENGINE_MAX_CHARS) {
-            return Result.failure(
-                IOException("文本过长（${content.length} 字），免费接口单次上限约 $FREE_ENGINE_MAX_CHARS 字，请切换到 AI 引擎")
-            )
-        }
-        val encoded = runCatching { URLEncoder.encode(content, "UTF-8") }
-            .getOrElse { return Result.failure(IOException("文本编码失败", it)) }
-
-        val url = "https://translate.googleapis.com/translate_a/single" +
-                "?client=gtx&sl=auto&tl=${lang.googleCode}&dt=t&q=$encoded"
-
-        return request(url, "GET", null, emptyMap(), TIMEOUT_MS).mapCatching { body ->
-            // 返回结构：[[["译文","原文",null,null,...], ...], null, "en", ...]
-            val segments = json.parseToJsonElement(body).jsonArray
-                .firstOrNull()?.jsonArray
-                ?: throw IOException("免费翻译接口返回格式异常，建议切换到 AI 引擎")
-            val translated = segments.joinToString(separator = "") { segment ->
-                segment.jsonArray.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
-            }
-            if (translated.isBlank()) throw IOException("免费翻译接口返回空译文，建议切换到 AI 引擎")
-            translated.trim()
         }
     }
 
@@ -416,25 +300,5 @@ object TranslateSupport {
             WeLogger.e(TAG, "网络请求失败", error)
             IOException(error.message?.takeIf { it.isNotBlank() } ?: "未知错误（${error.javaClass.simpleName}）", error)
         }
-    }
-
-    /** 去掉 AI 常见的「译文：」「」引号包裹，避免把说明文字塞进译文框。 */
-    private fun cleanAiOutput(raw: String): String {
-        var text = raw.trim()
-        listOf("译文：", "译文:", "翻译：", "翻译:").forEach { prefix ->
-            if (text.startsWith(prefix)) text = text.removePrefix(prefix).trim()
-        }
-        if (text.length >= 2) {
-            val wrappedByAscii = text.startsWith("\"") && text.endsWith("\"")
-            val wrappedByCjk = text.startsWith("“") && text.endsWith("”")
-            if (wrappedByAscii || wrappedByCjk) text = text.substring(1, text.length - 1).trim()
-        }
-        if (text.isBlank()) throw IOException("AI 返回的译文为空，请重试或切换引擎")
-        return text
-    }
-
-    /** 清空译文缓存（设置变更时可选调用）。 */
-    fun clearCache() {
-        runCatching { cache.clear() }
     }
 }

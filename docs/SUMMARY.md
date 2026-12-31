@@ -44,7 +44,6 @@
 * [合并消息显示](features/chat/merge-messages-into-groups.md)
 * [修改文本消息显示](features/chat/modify-text-message-display.md)
 * [快捷清除引用](features/chat/quick-remove-quote.md)
-* [引用消息直达](features/chat/quoted-message-direct-jump.md)
 * [重定向文件下载路径](features/chat/redirect-download-path.md)
 * [移除消息菜单项](features/chat/remove-chat-message-context-menu-items.md)
 * [移除通话时聊天限制](features/chat/remove-limits-during-calls.md)
@@ -52,12 +51,10 @@
 * [消息复读](features/chat/repeat-messages.md)
 * [贴纸保存到本地](features/chat/save-stickers-to-local-storage.md)
 * [语音保存到本地](features/chat/save-voices-to-local-storage.md)
-* [贴纸包同步](features/chat/stickers-sync.md)
 * [左划引用消息](features/chat/swipe-to-quote.md)
 * [显隐全部对话](features/chat/toggle-all-conversations-visibility.md)
 * [虚拟视频通话](features/chat/virtual-voip-video.md)
 * [消息截图](features/chat/message-screenshot.md)
-* [消息推送](features/chat/message-webhook.md)
 
 ## 聊天输入栏菜单
 
@@ -80,7 +77,6 @@
 * [显示隐藏朋友设置项](features/contacts/display-hidden-contact-settings.md)
 * [隐藏联系人](features/contacts/hide-contacts.md)
 * [退群监控](features/contacts/group-chat-manage.md)
-* [跳转对话](features/contacts/open-conversation.md)
 * [移除消息批量转发限制](features/contacts/remove-message-batch-forward-limit.md)
 * [圆角头像](features/contacts/round-avatars.md)
 * [显示微信 ID](features/contacts/show-wx-id-in-contact-details.md)
