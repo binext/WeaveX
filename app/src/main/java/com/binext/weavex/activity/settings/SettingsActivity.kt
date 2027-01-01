@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.outlined.Account_circle
-import com.composables.icons.materialsymbols.outlined.Add_circle
+import com.composables.icons.materialsymbols.outlined.Perm_media
 import com.composables.icons.materialsymbols.outlined.Article
 import com.composables.icons.materialsymbols.outlined.Bug_report
 import com.composables.icons.materialsymbols.outlined.Call
@@ -144,13 +144,13 @@ val FEATURE_CATEGORIES = listOf(
     "群聊" to MaterialSymbols.Outlined.Groups,
     "朋友圈" to MaterialSymbols.Outlined.Camera,
     "红包与支付" to MaterialSymbols.Outlined.Payments,
+    "媒体与文件" to MaterialSymbols.Outlined.Perm_media,
     "公众号与视频号" to MaterialSymbols.Outlined.Newspaper,
     "小程序" to MaterialSymbols.Outlined.Package_2,
     "音视频通话" to MaterialSymbols.Outlined.Call,
     "通知" to MaterialSymbols.Outlined.Notifications,
     "界面美化" to MaterialSymbols.Outlined.Imagesearch_roller,
     "个人资料" to MaterialSymbols.Outlined.Account_circle,
-    "首页右上角菜单" to MaterialSymbols.Outlined.Add_circle,
     "批量操作" to MaterialSymbols.Outlined.Checklist,
     "系统与隐私" to MaterialSymbols.Outlined.Wand_stars,
     "调试" to MaterialSymbols.Outlined.Bug_report,

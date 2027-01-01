@@ -9,7 +9,7 @@ import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.ui.utils.ExtensionIcon
 
-@Feature(name = "模块设置", categories = ["首页右上角菜单"], description = "在首页右上角菜单添加「WeaveX」选项")
+@Feature(name = "模块设置", categories = ["界面美化"], description = "在首页右上角菜单添加「WeaveX」选项")
 object ModuleSettings : SwitchFeature(), WeHomeScreenPopupMenuApi.IMenuItemsProvider {
 
     override fun onEnable() {

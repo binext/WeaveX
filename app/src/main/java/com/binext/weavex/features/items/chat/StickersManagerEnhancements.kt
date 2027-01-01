@@ -26,7 +26,7 @@ import java.util.LinkedList
 
 @Feature(
     name = "「添加的单个表情」管理器增强",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "在「整理」界面底栏的添加更多功能"
 )
 object StickersManagerEnhancements : SwitchFeature() {

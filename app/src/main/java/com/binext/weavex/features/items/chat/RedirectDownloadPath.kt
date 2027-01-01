@@ -29,7 +29,7 @@ import java.util.Locale
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.div
 
-@Feature(name = "重定向文件下载路径", categories = ["聊天"], description = "将微信接收的聊天文件保存到自定义文件夹")
+@Feature(name = "重定向文件下载路径", categories = ["媒体与文件"], description = "将微信接收的聊天文件保存到自定义文件夹")
 object RedirectDownloadPath : ClickableFeature(), IResolveDex {
 
     private const val TAG = "RedirectDownloadPath"

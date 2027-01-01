@@ -8,7 +8,7 @@ import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.ui.utils.VisibilityIcon
 import com.binext.weavex.ui.utils.VisibilityOffIcon
 
-@Feature(name = "显隐全部对话", categories = ["首页右上角菜单"], description = "在首页右上角菜单添加菜单项, 可显示或隐藏全部对话")
+@Feature(name = "显隐全部对话", categories = ["界面美化"], description = "在首页右上角菜单添加菜单项, 可显示或隐藏全部对话")
 object ToggleAllConversationsVisibility : SwitchFeature(), WeHomeScreenPopupMenuApi.IMenuItemsProvider {
 
     override fun onEnable() {

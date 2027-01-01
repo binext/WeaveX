@@ -14,7 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-@Feature(name = "图片保存到本地", categories = ["聊天"], description = "在图片消息菜单添加保存按钮, 允许将图片文件缓存并保存到本地")
+@Feature(name = "图片保存到本地", categories = ["媒体与文件"], description = "在图片消息菜单添加保存按钮, 允许将图片文件缓存并保存到本地")
 object DownloadImagesToLocalStorage : SwitchFeature(), WeChatMessageContextMenuApi.IMenuItemsProvider {
 
     private const val TAG = "DownloadImagesToLocalStorage"

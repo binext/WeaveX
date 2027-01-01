@@ -38,6 +38,8 @@ internal fun rememberFeatureSearchGroups(query: String): List<FeatureSearchGroup
                 (feature.name.contains(term, ignoreCase = true) ||
                     feature.displayName.contains(term, ignoreCase = true) ||
                     feature.description.contains(term, ignoreCase = true) ||
+                    // 旧分类名仍可搜到迁出的媒体功能，结果只展示在新分类下。
+                    ("媒体与文件" in feature.categories && "聊天".contains(term)) ||
                     feature.categories.any { it.contains(term, ignoreCase = true) })
         }
         FEATURE_CATEGORIES.mapNotNull { (category, _) ->
@@ -61,6 +63,16 @@ internal fun LazyListScope.featureSearchResults(
             ) {
                 Text("没有找到匹配的功能", color = WxPalette.textSecondary(), fontSize = 13.sp)
             }
+        }
+    }
+    if (groups.isNotEmpty()) {
+        item(key = "feature-search-hint") {
+            Text(
+                text = "长按功能可定位至所属分类",
+                modifier = Modifier.padding(start = 12.dp, top = 10.dp),
+                color = WxPalette.textSecondary(),
+                fontSize = 12.sp,
+            )
         }
     }
     for ((category, features) in groups) {
@@ -98,7 +110,9 @@ internal fun LazyListScope.featureSearchResults(
         }
         itemsIndexed(features, key = { _, feature -> "feature-search-result:$category:${feature.name}" }) { index, feature ->
             Column(Modifier.groupedCardItem(index, features.size)) {
-                CatRow(feature, feature.name in checked, query.trim())
+                CatRow(feature, feature.name in checked, query.trim()) {
+                    onOpenCategory(category, feature.name)
+                }
             }
         }
     }

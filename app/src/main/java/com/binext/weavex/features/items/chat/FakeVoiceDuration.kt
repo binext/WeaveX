@@ -18,7 +18,7 @@ import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.showToast
 
-@Feature(name = "伪装语音时长", categories = ["聊天"], description = "预设定伪装发送语音显示的时长")
+@Feature(name = "伪装语音时长", categories = ["媒体与文件"], description = "预设定伪装发送语音显示的时长")
 object FakeVoiceDuration : ClickableFeature(), IResolveDex {
 
     private val methodVoiceRecorderGetLength by dexMethod {

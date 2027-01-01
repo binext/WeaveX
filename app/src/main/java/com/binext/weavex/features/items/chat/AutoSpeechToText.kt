@@ -12,7 +12,7 @@ import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.utils.collections.LruCache
 import java.lang.reflect.InvocationTargetException
 
-@Feature(name = "自动语音转文字", categories = ["聊天"], description = "自动将语音消息转为文字")
+@Feature(name = "自动语音转文字", categories = ["媒体与文件"], description = "自动将语音消息转为文字")
 object AutoSpeechToText : SwitchFeature(),
     WeChatMessageViewApi.ICreateViewListener {
 

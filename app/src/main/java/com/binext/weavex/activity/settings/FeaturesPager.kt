@@ -19,7 +19,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.composables.icons.materialsymbols.outlined.Check
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -337,44 +351,31 @@ fun CategoryDetailScreen(
         (FEATURE_CATEGORIES.indexOfFirst { it.first == categoryName }.takeIf { it >= 0 } ?: 0) % CATEGORY_COLORS.size
     ]
 
+    // 在页面层播放一次，列表项离屏后重新进入时不会重复闪烁。
+    val flash = remember(target) { Animatable(0f) }
+    LaunchedEffect(target, start) {
+        if (start == 0) return@LaunchedEffect
+        flash.snapTo(0.16f)
+        delay(1200)
+        flash.animateTo(0f, tween(350))
+    }
+
     PageScaffold(
         title = categoryName,
         largeTitle = categoryName,
         subtitle = if (items.isEmpty()) "本分类暂无功能" else "$enabledCount/${items.size} 已启用",
         onBack = onBack,
         actions = {
-            if (sections.size >= 5 && items.size >= 20) {
-                Box {
-                    var expanded by remember { mutableStateOf(false) }
-                    IconButton(onClick = { expanded = true }) {
-                        Icon(MaterialSymbols.Outlined.Format_list_bulleted, contentDescription = "定位分组", tint = accent)
-                    }
-                    DropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false },
-                        modifier = Modifier.heightIn(max = 360.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        containerColor = WxPalette.cardBackground(),
-                    ) {
-                        val current = if (!list.canScrollForward && list.canScrollBackward) sections.lastIndex
-                            else offsets.indexOfLast { it <= list.firstVisibleItemIndex }.coerceAtLeast(0)
-                        sections.forEachIndexed { index, section ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = section.title,
-                                        color = if (index == current) accent else WxPalette.textPrimary(),
-                                        fontWeight = if (index == current) FontWeight.Bold else FontWeight.Normal,
-                                    )
-                                },
-                                onClick = {
-                                    expanded = false
-                                    scope.launch { list.scrollToItem(offsets[index]) }
-                                },
-                            )
-                        }
-                    }
-                }
+            if (sections.size >= 4 && items.size >= 20) {
+                SectionMenu(
+                    sections = sections,
+                    accent = accent,
+                    currentIndex = {
+                        if (!list.canScrollForward && list.canScrollBackward) sections.lastIndex
+                        else offsets.indexOfLast { it <= list.firstVisibleItemIndex }.coerceAtLeast(0)
+                    },
+                    onPick = { index -> scope.launch { list.scrollToItem(offsets[index]) } },
+                )
             }
         },
     ) { _ ->
@@ -514,7 +515,8 @@ fun CategoryDetailScreen(
                     item { Spacer(Modifier.height(16.dp)) }
                 }
                 itemsIndexed(section.items, key = { _, feature -> feature.name }) { index, feature ->
-                    Column(modifier = Modifier.groupedCardItem(index, section.items.size)) {
+                    val row = Modifier.groupedCardItem(index, section.items.size)
+                    Column(modifier = if (feature.name == target) row.background(accent.copy(alpha = flash.value)) else row) {
                         CatRow(feature, feature.name in stats.checked)
                         if (index != section.items.lastIndex) {
                             SoftDivider(modifier = Modifier.padding(start = 14.dp))
@@ -557,13 +559,24 @@ internal fun CatRow(
     item: com.binext.weavex.features.core.BaseFeature,
     checked: Boolean,
     query: String = "",
+    onLocate: (() -> Unit)? = null,
 ) {
     val context = LocalComponentActivity.current
     val configKey = item.name
 
     // 非 SwitchFeature：纯信息行（API 服务/常驻项），无开关
     if (item !is com.binext.weavex.features.core.SwitchFeature) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .then(
+                    if (onLocate == null) Modifier else Modifier.combinedClickable(
+                        onLongClickLabel = "定位至所属分类",
+                        onLongClick = onLocate,
+                        onClick = onLocate,
+                    ),
+                )
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+        ) {
             androidx.compose.material3.Text(
                 text = highlighted(item.name, query),
                 fontSize = 14.sp,
@@ -605,7 +618,10 @@ internal fun CatRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable {
+            .combinedClickable(
+                onLongClickLabel = if (onLocate != null) "定位至所属分类" else null,
+                onLongClick = onLocate,
+            ) {
                 if (item is ClickableFeature) {
                     runCatching { item.onClick(context) }
                         .onFailure { com.binext.weavex.utils.WeLogger.e("CatRow", "onClick failed: ${item.name}", it) }
@@ -646,6 +662,86 @@ internal fun CatRow(
         if (!(item is ClickableFeature && item.noSwitchWidget)) {
             Spacer(Modifier.width(10.dp))
             Switch(checked = checked, onCheckedChange = { toggle(it) })
+        }
+    }
+}
+
+@Composable
+private fun SectionMenu(
+    sections: List<FeatureDisplayOrder.Section>,
+    accent: Color,
+    currentIndex: () -> Int,
+    onPick: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    val surface = WxPalette.cardBackground()
+    val bar = WxPalette.textSecondary().copy(alpha = 0.45f)
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(MaterialSymbols.Outlined.Format_list_bulleted, contentDescription = "定位分组", tint = accent)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            scrollState = scroll,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = surface,
+            modifier = Modifier.heightIn(max = 360.dp).drawWithContent {
+                drawContent()
+                val max = scroll.maxValue
+                if (max == 0 || max == Int.MAX_VALUE) return@drawWithContent
+                val fade = 16.dp.toPx()
+                if (scroll.canScrollBackward) {
+                    drawRect(Brush.verticalGradient(listOf(surface, Color.Transparent), endY = fade))
+                }
+                if (scroll.canScrollForward) {
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, surface), startY = size.height - fade))
+                }
+                val track = size.height - 24.dp.toPx()
+                val thumb = track * size.height / (size.height + max)
+                val y = 12.dp.toPx() + (track - thumb) * scroll.value / max
+                drawRect(bar, Offset(size.width - 5.dp.toPx(), y), Size(2.dp.toPx(), thumb))
+            },
+        ) {
+            val current = currentIndex()
+            LaunchedEffect(expanded, current) {
+                if (!expanded) return@LaunchedEffect
+                val max = snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
+                val height = scroll.viewportSize
+                val center = (current + 0.5f) * (height + max) / sections.size
+                scroll.scrollTo((center - height / 2f).roundToInt().coerceIn(0, max))
+            }
+            sections.forEachIndexed { index, section ->
+                val active = index == current
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) accent.copy(alpha = 0.10f) else Color.Transparent)
+                        .semantics { selected = active }
+                        .clickable {
+                            expanded = false
+                            onPick(index)
+                        }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = section.title,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 14.sp,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                        color = if (active) accent else WxPalette.textPrimary(),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(section.items.size.toString(), fontSize = 12.sp, color = WxPalette.textSecondary())
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(16.dp)) {
+                        if (active) Icon(MaterialSymbols.Outlined.Check, contentDescription = null, tint = accent)
+                    }
+                }
+            }
         }
     }
 }

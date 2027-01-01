@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-@Feature(name = "自动缓存图片", categories = ["聊天"], description = "监听接收到的图片消息, 自动触发微信从 CDN 下载, 将原图缓存到本地")
+@Feature(name = "自动缓存图片", categories = ["媒体与文件"], description = "监听接收到的图片消息, 自动触发微信从 CDN 下载, 将原图缓存到本地")
 object AutoCacheImages : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     private const val TAG = "AutoCacheImages"

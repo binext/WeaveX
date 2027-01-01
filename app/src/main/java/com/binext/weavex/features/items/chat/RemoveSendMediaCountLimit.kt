@@ -5,7 +5,7 @@ import dev.ujhhgtg.reflekt.utils.toClass
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.core.SwitchFeature
 
-@Feature(name = "移除媒体发送数量限制", categories = ["聊天"], description = "移除发送媒体的数量限制")
+@Feature(name = "移除媒体发送数量限制", categories = ["媒体与文件"], description = "移除发送媒体的数量限制")
 object RemoveSendMediaCountLimit : SwitchFeature() {
 
     override fun onEnable() {

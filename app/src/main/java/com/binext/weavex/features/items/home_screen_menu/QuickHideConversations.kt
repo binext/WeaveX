@@ -44,7 +44,7 @@ import java.util.Calendar
 
 @Feature(
     name = "一键隐藏对话",
-    categories = ["首页右上角菜单"],
+    categories = ["界面美化"],
     description = "在首页右上角菜单添加一键隐藏对话入口, 可全选/单选对话进行隐藏 (仅从列表移除, 保留聊天记录), 支持定时执行"
 )
 object QuickHideConversations : SwitchFeature(), WeHomeScreenPopupMenuApi.IMenuItemsProvider {

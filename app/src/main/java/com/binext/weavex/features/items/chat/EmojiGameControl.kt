@@ -68,7 +68,7 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-@Feature(name = "表情游戏控制", categories = ["聊天"], description = "自定义猜拳和骰子的结果")
+@Feature(name = "表情游戏控制", categories = ["媒体与文件"], description = "自定义猜拳和骰子的结果")
 object EmojiGameControl : ClickableFeature(), IResolveDex {
 
     private const val MD5_MORRA = "9bd1281af3a31710a45b84d736363691"

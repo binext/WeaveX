@@ -13,7 +13,7 @@ import dev.ujhhgtg.reflekt.utils.toClass
 
 @Feature(
     name = "自动启用发送原图",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "聊天选图时默认勾选「原图」，可手动取消",
 )
 object AutoEnableNoCompressOnSendMedia : SwitchFeature() {

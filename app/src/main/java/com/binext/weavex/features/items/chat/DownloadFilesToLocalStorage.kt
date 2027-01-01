@@ -15,7 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-@Feature(name = "文件下载到本地", categories = ["聊天"], description = "在文件消息菜单添加下载按钮, 允许将文件缓存并保存到本地")
+@Feature(name = "文件下载到本地", categories = ["媒体与文件"], description = "在文件消息菜单添加下载按钮, 允许将文件缓存并保存到本地")
 object DownloadFilesToLocalStorage : SwitchFeature(), WeChatMessageContextMenuApi.IMenuItemsProvider {
 
     private const val TAG = "DownloadFilesToLocalStorage"

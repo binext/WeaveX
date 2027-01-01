@@ -12,7 +12,7 @@ import com.binext.weavex.features.items.chat.panel.selectAndSendVoice
 
 @Feature(
     name = "发送语音文件",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "在聊天输入栏长按菜单中添加「发送语音文件」功能"
 )
 object SendVoiceFile : SwitchFeature() {

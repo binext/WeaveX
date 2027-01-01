@@ -16,7 +16,7 @@ import com.binext.weavex.utils.WeLogger
 import org.luckypray.dexkit.DexKitBridge
 import java.util.WeakHashMap
 
-@Feature(name = "自动查看原图", categories = ["聊天"], description = "在打开图片和视频时自动点击查看原图")
+@Feature(name = "自动查看原图", categories = ["媒体与文件"], description = "在打开图片和视频时自动点击查看原图")
 object AutoViewOriginalMedia : SwitchFeature(), IResolveDex {
 
     private const val TAG = "AutoViewOriginalMedia"
