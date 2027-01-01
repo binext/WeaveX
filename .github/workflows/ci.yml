@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - dev
+      - test/phase7-identity
     paths-ignore:
       - '**/*.md'
       - '**/*.txt'
