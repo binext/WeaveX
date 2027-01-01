@@ -1,5 +1,7 @@
 # 第七批功能与导航回归检查
 
+见[第七批验收记录](phase7-acceptance.md)，其中列出了已测范围与设备复测项。
+
 ## 维护约定
 
 - 在 `libs/common/annotation-scanner` 的 `FeatureIds.kt` 中分配技术 ID，在 `FeatureCatalog.kt` 记录执行顺序、历史名称、历史类和当前实现。执行顺序独立于页面排序。退役的 ID、名称和类名保留在禁用集合中。
@@ -44,6 +46,19 @@ java -cp "$out/batch.jar:$COROUTINES_JAR" \
   com.binext.weavex.features.items.batch.BatchContactLoaderCheckKt
 ```
 
+## 离线复测
+
+`SummaryDraftCheck.kt` 使用实际总结设置的草稿逻辑，不读取用户数据。在前述临时目录中执行。
+
+```bash
+chat=app/src/main/java/com/binext/weavex/features/items/chat
+kotlinc "$chat/SummaryDraft.kt" tools/checks/SummaryDraftCheck.kt -include-runtime -d "$out/summary.jar"
+java -jar "$out/summary.jar"
+python3 tools/checks/retired_assets.py
+```
+
+可在最后一条命令后追加 APK 文件路径，检查清单、DEX 与归档条目中是否存在已知标记。请同时复核混淆映射、生成代码和实际请求。源码扫描只检查 Git 跟踪的应用源码、资源、本地依赖及指定构建文件。
+
 ## 整包与设备验收清单
 
 以下检查仍需实际构建和设备验证。
@@ -51,4 +66,4 @@ java -cp "$out/batch.jar:$COROUTINES_JAR" \
 - [ ] 全量运行 KSP 和 APK 构建，检查生成的功能 ID 和执行顺序，确认安装包不携带已退役的脚本运行时及插件市场。
 - [ ] 1.2.0 覆盖安装后在主号和分身分别核对旧开关、密友暂停与恢复、群提醒、红包授权和 AI 配置隔离。
 - [ ] 在单页和多页模式核对 16 个分类、分组定位、双入口、返回栈以及自检统计。核对旧关键词与总结设置在总开关开、关时的跳转。
-- [ ] 使用测试账号验证大名单加载、关闭、失败重试、切号与空选择。确认前不改变会话状态，确认后仅检查指定测试会话。
+- [ ] 使用测试账号验证大名单加载、关闭、失败重试、切号与空选择。仅进入、选择和取消，不提交真实已读操作。
