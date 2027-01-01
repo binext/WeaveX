@@ -1,0 +1,54 @@
+# 第七批功能与导航回归检查
+
+## 维护约定
+
+- 在 `libs/common/annotation-scanner` 的 `FeatureIds.kt` 中分配技术 ID，在 `FeatureCatalog.kt` 记录执行顺序、历史名称、历史类和当前实现。执行顺序独立于页面排序。退役的 ID、名称和类名保留在禁用集合中。
+- 旧偏好仍依赖原名称。调整文案时避免直接改动注解中的历史键。变更实现类时单独检查缓存、注册与恢复路径，登记历史类本身不会迁移数据。
+- 普通功能在 `FeatureDisplayOrder` 指定展示分组。AI 专属项在 `InternalFeatureGroups` 登记，并核对搜索和跳转。新增、删除或重排时要复核基线和下方断言。
+
+## 源码与 JVM 检查
+
+从仓库根目录执行，使用 JDK 21、与项目匹配的 Kotlin 编译器和 Python 3。输出仅写入临时目录。
+
+```bash
+set -eu
+out=$(mktemp -d)
+scanner=libs/common/annotation-scanner/src/main/java/com/binext/weavex/features
+python3 tools/checks/feature_snapshot.py > "$out/features.tsv"
+kotlinc "$scanner/core/FeatureIds.kt" "$scanner/FeatureCatalog.kt" \
+  tools/checks/FeatureCatalogCheck.kt -include-runtime -d "$out/catalog.jar"
+java -jar "$out/catalog.jar" "$out/features.tsv"
+```
+
+快照按 1.2.0 源码的直接父类和名称排序，只识别当前注解写法。对照 1.2.0 的 325 条声明移除已退役的 Python 项后，324 条的类名、历史键、分类和相对次序均相符。登记检查还覆盖空 ID、冲突、禁用键、缺项与多项。后续有意调整执行顺序时应改用经复核的期望顺序。
+
+`NavigationCheck.kt` 需要已编译的 app 类目录和依赖。将 `APP_CLASSES` 指向对应变体的 Kotlin 类目录，`APP_CP` 包含该变体的 JVM 依赖、Android 类、资源类和注解模块。使用与主程序一致的编译产物。
+
+```bash
+kotlinc -jvm-target 21 -Xfriend-paths="$APP_CLASSES" -classpath "$APP_CLASSES:$APP_CP" \
+  "$scanner/core/FeatureIds.kt" "$scanner/FeatureCatalog.kt" tools/checks/NavigationCheck.kt \
+  -d "$out/navigation.jar"
+java -cp "$out/navigation.jar:$APP_CLASSES:$APP_CP" \
+  com.binext.weavex.activity.settings.NavigationCheckKt "$out/features.tsv"
+```
+
+导航检查用声明构造模拟条目，调用实际分类、排序和搜索函数。未按微信版本过滤时，260 个普通功能有 261 个展示位置、59 个分组。「隐藏联系人」跨两类共用同一 ID。另有 24 个 AI 专属项和 40 个内部项。检查还覆盖反向输入、未排位项目、旧分类词、总结搜索和密友过滤。实际可用性、描述匹配和页面交互需要在宿主内核对。
+
+批量已读测试使用模拟名单。将 `COROUTINES_JAR` 指向项目对应的 kotlinx-coroutines-core-jvm JAR。
+
+```bash
+batch=app/src/main/java/com/binext/weavex/features/items/batch
+kotlinc -classpath "$COROUTINES_JAR" "$batch/BatchContactLoader.kt" \
+  tools/checks/BatchContactLoaderCheck.kt -include-runtime -d "$out/batch.jar"
+java -cp "$out/batch.jar:$COROUTINES_JAR" \
+  com.binext.weavex.features.items.batch.BatchContactLoaderCheckKt
+```
+
+## 整包与设备验收清单
+
+以下检查仍需实际构建和设备验证。
+
+- [ ] 全量运行 KSP 和 APK 构建，检查生成的功能 ID 和执行顺序，确认安装包不携带已退役的脚本运行时及插件市场。
+- [ ] 1.2.0 覆盖安装后在主号和分身分别核对旧开关、密友暂停与恢复、群提醒、红包授权和 AI 配置隔离。
+- [ ] 在单页和多页模式核对 16 个分类、分组定位、双入口、返回栈以及自检统计。核对旧关键词与总结设置在总开关开、关时的跳转。
+- [ ] 使用测试账号验证大名单加载、关闭、失败重试、切号与空选择。确认前不改变会话状态，确认后仅检查指定测试会话。
