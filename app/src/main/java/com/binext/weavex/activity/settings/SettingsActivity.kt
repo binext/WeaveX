@@ -57,7 +57,7 @@ import com.composables.icons.materialsymbols.outlined.Account_circle
 import com.composables.icons.materialsymbols.outlined.Perm_media
 import com.composables.icons.materialsymbols.outlined.Article
 import com.composables.icons.materialsymbols.outlined.Bug_report
-import com.composables.icons.materialsymbols.outlined.Call
+import com.composables.icons.materialsymbols.outlined.Auto_awesome
 import com.composables.icons.materialsymbols.outlined.Camera
 import com.composables.icons.materialsymbols.outlined.Chat
 import com.composables.icons.materialsymbols.outlined.Checklist
@@ -138,25 +138,37 @@ class SettingsActivity : ComponentActivity() {
 //  Feature categories (name -> icon)
 // ---------------------------------------------------------------------------
 
-val FEATURE_CATEGORIES = listOf(
-    "聊天" to MaterialSymbols.Outlined.Chat,
-    "联系人" to MaterialSymbols.Outlined.Contacts,
-    "群聊" to MaterialSymbols.Outlined.Groups,
-    "朋友圈" to MaterialSymbols.Outlined.Camera,
-    "红包与支付" to MaterialSymbols.Outlined.Payments,
-    "媒体与文件" to MaterialSymbols.Outlined.Perm_media,
-    "公众号与视频号" to MaterialSymbols.Outlined.Newspaper,
-    "小程序" to MaterialSymbols.Outlined.Package_2,
-    "音视频通话" to MaterialSymbols.Outlined.Call,
-    "通知" to MaterialSymbols.Outlined.Notifications,
-    "界面美化" to MaterialSymbols.Outlined.Imagesearch_roller,
-    "个人资料" to MaterialSymbols.Outlined.Account_circle,
-    "批量操作" to MaterialSymbols.Outlined.Checklist,
-    "系统与隐私" to MaterialSymbols.Outlined.Wand_stars,
-    "调试" to MaterialSymbols.Outlined.Bug_report,
-    // 密友总开关控制双入口，搜索继续排除所有密友项。
-    "密友功能" to MaterialSymbols.Outlined.Contacts,
-)
+// 固定颜色槽位。移动分类不改变其他入口的配色。
+internal enum class FeatureCategory(val title: String, val icon: ImageVector, private val slot: Int) {
+    CHAT("聊天", MaterialSymbols.Outlined.Chat, 0),
+    CONTACTS("联系人", MaterialSymbols.Outlined.Contacts, 1),
+    GROUPS("群聊", MaterialSymbols.Outlined.Groups, 2),
+    MOMENTS("朋友圈", MaterialSymbols.Outlined.Camera, 3),
+    PAYMENT("红包与支付", MaterialSymbols.Outlined.Payments, 4),
+    AI("AI 助手", MaterialSymbols.Outlined.Auto_awesome, 2),
+    MEDIA("媒体与文件", MaterialSymbols.Outlined.Perm_media, 5),
+    CHANNELS("公众号与视频号", MaterialSymbols.Outlined.Newspaper, 6),
+    MINI_PROGRAMS("小程序", MaterialSymbols.Outlined.Package_2, 7),
+    NOTIFICATIONS("通知与通话", MaterialSymbols.Outlined.Notifications, 1),
+    APPEARANCE("界面美化", MaterialSymbols.Outlined.Imagesearch_roller, 2),
+    PROFILE("个人资料", MaterialSymbols.Outlined.Account_circle, 3),
+    BATCH("批量操作", MaterialSymbols.Outlined.Checklist, 4),
+    SYSTEM("系统与隐私", MaterialSymbols.Outlined.Wand_stars, 5),
+    DEBUG("调试", MaterialSymbols.Outlined.Bug_report, 6),
+    HIDDEN("密友功能", MaterialSymbols.Outlined.Contacts, 7);
+
+    val tint get() = CATEGORY_COLORS[slot]
+
+    companion object {
+        fun resolve(name: String): FeatureCategory? = when (name) {
+            "音视频通话", "通知" -> NOTIFICATIONS
+            "实验室" -> AI
+            else -> entries.firstOrNull { it.title == name }
+        }
+    }
+}
+
+internal val FEATURE_CATEGORIES = FeatureCategory.entries
 
 // ---------------------------------------------------------------------------
 //  Root: three-tab pager + floating bottom bar, with category drill-down
@@ -172,7 +184,6 @@ internal sealed interface SettingsNavTarget {
     data object ModuleHealth : SettingsNavTarget
     data object Logs : SettingsNavTarget
     data object Settings : SettingsNavTarget
-    data object Ai : SettingsNavTarget
 }
 
 /**
@@ -236,7 +247,6 @@ private fun SettingsRoot(onFinish: () -> Unit) {
                     focusManager.clearFocus()
                     push(SettingsNavTarget.Category(name, target))
                 },
-                onOpenAi = { push(SettingsNavTarget.Ai) },
                 onOpenLicense = { push(SettingsNavTarget.License) },
                 onOpenAcknowledgements = { push(SettingsNavTarget.Acknowledgements) },
                 onOpenModuleHealth = { push(SettingsNavTarget.ModuleHealth) },
@@ -249,12 +259,19 @@ private fun SettingsRoot(onFinish: () -> Unit) {
                 backEnabled = stack.size == 1,
             )
 
-            is SettingsNavTarget.Category -> CategoryDetailScreen(
-                categoryName = screen.name,
-                target = screen.target,
-                onBack = pop,
-                onOpenHiddenContactsDiagnostics = { push(SettingsNavTarget.HiddenContactsDiagnostics) },
-            )
+            is SettingsNavTarget.Category -> {
+                val category = FeatureCategory.resolve(screen.name)
+                if (category == FeatureCategory.AI) {
+                    AiPager(target = screen.target, onBack = pop)
+                } else {
+                    CategoryDetailScreen(
+                        categoryName = category?.title ?: screen.name,
+                        target = screen.target,
+                        onBack = pop,
+                        onOpenHiddenContactsDiagnostics = { push(SettingsNavTarget.HiddenContactsDiagnostics) },
+                    )
+                }
+            }
 
             SettingsNavTarget.License -> LicenseScreen(
                 onBack = pop,
@@ -276,9 +293,7 @@ private fun SettingsRoot(onFinish: () -> Unit) {
             // 单页模式没有 pager，日志/设置通过子页面进入，返回即回到单页主页
             SettingsNavTarget.Logs -> LogsScreen(onBack = pop)
 
-            SettingsNavTarget.Ai -> AiPager(onBack = pop)
             SettingsNavTarget.Settings -> SettingsPager(
-                onOpenAi = { push(SettingsNavTarget.Ai) },
                 onOpenLicense = { push(SettingsNavTarget.License) },
                 onOpenAcknowledgements = { push(SettingsNavTarget.Acknowledgements) },
                 onBack = pop,
@@ -290,7 +305,6 @@ private fun SettingsRoot(onFinish: () -> Unit) {
 @Composable
 private fun MainPagerScreen(
     onOpenCategory: (String, String?) -> Unit,
-    onOpenAi: () -> Unit,
     onOpenLicense: () -> Unit,
     onOpenAcknowledgements: () -> Unit,
     onOpenModuleHealth: () -> Unit,
@@ -376,7 +390,6 @@ private fun MainPagerScreen(
                         1 -> FeaturesPager(onOpenCategory = onOpenCategory, backEnabled = backEnabled && pagerState.currentPage == 1)
                         2 -> LogsPager()
                         else -> SettingsPager(
-                            onOpenAi = onOpenAi,
                             onOpenLicense = onOpenLicense,
                             onOpenAcknowledgements = onOpenAcknowledgements,
                         )

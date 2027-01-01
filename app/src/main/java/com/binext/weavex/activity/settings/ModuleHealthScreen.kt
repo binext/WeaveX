@@ -59,7 +59,6 @@ import com.binext.weavex.features.core.FeaturesProvider
 import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.features.items.contacts.HideContacts
 import com.binext.weavex.features.items.moments.BatchDeleteMoments
-import com.binext.weavex.features.core.BaseFeature
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.crash.ExitReasonRecorder
 import com.binext.weavex.utils.MainThreadWatchdog
@@ -818,56 +817,30 @@ private fun repairAction(context: Context): Pair<String, () -> String> =
 
 private fun featureOverview(): List<HealthItem> {
     val section = "功能清单与分类启用概况"
-    // 与功能列表保持同一口径：当前微信版本不支持的条目已从 UI 隐藏，统计里也不再计入
-    val items = FeaturesProvider.ALL_HOOK_ITEMS.filter { it.unavailableReason == null }
-    val out = mutableListOf<HealthItem>()
-    val byCategory = items.groupBy { it.categories.firstOrNull() ?: "未分类" }.toSortedMap()
-    fun selected(item: BaseFeature) = item is SwitchFeature && item.allowedByMaster && item.savedSelection
-    val enabledTotal = items.count { selected(it) }
-    val activeCats = byCategory.filterValues { list -> list.any { selected(it) } }
-
-    // 只输出「总数 + 有启用的分类 + 其余合并一行」，
-    // 否则 300 多个功能按分类铺开会把自检页拉成十几行（用户实测反馈太长）。
-    out += HealthItem(
-        "功能总数", section, items.size.toString() + " 个",
-        true,
-        buildString {
-            append("模块共注册 ").append(items.size).append(" 个功能项，当前已启用 ")
-                .append(enabledTotal).append(" 个，分布在 ")
-                .append(activeCats.size).append(" / ").append(byCategory.size).append(" 个分类。\n\n")
-            append("各分类明细（功能数 / 已启用）：\n")
-            byCategory.forEach { (cat, list) ->
-                append("· ").append(cat).append('：').append(list.size).append(" / ")
-                    .append(list.count { selected(it) }).append('\n')
-            }
-        },
-    )
-
-    activeCats.forEach { (category, list) ->
-        val on = list.count { selected(it) }
-        out += HealthItem(
-            "分类·" + category, section,
-            list.size.toString() + " 个，已启用 " + on,
-            true,
-            buildString {
-                append("该分类共 ").append(list.size).append(" 个功能，已启用 ").append(on).append(" 个。\n\n")
-                list.forEach { item ->
-                    val e = selected(item)
-                    append(if (e) "✅ " else "⬜ ").append(item.name)
-                    if (!e) append("（未启用）")
-                    append('\n')
-                }
-            },
-        )
+    val stats = FeatureStatistics.snapshot()
+    val registered = FeaturesProvider.ALL_HOOK_ITEMS.size
+    val loaded = stats.loaded
+    val issues = loaded?.let { active ->
+        stats.switches.count { it.technicalId in active && runCatching { it.runtimeIssue() }.getOrNull() != null }
     }
-
-    val silent = byCategory.keys - activeCats.keys
-    if (silent.isNotEmpty()) {
-        out += HealthItem(
-            "其余 " + silent.size + " 个分类", section, "全部未启用", true,
-            "以下分类当前没有任何功能被启用（只统计，不算异常）：\n" + silent.joinToString("、"),
-            inactive = true,
-        )
+    val detail = buildString {
+        appendLine("全部登记 $registered 项，含 AI 子项和后台服务。")
+        appendLine("可达普通功能 ${stats.all.size} 项，其中 ${stats.switches.size} 项有开关，已选 ${stats.checked.size} 项。")
+        appendLine("AI 助手 · ${stats.aiStatus}，单独统计。")
+        appendLine("本进程已加载的开关功能 ${loaded?.size ?: "未知"}，报告异常 ${issues ?: "未知"}。")
+        appendLine("加载状态仅反映当前微信进程，实际生效还取决于权限、名单和触发条件。")
+        appendLine("跨分类功能按标识去重，分类内分别展示。")
+    }
+    val out = mutableListOf(HealthItem("功能概况", section,
+        "普通功能 ${stats.all.size} · 已选开关 ${stats.checked.size}/${stats.switches.size}", true, detail))
+    for ((category, rows) in stats.members) {
+        if (rows.isEmpty()) continue
+        val (selected, count) = stats.counts.getValue(category)
+        val label = if (count == 0) "${rows.size} 个入口" else "开关已选 $selected/$count"
+        val names = FeatureDisplayOrder.sort(category, rows).joinToString("\n") {
+            "${it.name} · ${stats.status(it)}"
+        }
+        out += HealthItem("分类·$category", section, label, true, names, inactive = selected == 0)
     }
     return out
 }

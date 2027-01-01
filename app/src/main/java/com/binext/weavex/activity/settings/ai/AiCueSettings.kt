@@ -53,6 +53,9 @@ import com.binext.weavex.ui.style.WxPalette
  */
 @Composable
 internal fun AiCueSettings(
+    masterEnabled: Boolean,
+    onMasterChanged: (Boolean) -> Unit,
+    expandSummary: Boolean,
     onOpenConfig: () -> Unit = {},
     onMomentsCopy: () -> Unit = {},
 ) {
@@ -61,7 +64,6 @@ internal fun AiCueSettings(
     var enabled by remember { mutableStateOf(AiConfig.isCueSoundEnabled) }
     var selectedId by remember { mutableStateOf(AiConfig.cueSoundId) }
     val selectedIndex = AiCueSound.Style.indexOf(selectedId)
-    var masterEnabled by remember { mutableStateOf(AiConfig.isMasterEnabled) }
     var groupEntryEnabled by remember { mutableStateOf(GroupDigestEntry.isEntryEnabled) }
     var autoDigestOn by remember { mutableStateOf(AiAutoDigestSender.isEnabled) }
     var autoDigestHour by remember { mutableStateOf(AiAutoDigestSender.hour) }
@@ -82,8 +84,10 @@ internal fun AiCueSettings(
                 checked = masterEnabled,
                 onCheckedChange = {
                     AiConfig.setMasterEnabled(it)
-                    masterEnabled = AiConfig.isMasterEnabled
-                    if (masterEnabled != it) com.binext.weavex.utils.android.showToast(context, "总开关保存失败")
+                    val actual = AiConfig.isMasterEnabled
+                    onMasterChanged(actual)
+                    com.binext.weavex.activity.settings.refreshFeatureStatistics()
+                    if (actual != it) com.binext.weavex.utils.android.showToast(context, "总开关保存失败")
                 },
                 showDivider = false,
             )
@@ -92,6 +96,29 @@ internal fun AiCueSettings(
         // AI 接口配置：全模块只有这一处入口，功能自己的设置页不再重复放置地址/Key 输入框。
         SoftCard(contentPadding = 0) {
             AiConfigStatusRow(onClick = onOpenConfig)
+        }
+
+        var summaryEnabled by remember { mutableStateOf(ChatAiSummary.savedSelection) }
+        var expanded by remember { mutableStateOf(expandSummary) }
+        SoftCard(contentPadding = 0) {
+            AiSwitchRow(
+                title = "聊天记录 AI 总结",
+                subtitle = "长按聊天输入栏使用，优先使用 AI 助手接口",
+                enabled = masterEnabled,
+                checked = summaryEnabled,
+                onCheckedChange = {
+                    ChatAiSummary.applyToggle(it)
+                    summaryEnabled = ChatAiSummary.savedSelection
+                },
+            )
+            Text(
+                if (expanded) "收起总结设置" else "设置总结条数与提示词",
+                color = WxPalette.Primary,
+                fontSize = 14.sp,
+                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
+                    .padding(horizontal = 16.dp, vertical = 13.dp),
+            )
+            if (expanded) ChatAiSummary.SummarySettings()
         }
 
         // 创作工具：朋友圈文案。说明页只讲怎么用，实际入口放在这里。
@@ -335,7 +362,6 @@ internal fun AiCueSettings(
         }
 
         // 需要用户决定的开关都在这一张卡里，不再散落在功能列表。
-        var summaryEnabled by remember { mutableStateOf(ChatAiSummary.isEnabled) }
         SoftCard(contentPadding = 0) {
             // 入口方式可切换：双击（默认）/ 长按消息菜单。
             var entryMode by remember { mutableStateOf(AiConfig.workbenchEntryMode) }
@@ -401,18 +427,7 @@ internal fun AiCueSettings(
                     }
                 }
             }
-            AiSwitchRow(
-                title = "聊天记录 AI 总结",
-                subtitle = "聊天输入栏长按菜单里总结最近消息，接口同上",
-                enabled = masterEnabled,
-                checked = summaryEnabled,
-                onCheckedChange = {
-                    summaryEnabled = it
-                    WePrefs.putBool(ChatAiSummary.name, it)
-                    ChatAiSummary.isEnabled = it
-                },
-                showDivider = false,
-            )
+
         }
 
         SoftCard(contentPadding = 0) {

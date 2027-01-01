@@ -69,6 +69,7 @@ import com.binext.weavex.ai.group.GroupDigestStore
 import com.binext.weavex.ai.group.GroupSummary
 import com.binext.weavex.ai.AiProfileSummary
 import com.binext.weavex.features.ai.AiConfig
+import com.binext.weavex.features.core.FeatureIds as Id
 import com.binext.weavex.ui.style.SoftCard
 import com.binext.weavex.ui.content.ScrimDialog
 import com.binext.weavex.features.items.chat.AiMomentsCopy
@@ -93,12 +94,25 @@ private const val AI_TAB_SETTINGS = 4
 
 @Composable
 internal fun AiPager(
+    target: String? = null,
     /** 外部（例如从别处回到本页）触发的刷新计数：变化即重读索引。 */
     externalRefresh: Int = 0,
     /** 设置页从导航栈进入时给返回按钮用；独立使用时传 null 不显示。 */
     onBack: (() -> Unit)? = null,
 ) {
-    var tab by remember { mutableIntStateOf(0) }
+    var masterEnabled by remember { mutableStateOf(AiConfig.isMasterEnabled) }
+    val startPage = remember(target) {
+        when {
+            !masterEnabled -> AI_TAB_SETTINGS
+            target == null || target == Id.AiProfileContactEntries || target == Id.AiAutoReplyFeature -> 0
+            target == Id.AiGroupDigestFeature -> 1
+            target == Id.DailyReportFeature -> 2
+            target in listOf("ai.settings", Id.ChatAiSummary, Id.AiWorkbenchMenuEntry,
+                Id.AiSuggestGesture, Id.AutoIncrementalFeature) -> AI_TAB_SETTINGS
+            else -> AI_TAB_HELP
+        }
+    }
+    var tab by remember { mutableIntStateOf(startPage) }
     var summaries by remember { mutableStateOf<List<AiProfileSummary>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var refreshKey by remember { mutableIntStateOf(0) }
@@ -120,7 +134,7 @@ internal fun AiPager(
     val context = LocalContext.current
 
     // 五个分段支持左右滑动切换；tab 仍作为顶部胶囊与右上角「添加」的依据。
-    val pagerState = rememberPagerState(pageCount = { AI_TAB_COUNT })
+    val pagerState = rememberPagerState(initialPage = startPage, pageCount = { AI_TAB_COUNT })
     // 手势滑动停下后把胶囊状态对齐到落定的页；点击胶囊时 tab 已在回调里先行更新。
     LaunchedEffect(pagerState.settledPage) {
         tab = pagerState.settledPage
@@ -153,6 +167,7 @@ internal fun AiPager(
                 .statusBarsPadding()
         ) {
             AiHeader(
+                masterEnabled = masterEnabled,
                 tab = tab,
                 onBack = onBack,
                 onTabChange = { index ->
@@ -174,7 +189,7 @@ internal fun AiPager(
             ) { page ->
                 // 总开关关着时，AI 页只留「说明」（纯文字）和「设置」（总开关所在），
                 // 好友 / 群组 / 总结 三个页面的内容一个都不出现 —— 和没这个功能一样。
-                if (!AiConfig.isMasterEnabled && page != AI_TAB_HELP && page != AI_TAB_SETTINGS) {
+                if (!masterEnabled && page != AI_TAB_HELP && page != AI_TAB_SETTINGS) {
                     AiMasterOffNotice()
                     return@HorizontalPager
                 }
@@ -183,6 +198,9 @@ internal fun AiPager(
                     2 -> AiReportPage()
                     AI_TAB_HELP -> AiHelpPage()
                     AI_TAB_SETTINGS -> AiCueSettings(
+                        masterEnabled = masterEnabled,
+                        onMasterChanged = { masterEnabled = it },
+                        expandSummary = target == Id.ChatAiSummary,
                         onOpenConfig = { showConfig = true },
                         onMomentsCopy = { AiMomentsCopy.showDialog(context) },
                     )
@@ -362,6 +380,7 @@ internal fun AiPager(
 
 @Composable
 private fun AiHeader(
+    masterEnabled: Boolean,
     tab: Int,
     onBack: (() -> Unit)? = null,
     onTabChange: (Int) -> Unit,
@@ -396,7 +415,7 @@ private fun AiHeader(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // 总开关关着时只留「说明」（纯文字）和「设置」（总开关所在）两个分段。
-            if (AiConfig.isMasterEnabled) {
+            if (masterEnabled) {
                 SegmentPill("好友", tab == 0) { onTabChange(0) }
                 SegmentPill("群组", tab == 1) { onTabChange(1) }
                 SegmentPill("总结", tab == 2) { onTabChange(2) }
@@ -832,7 +851,7 @@ private fun AiMasterOffNotice() {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "现在所有 AI 功能都不出现、也不会发任何请求。\n到「设置」里打开总开关后，再按各项自己的开关使用。",
+                text = "AI 自动任务与回复已暂停，仍可手动测试连接。\n到「设置」里打开总开关后，再按各项自己的开关使用。",
                 fontSize = 12.sp,
                 color = WxPalette.textSecondary(),
             )
