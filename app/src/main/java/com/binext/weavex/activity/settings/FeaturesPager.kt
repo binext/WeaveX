@@ -49,7 +49,6 @@ import com.composables.icons.materialsymbols.outlined.Arrow_back
 import com.composables.icons.materialsymbols.outlined.Close
 import com.composables.icons.materialsymbols.outlined.Search
 import com.binext.weavex.features.core.SwitchFeature
-import com.binext.weavex.preferences.WePrefs
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -61,7 +60,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.binext.weavex.constants.Preferences
 import top.yukonga.miuix.kmp.basic.Switch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -337,15 +335,6 @@ fun CategoryDetailScreen(
     val list = rememberLazyListState(initialFirstVisibleItemIndex = start)
     val scope = rememberCoroutineScope()
 
-    // 总开关：切换后立即对该分类下所有开关生效（各功能自身开关状态保留）。
-    fun applyMasterSwitch(next: Boolean) {
-        Preferences.hiddenContactsMasterEnabled = next
-        registeredItems.filterIsInstance<SwitchFeature>().forEach { feature ->
-            feature.isEnabled = next && WePrefs.getBoolOrFalse(feature.name)
-        }
-        refreshFeatureStatistics()
-    }
-
     val enabledCount = stats.counts[categoryName]?.first ?: 0
     val accent = CATEGORY_COLORS[
         (FEATURE_CATEGORIES.indexOfFirst { it.first == categoryName }.takeIf { it >= 0 } ?: 0) % CATEGORY_COLORS.size
@@ -461,7 +450,12 @@ fun CategoryDetailScreen(
                                 )
                             }
                             Spacer(Modifier.width(10.dp))
-                            Switch(checked = stats.masterEnabled, onCheckedChange = ::applyMasterSwitch)
+                            Switch(checked = stats.masterEnabled, onCheckedChange = { next ->
+                                runCatching { setHiddenContactsMaster(next) }.onFailure {
+                                    refreshFeatureStatistics()
+                                    com.binext.weavex.utils.android.showToast("总开关更新失败，请重新检查")
+                                }
+                            })
                         }
                     }
                 }
@@ -608,10 +602,7 @@ internal fun CatRow(
             return
         }
         if (item.onBeforeToggle(requested, context)) {
-            com.binext.weavex.preferences.WePrefs.putBool(configKey, requested)
-            item.isEnabled = requested && (SwitchFeature.CATEGORY_WITH_MASTER_SWITCH !in item.categories ||
-                Preferences.hiddenContactsMasterEnabled)
-            refreshFeatureStatistics()
+            item.applyToggle(requested)
         }
     }
 

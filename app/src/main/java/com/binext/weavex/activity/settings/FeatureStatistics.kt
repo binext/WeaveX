@@ -7,7 +7,6 @@ import androidx.compose.runtime.remember
 import com.binext.weavex.constants.Preferences
 import com.binext.weavex.features.core.BaseFeature
 import com.binext.weavex.features.core.SwitchFeature
-import com.binext.weavex.preferences.WePrefs
 import com.binext.weavex.utils.HostInfo
 
 internal val LocalFeatureStatistics = compositionLocalOf<FeatureStatistics> { error("Missing feature statistics") }
@@ -17,6 +16,17 @@ private val revision = mutableIntStateOf(0)
 
 internal fun refreshFeatureStatistics() {
     revision.intValue++
+}
+
+internal fun setHiddenContactsMaster(next: Boolean) {
+    Preferences.hiddenContactsMasterEnabled = next
+    check(Preferences.hiddenContactsMasterEnabled == next)
+    VisibleHookItems.filterIsInstance<SwitchFeature>().forEach { feature ->
+        if (SwitchFeature.CATEGORY_WITH_MASTER_SWITCH in feature.categories && feature.unavailableReason == null) {
+            feature.isEnabled = next && feature.savedSelection
+        }
+    }
+    refreshFeatureStatistics()
 }
 
 internal class FeatureStatistics(
@@ -36,7 +46,7 @@ internal class FeatureStatistics(
         !masterEnabled && SwitchFeature.CATEGORY_WITH_MASTER_SWITCH in item.categories
 
     val checked = all.filterIsInstance<SwitchFeature>().filter {
-        if (inHost && !blocked(it)) it.isEnabled else WePrefs.getBoolOrFalse(it.name)
+        if (inHost && !blocked(it)) it.isEnabled else it.savedSelection
     }.mapTo(mutableSetOf()) { it.name }
 
     val enabled = all.filter {

@@ -16,6 +16,13 @@ abstract class SwitchFeature : BaseFeature() {
     /** Default state when the user has never toggled this feature. */
     protected open val defaultEnabled: Boolean = false
 
+    /** 保留未设置和显式关闭的差别。读取缺省值不改写存储。 */
+    internal val savedSelection: Boolean
+        get() = WePrefs.getBoolOrDef(name, defaultEnabled)
+
+    internal val allowedByMaster: Boolean
+        get() = CATEGORY_WITH_MASTER_SWITCH !in categories || Preferences.hiddenContactsMasterEnabled
+
     /** Whether this feature should load in the current process. Defaults to the main process only. */
     protected open val shouldLoadInCurrentProcess: Boolean
         get() = TargetProcesses.isInMain
@@ -27,8 +34,8 @@ abstract class SwitchFeature : BaseFeature() {
     final override fun startup() {
         if (!shouldLoadInCurrentProcess) return
         // 「密友功能」分类有总开关：关掉总开关时整个分类都不加载（各功能自身开关状态保留）。
-        if (CATEGORY_WITH_MASTER_SWITCH in categories && !Preferences.hiddenContactsMasterEnabled) return
-        _isEnabled = WePrefs.getBoolOrDef(name, defaultEnabled)
+        if (!allowedByMaster) return
+        _isEnabled = savedSelection
         if (shouldEnableOnStartup) enable()
     }
 
@@ -60,7 +67,7 @@ abstract class SwitchFeature : BaseFeature() {
 
     fun applyToggle(newState: Boolean) {
         WePrefs.putBool(name, newState)
-        isEnabled = newState
+        isEnabled = newState && allowedByMaster
         toggleCompletionCallback?.run()
     }
 }
