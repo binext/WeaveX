@@ -11,7 +11,7 @@ internal object BackupPreferences {
         "ai_global_extra_headers", "ai_global_api_endpoint", "ai_global_api_style",
         "ai_global_model", "ai_global_active", "ai_global_checked_at", "ai_global_status_detail",
         "ai_global_migrated", "ai_config_active_profile_v1", "api_auth_token", "api_port",
-        "自动抢红包", "群成员变动提醒", "API + MCP 服务器", "virtual_voip_stream_url", "hide_search_command",
+        "ai_master_enabled", "AI 自动回复（独立接口）", "自动抢红包", "群成员变动提醒", "API + MCP 服务器", "virtual_voip_stream_url", "hide_search_command",
     )
 
     private fun excluded(key: String) = key in localOnly ||

@@ -12,7 +12,7 @@ fun main() {
     val protected = listOf("ai_global_api_key", "ai_global_extra_headers", "ai_global_api_url",
         "ai_global_status_detail", "ai_reply_api_key", "smart_reply_api_key", "api_auth_token",
         "hsp_daily_quote_api_key", "sticker_panel_telegram_bot_token", "hide_search_command",
-        "ai_config_active_profile_v1", "script_plugin_enable", "Hchat_script_plugin_v2",
+        "ai_config_active_profile_v1", "ai_master_enabled", "AI 自动回复（独立接口）", "自动抢红包", "群成员变动提醒", "script_plugin_enable", "Hchat_script_plugin_v2",
         "python.plugin.sample", "python.trust_warning.accepted", "python_editor_soft_wrap",
         "脚本引擎 (Python)", "脚本引擎 (Java)")
     val control = mapOf("b" to false, "i" to 3, "l" to Long.MAX_VALUE, "f" to 0.125f,

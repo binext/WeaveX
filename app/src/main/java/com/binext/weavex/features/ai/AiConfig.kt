@@ -1,5 +1,6 @@
 package com.binext.weavex.features.ai
 
+import com.binext.weavex.ai.ReplyTasks
 import androidx.compose.runtime.mutableStateOf
 import com.binext.weavex.preferences.WePrefs
 import com.binext.weavex.utils.WeLogger
@@ -337,7 +338,8 @@ object AiConfig {
         if (!prefsAvailable) return
         runCatching { WePrefs.putBool(KEY_MASTER, enabled) }
             .onFailure { WeLogger.e(TAG, "save master switch failed", it) }
-        WeLogger.i(TAG, "AI 助手总开关 -> ${if (enabled) "开" else "关"}")
+        if (!enabled) ReplyTasks.cancel()
+        WeLogger.i(TAG, "AI 助手总开关 -> ${if (isMasterEnabled) "开" else "关"}")
     }
 
     /**
@@ -789,7 +791,7 @@ object AiConfig {
             WePrefs.putLong(KEY_CHECKED_AT, System.currentTimeMillis())
         }
         refreshStatus()
-        WeLogger.w(TAG, "AI status -> 未激活：${reason ?: "调用失败"}")
+        WeLogger.w(TAG, "AI status -> 未激活")
     }
 
     /** 清除全局配置（回到「未配置」），不影响各功能自己的提示词/触发条件。 */
@@ -1130,6 +1132,7 @@ object AiConfig {
      * 3. 401/403 直接判定失败，不做二次尝试。
      */
     fun verify(url: String, key: String, modelName: String): ProbeResult {
+        lastRawBody = ""
         val u = url.trim()
         val k = key.trim()
         val m = modelName.trim()
@@ -1185,6 +1188,7 @@ object AiConfig {
             }
             val code = connection.responseCode
             val body = readBody(connection, code)
+            lastRawBody = body.take(4000)
             if (code !in 200..299) {
                 ProbeResult(
                     ok = false,
@@ -1329,6 +1333,7 @@ object AiConfig {
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val response = readBody(connection, code)
+            lastRawBody = response.take(4000)
             if (code !in 200..299) {
                 val server = extractServerError(response)
                 // 少数新服务（如 OpenAI o 系列）不接受 max_tokens，只认 max_completion_tokens。
@@ -1455,6 +1460,7 @@ object AiConfig {
         affectStatus: Boolean = true,
         /** true 时不检查 AI 总开关（配置面板的「测试链接」用：开关关着也应该能测）。 */
         ignoreMaster: Boolean = false,
+        shouldStop: () -> Boolean = { false },
     ): ChatResult {
         if (!prefsAvailable) {
             return ChatResult(null, "读不到配置")
@@ -1544,10 +1550,12 @@ object AiConfig {
                 plan.maxTokens, plan.thinking, plan.effort, style,
             )
             val http = try {
-                post(currentUrl, requestBody, readTimeoutMs)
+                post(currentUrl, requestBody, readTimeoutMs) {
+                    (ignoreMaster || isMasterEnabled) && !shouldStop()
+                } ?: return ChatResult(null, "本次请求已取消")
             } catch (error: Exception) {
                 val message = networkErrorText(error, timeoutSeconds)
-                WeLogger.e(TAG, "chat failed", error)
+                WeLogger.e(TAG, "chat failed: ${error.javaClass.simpleName}")
                 if (affectStatus) markInactive(message)
                 return ChatResult(null, message)
             }
@@ -1587,7 +1595,7 @@ object AiConfig {
             val addressMismatch = lastCode == 404 || lastCode == 405 ||
                 (lastCode in 200..299 && parsed == null)
             if (addressMismatch && urlIndex < candidateUrls.size - 1) {
-                WeLogger.i(TAG, "地址 " + currentUrl + " 不可用(code=" + lastCode + ")，换候选地址重试")
+                WeLogger.i(TAG, "地址不可用(code=" + lastCode + ")，换候选地址重试")
                 urlIndex++
                 currentUrl = candidateUrls[urlIndex]
                 lastCode = 0
@@ -1611,7 +1619,7 @@ object AiConfig {
         }
 
         return if (error != null) {
-            WeLogger.e(TAG, "chat failed: HTTP $lastCode · $error")
+            WeLogger.e(TAG, "chat failed: HTTP $lastCode")
             if (affectStatus) markInactive(error)
             ChatResult(null, error, lastCode, toolCalls, parsed?.finishReason, parsed?.reasoning)
         } else {
@@ -1862,23 +1870,24 @@ object AiConfig {
      *
      * HTTP 4xx/5xx 不重试（响应体里已经有服务端的明确原因），只重试连接失败/超时这类瞬时问题。
      */
-    private fun post(url: String, body: String, readTimeoutMs: Int): HttpResponse {
+    private fun post(url: String, body: String, readTimeoutMs: Int, allowed: () -> Boolean): HttpResponse? {
         val attempts = retryCount
         var lastError: Exception? = null
         for (attempt in 0..attempts) {
             try {
-                return postOnce(url, body, readTimeoutMs)
+                if (!allowed()) return null
+                return postOnce(url, body, readTimeoutMs, allowed)
             } catch (e: Exception) {
                 lastError = e
                 if (e !is java.io.IOException || attempt >= attempts) break
-                WeLogger.w(TAG, "请求失败，${attempt + 1}/$attempts 次重试: ${e.message}")
+                WeLogger.w(TAG, "请求失败，${attempt + 1}/$attempts 次重试: ${e.javaClass.simpleName}")
                 runCatching { Thread.sleep(500L * (attempt + 1)) }
             }
         }
         throw lastError ?: IllegalStateException("请求失败")
     }
 
-    private fun postOnce(url: String, body: String, readTimeoutMs: Int): HttpResponse {
+    private fun postOnce(url: String, body: String, readTimeoutMs: Int, allowed: () -> Boolean): HttpResponse? {
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -1902,11 +1911,11 @@ object AiConfig {
                 connectTimeout = 20_000
                 readTimeout = readTimeoutMs
             }
+            if (!allowed()) return null
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
             val code = connection.responseCode
             val response = readBody(connection, code)
-            lastRawBody = if (response.length > 4000) response.take(4000) else response
             return HttpResponse(code, response)
         } finally {
             runCatching { connection?.disconnect() }

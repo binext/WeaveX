@@ -1,5 +1,8 @@
 package com.binext.weavex.features.items.chat
 
+import com.binext.weavex.ai.ReplyTasks
+import com.binext.weavex.ai.AiProfileStore
+import com.binext.weavex.features.ai.AiConfig
 import com.binext.weavex.ui.content.AppearanceSettingsListItem
 import android.annotation.SuppressLint
 import android.content.ContentValues
@@ -61,7 +64,6 @@ import android.content.Context
 import android.os.PowerManager
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.outlined.More_vert
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -83,7 +85,7 @@ import java.util.Collections
 @Feature(
     name = "AI 自动回复（独立接口）",
     categories = ["聊天"],
-    description = "旧版自动回复：按群聊 / 白名单 / 关键词触发。AI 接口与「AI 助手」共用一份配置"
+    description = "使用本页独立接口，受 AI 助手总开关控制。私聊已开启档案回复时优先使用档案"
 )
 object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
@@ -137,19 +139,10 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     private var privateEnabledContacts by prefOption("ai_reply_private_contacts", emptySet<String>())
     private var allowStrangerPrivateReply by prefOption("ai_reply_allow_stranger", false)
 
-    // ── 用户干预检测 ────────────────────────────────────────────────────────────
-    @Volatile
-    private var lastUserMessageTime = mutableMapOf<String, Long>().withDefault { 0L }
-    @Volatile
-    private var lastErrorMessageTime = mutableMapOf<String, Long>().withDefault { 0L }
-
     // ── 调试日志 ────────────────────────────────────────────────────────────────
     data class DebugLogEntry(
         val timestamp: String,
-        val requestUrl: String,
-        val requestBody: String,
         val responseCode: Int,
-        val responseBody: String,
         val error: String?
     )
 
@@ -324,6 +317,7 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
 
     override fun onDisable() {
         WeDatabaseListenerApi.removeListener(this)
+        ReplyTasks.cancel(ReplyTasks.Source.INDEPENDENT)
     }
 
     @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -410,6 +404,7 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                     useWhitelist = localUseWhitelist,
                     onSave = { groups ->
                         enabledGroups = groups
+                        ReplyTasks.cancel(ReplyTasks.Source.INDEPENDENT)
                         showToast("已保存 ${groups.size} 个群聊")
                         showGroupSelector = false
                     }
@@ -420,6 +415,7 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                     useWhitelist = localPrivateChatMode == 1,
                     onSave = { contacts ->
                         privateEnabledContacts = contacts
+                        ReplyTasks.cancel(ReplyTasks.Source.INDEPENDENT)
                         showToast("已保存 ${contacts.size} 个联系人")
                         showPrivateContactSelector = false
                     }
@@ -700,6 +696,7 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                             privateChatMode = localPrivateChatMode
                             allowStrangerPrivateReply = localAllowStranger
                             replyWhenScreenOff = localReplyScreenOff
+                            ReplyTasks.cancel(ReplyTasks.Source.INDEPENDENT)
                             showToast("设置已保存")
                             onDismiss()
                         }) { Text("保存") }
@@ -779,8 +776,6 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold
                                 )
-                                Text("URL: ${log.requestUrl}", style = MaterialTheme.typography.bodySmall)
-                                Text("Request: ${log.requestBody}", style = MaterialTheme.typography.bodySmall)
                                 Text(
                                     "Response: ${log.responseCode}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -789,13 +784,6 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                                     else
                                         MaterialTheme.colorScheme.error
                                 )
-                                if (log.responseBody.isNotBlank()) {
-                                    Text(
-                                        "Body: ${log.responseBody.take(500)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 5
-                                    )
-                                }
                                 if (log.error != null) {
                                     Text(
                                         "Error: ${log.error}",
@@ -824,17 +812,13 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
     }
 
     override fun onInsert(table: String, values: ContentValues) {
-        if (table != "message") return
-        if (apiKey.isBlank()) return
-
+        if (table != "message" || !isActive || !AiConfig.isMasterEnabled || apiKey.isBlank()) return
+        val account = WeApi.selfWxId.takeIf { it.isNotBlank() } ?: return
         val msgInfo = runCatching { MessageInfo.fromContentValues(values) }.getOrNull() ?: return
         val talker = msgInfo.talker
-        val msgTime = msgInfo.createTime.coerceAtMost(System.currentTimeMillis())
-        val isSelf = msgInfo.isSelfSender
-
-        // ── 跟踪用户自己发出的消息（用于干预检测） ────────────────────────────
-        if (isSelf && msgInfo.type?.isText == true) {
-            lastUserMessageTime[talker] = msgTime
+        if (talker.isBlank()) return
+        if (msgInfo.isSelfSender) {
+            ReplyTasks.cancel(talker = talker)
             return
         }
 
@@ -842,14 +826,24 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
         if (msgInfo.type?.isText != true) return
         val content = msgInfo.content ?: return
         val isGroup = talker.isGroupChatWxId
+        // 有档案自动回复的会话由档案策略独占，不回退到另一套触发条件。
+        if (!isGroup && AiProfileStore.isAutoReplyOn(talker)) return
         val isStranger = !isGroup && WeDatabaseApi.getFriend(msgInfo.sender) == null
 
+        fun allowed(): Boolean {
+            if (!isActive || !isEnabled || !savedSelection || !AiConfig.isMasterEnabled ||
+                WeApi.selfWxId != account || apiKey.isBlank() || (!replyWhenScreenOff && !isScreenOn())) return false
+            if (isGroup) return enableForGroup && ((talker in enabledGroups) == useWhitelist)
+            if (!enableForPrivate || AiProfileStore.isAutoReplyOn(talker)) return false
+            if (isStranger) return allowStrangerPrivateReply
+            return when (privateChatMode) {
+                PrivateChatMode.WHITELIST.value -> msgInfo.sender in privateEnabledContacts
+                PrivateChatMode.BLACKLIST.value -> msgInfo.sender !in privateEnabledContacts
+                else -> privateChatMode == PrivateChatMode.ALL.value
+            }
+        }
+        if (!allowed()) return
         if (isGroup) {
-            if (!enableForGroup) return
-
-            if (useWhitelist && talker !in enabledGroups) return
-            if (!useWhitelist && talker in enabledGroups) return
-
             when (triggerMode) {
                 TriggerMode.AT_ONLY.value -> {
                     val selfWxId = WeApi.selfWxId
@@ -862,44 +856,12 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 TriggerMode.ALL.value -> {
                 }
             }
-        } else {
-            if (!enableForPrivate) return
-            // 私聊黑白名单过滤：陌生人不受黑白名单限制（由 allowStrangerPrivateReply 单独控制）
-            if (!isStranger && privateChatMode != PrivateChatMode.ALL.value) {
-                val senderWxId = msgInfo.sender
-                if (privateChatMode == PrivateChatMode.WHITELIST.value) {
-                    if (senderWxId !in privateEnabledContacts) return
-                } else if (privateChatMode == PrivateChatMode.BLACKLIST.value) {
-                    if (senderWxId in privateEnabledContacts) return
-                }
-            }
-            // 陌生人过滤：非好友且未开启陌生人开关时跳过
-            if (isStranger && !allowStrangerPrivateReply) return
         }
 
-        // ── 熄屏检查：只有用户关掉「熄屏也自动回复」时才跳过 ──────────────────
-        if (!replyWhenScreenOff && !isScreenOn()) {
-            WeLogger.i(TAG, "Screen off, skipping auto-reply for $talker (可在设置里打开「熄屏也自动回复」)")
-            return
-        }
-
-        CoroutineScope(Dispatchers.IO).launch {
+        ReplyTasks.schedule(ReplyTasks.Conversation(account, talker), ReplyTasks.Source.INDEPENDENT, ::allowed) {
             runCatching {
                 delay(replyDelay.toLong())
-
-                // ── 发送前二次检查 ────────────────────────────────────────────
-                // ① 屏幕是否仍亮着
-                if (!replyWhenScreenOff && !isScreenOn()) {
-                    WeLogger.i(TAG, "Screen off after delay, skipping reply for $talker")
-                    return@runCatching
-                }
-                // ② 用户是否已在该对话中手动回复过（已读+手动介入判定）
-                val userInteractTime = lastUserMessageTime[talker] ?: 0L
-                if (userInteractTime > msgTime) {
-                    WeLogger.i(TAG, "User already replied in $talker, skipping auto-reply")
-                    return@runCatching
-                }
-
+                if (!valid()) return@runCatching
                 val cleanContent = when {
                     isGroup && triggerMode == TriggerMode.AT_ONLY.value -> {
                         val selfWxId = WeApi.selfWxId
@@ -935,10 +897,12 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                     appendLine()
                     append("只回一条我要发出去的正文。")
                 }
-                val reply = callAI(prompt, contextMsgs)
+                if (!valid()) return@runCatching
+                val reply = callAI(prompt, contextMsgs) { valid() }
+                if (!valid()) return@runCatching
                 if (reply.isNotBlank()) {
                     val finalReply = if (replyPrefix.isNotBlank()) "$replyPrefix$reply" else reply
-                    WeMessageApi.sendText(talker, finalReply)
+                    send { WeMessageApi.sendText(talker, finalReply) }
                 } else {
                     val err = lastCallError
                     if (!err.isNullOrBlank()) {
@@ -952,12 +916,12 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                     }
                 }
             }.onFailure { e ->
-                WeLogger.e(TAG, "AI reply failed", e)
+                if (valid()) WeLogger.e(TAG, "AI reply failed: ${e.javaClass.simpleName}")
             }
         }
     }
 
-    private fun callAI(userMessage: String, contextMsgs: List<Pair<String, String>> = emptyList()): String {
+    private fun callAI(userMessage: String, contextMsgs: List<Pair<String, String>>, allowed: () -> Boolean): String {
         val requestUrl = normalizeApiUrl(apiUrl)
         val url = URL(requestUrl)
         val connection = url.openConnection() as HttpURLConnection
@@ -995,6 +959,7 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             connection.connectTimeout = 30000
             connection.readTimeout = 30000
 
+            if (!allowed()) return ""
             connection.outputStream.use { os ->
                 os.write(requestBodyStr.toByteArray(Charsets.UTF_8))
             }
@@ -1016,24 +981,11 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
                 403 -> "403 Forbidden — 无访问权限"
                 else -> if (responseCode !in 200..299) "HTTP $responseCode" else null
             }
-            val serverError = extractServerError(responseBody)
-            val finalError = if (serverError != null) {
-                listOfNotNull(errorMsg, "服务端: $serverError").joinToString("；")
-            } else {
-                errorMsg
-            }
-            lastCallError = if (responseCode in 200..299) null else finalError
-
-            addDebugLog(
-                requestUrl = requestUrl,
-                requestBody = requestBodyStr,
-                responseCode = responseCode,
-                responseBody = responseBody,
-                error = finalError
-            )
+            lastCallError = errorMsg
+            addDebugLog(responseCode, errorMsg)
 
             if (responseCode != 200) {
-                WeLogger.e(TAG, "AI API returned $responseCode: $finalError")
+                WeLogger.e(TAG, "AI API returned $responseCode")
                 return ""
             }
 
@@ -1044,50 +996,37 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             parsed
         } catch (e: java.net.SocketTimeoutException) {
             lastCallError = "请求超时"
-            addDebugLog(requestUrl, requestBodyStr, -1, "", "Timeout — 请求超时")
-            WeLogger.e(TAG, "AI API call timeout", e)
+            addDebugLog(-1, lastCallError)
+            WeLogger.e(TAG, "AI API call timeout")
             ""
         } catch (e: java.net.ConnectException) {
             lastCallError = "无法连接服务器（ConnectException）"
-            addDebugLog(requestUrl, requestBodyStr, -1, "", "ConnectException — 无法连接服务器")
-            WeLogger.e(TAG, "AI API call connect failed", e)
+            addDebugLog(-1, lastCallError)
+            WeLogger.e(TAG, "AI API call connect failed")
             ""
         } catch (e: java.net.UnknownHostException) {
             lastCallError = "DNS 解析失败"
-            addDebugLog(requestUrl, requestBodyStr, -1, "", "UnknownHostException — DNS 解析失败")
-            WeLogger.e(TAG, "AI API call unknown host", e)
+            addDebugLog(-1, lastCallError)
+            WeLogger.e(TAG, "AI API call unknown host")
             ""
         } catch (e: Exception) {
-            lastCallError = "异常: ${e.message}"
-            addDebugLog(requestUrl, requestBodyStr, -1, "", "Exception: ${e.message}")
-            WeLogger.e(TAG, "AI API call failed", e)
+            lastCallError = "请求失败"
+            addDebugLog(-1, lastCallError)
+            WeLogger.e(TAG, "AI API call failed")
             ""
         } finally {
             connection.disconnect()
         }
     }
 
-    private fun addDebugLog(
-        requestUrl: String,
-        requestBody: String,
-        responseCode: Int,
-        responseBody: String,
-        error: String?
-    ) {
+    private fun addDebugLog(responseCode: Int, error: String?) {
         val timestamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").format(LocalDateTime.now())
-        val entry = DebugLogEntry(
-            timestamp = timestamp,
-            requestUrl = requestUrl,
-            requestBody = requestBody,
-            responseCode = responseCode,
-            responseBody = responseBody,
-            error = error
-        )
+        val entry = DebugLogEntry(timestamp, responseCode, error)
         debugLogs.add(entry)
         while (debugLogs.size > MAX_DEBUG_LOGS) {
             debugLogs.removeAt(0)
         }
-        WeLogger.i(TAG, "[DEBUG] $requestUrl -> $responseCode ${error ?: ""}")
+        WeLogger.i(TAG, "独立回复 HTTP 状态 $responseCode")
     }
 
     private fun parseAIResponse(response: String): String {
@@ -1100,7 +1039,7 @@ object AIAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {
             val message = firstChoice["message"]?.jsonObject
             message?.get("content")?.jsonPrimitive?.contentOrNull?.trim() ?: ""
         } catch (e: Exception) {
-            WeLogger.e(TAG, "Failed to parse AI response", e)
+            WeLogger.e(TAG, "Failed to parse AI response")
             ""
         }
     }
