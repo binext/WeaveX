@@ -47,8 +47,6 @@ class FeaturesScanner(
             .filterIsInstance<KSClassDeclaration>()
             .toList()
 
-        if (symbols.isEmpty()) return emptyList()
-
         // Validate: every annotated symbol must be an `object`
         symbols.forEach { symbol ->
             if (symbol.classKind != com.google.devtools.ksp.symbol.ClassKind.OBJECT) {
@@ -60,27 +58,18 @@ class FeaturesScanner(
             }
         }
 
-        val sortedSymbols = symbols.sortedWith(
-            compareBy(
-                // SwitchFeature first, ClickableFeature second
-                { symbol ->
-                    val superTypes = symbol.superTypes
-                        .map { it.resolve().declaration.qualifiedName?.asString() }
-                        .toSet()
-                    when {
-                        superTypes.contains("$HOOKS_CORE_PACKAGE.SwitchFeature") -> 0
-                        superTypes.contains("$HOOKS_CORE_PACKAGE.ClickableFeature") -> 1
-                        else -> 2
-                    }
-                },
-                // Then alphabetically by item name safely
-                { symbol ->
-                    val annotation = symbol.annotations.first { it.shortName.asString() == "Feature" }
-                    val nameArg = annotation.arguments.find { it.name?.asString() == "name" } ?: annotation.arguments[0]
-                    nameArg.value as String
-                }
-            )
-        )
+        val declarations = symbols.map { symbol ->
+            val annotation = symbol.annotations.first { it.shortName.asString() == "Feature" }
+            val name = annotation.arguments.first { it.name?.asString() == "name" }.value as String
+            symbol.qualifiedName!!.asString() to name
+        }
+        val ordered = try {
+            FeatureCatalog.resolve(declarations)
+        } catch (error: IllegalArgumentException) {
+            logger.error(error.message ?: "功能登记校验失败")
+            return emptyList()
+        }
+        val byClass = symbols.associateBy { it.qualifiedName!!.asString() }
 
         val baseFeatureClass = ClassName(HOOKS_CORE_PACKAGE, BASE_HOOK_ITEM)
         val listType = ClassName("kotlin.collections", "List")
@@ -90,7 +79,8 @@ class FeaturesScanner(
         val initializerBlock = CodeBlock.builder().apply {
             addStatement("listOf(")
             indent()
-            for (symbol in sortedSymbols) {
+            for (entry in ordered) {
+                val symbol = byClass.getValue(FeatureCatalog.qualifiedName(entry))
                 val typeName = symbol.toClassName()
 
                 // Extract annotation values safely using standard KSP API
@@ -101,8 +91,9 @@ class FeaturesScanner(
 
                 // Inline apply {} so path/description are set on construction
                 addStatement(
-                    "%T.apply·{ name·=·%S; categories·=·listOf(%L); description·=·%S },",
+                    "%T.apply·{ technicalId·=·%S; name·=·%S; categories·=·listOf(%L); description·=·%S },",
                     typeName,
+                    entry.id,
                     name,
                     categories.joinToString(", ") { "\"$it\"" },
                     description,
