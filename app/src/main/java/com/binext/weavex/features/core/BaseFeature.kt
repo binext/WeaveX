@@ -77,8 +77,9 @@ abstract class BaseFeature {
         lastHookHitAt = android.os.SystemClock.elapsedRealtime()
     }
 
-    /** WeKit 兼容: 功能稳定标识 (FeaturesLoader 注入, 本模块保留以兼容连带代码)。 */
-    var technicalId: String = ""
+    /** 由生成的 FeaturesProvider 注入。仅用于身份和导航，偏好仍以 name 读写。 */
+    lateinit var technicalId: String
+        internal set
 
     open fun startup() {
         error("You shouldn't inherit BaseFeature")

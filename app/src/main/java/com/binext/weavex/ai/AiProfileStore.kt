@@ -162,6 +162,11 @@ object AiProfileStore {
             return false
         }
         if (!writeAtomic(profileFile(profile.wxId), text)) return false
+        if (!profile.isReady || !profile.autoReply) {
+            ReplyTasks.cancel(ReplyTasks.Source.PROFILE, profile.wxId)
+        } else {
+            ReplyTasks.cancel(ReplyTasks.Source.INDEPENDENT, profile.wxId)
+        }
         cache[profile.wxId] = profile
         upsertIndexEntry(profile.toSummary())
         // 与索引同步：开关是在设置页改的，改完下一条消息就要生效。
@@ -191,6 +196,7 @@ object AiProfileStore {
     /** 删除档案。标签与记忆随文件一起消失 —— 这是全模块唯一的清除入口。 */
     @Synchronized
     fun deleteProfile(wxId: String): Boolean {
+        ReplyTasks.cancel(talker = wxId)
         cache.remove(wxId)
         autoReplySet = autoReplySet?.minus(wxId)
         val removed = delete(profileFile(wxId))

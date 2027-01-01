@@ -17,27 +17,13 @@ import h.Hchat.hooks.api.media.WeChatModernVideoSender
 import h.Hchat.hooks.items.groupleave.GroupLeaveMonitorFeature
 import h.Hchat.hooks.items.payment.core.AutoRedPacketFeature
 import h.Hchat.hooks.items.grouprename.GroupRenameMonitorFeature
-import h.Hchat.hooks.items.script.ScriptPluginFeature
 import h.Hchat.loader.utils.NativeLibraryLoader
 import h.Hchat.preferences.ConfigStore
 import h.Hchat.ui.UIRegistry
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 import org.luckypray.dexkit.DexKitBridge
 
-/**
- * WCX 侧的 Hchat 脚本子系统引导。
- *
- * 设计原则（可插拔）：
- * - 只安装脚本链路的最小集合：[WechatApiFeature]（微信公共 API）+ [ScriptPluginFeature]（脚本插件）。
- *   Hchat 其余 Feature（会话分组/防撤回/自动回复等）一律不装，避免与 WCX 现有同名功能双 Hook 冲突。
- * - 引导只新增、不修改 WCX 既有初始化：拿掉本文件与 [com.binext.weavex.loader.startup.WeLauncher] 里的
- *   一行调用，脚本子系统即完全下线，其余功能零影响。
- * - 32 位进程直接跳过（Hchat 的 Proot/silk 等原生库只有 arm64-v8a）。
- *
- * 初始化顺序对齐上游 FeatureManager.installAll 语义：
- * 1) Native 库（dexkit/silk）；2) DexKit 后台任务内构建 DexFinder/DexBridgeHolder/FeatureContext；
- * 3) 全部 Feature 先 onInit（注册 settings provider）再 install；4) markDexBridgeReady 放行 BRIDGE 阶段任务。
- */
+/** 主进程共享的微信 API、群监控和红包引擎。先注册设置提供者，再安装已启用功能。 */
 object HchatBootstrap {
 
     private const val TAG = "[WeaveX:HchatBootstrap]"
@@ -49,7 +35,7 @@ object HchatBootstrap {
 
     fun install(hostContext: Context) {
         if (!android.os.Process.is64Bit()) {
-            WeLogger.i(TAG, "32 位进程，跳过 Hchat 脚本子系统引导")
+            WeLogger.i(TAG, "32 位进程，跳过 Hchat 共享服务引导")
             return
         }
         Thread({
@@ -57,7 +43,7 @@ object HchatBootstrap {
                 val moduleClassLoader: ClassLoader = HchatBootstrap::class.java.classLoader
                     ?: ClassLoaders.MODULE
 
-                // 1. Native 库：dexkit 必需；silk 可选（语音编码，失败只降级不影响脚本）。
+                // 1. Native 库：dexkit 必需；silk 可选（语音编码，失败只影响相关语音能力）。
                 val nll = NativeLibraryLoader()
                 nll.loadDexKit(hostContext, moduleClassLoader)
                 runCatching { nll.loadSilkCodec(hostContext, moduleClassLoader) }
@@ -102,15 +88,14 @@ object HchatBootstrap {
                             UIRegistry.get()
                         )
 
-                        // 4. 只装脚本最小集：先 onInit（注册设置 provider），再 install。
+                        // 仅安装保留的共享服务，避免与主模块重复注册。
                         // 群成员变动提醒 = Hchat 的「进退群监控」（上游 groupleave 包完整实现：
                         // 退群/进群检测 + 用自己账号发文本/卡片/媒体 + 监听群名单 + 延迟 + @群成员）。
                         // 它自己的开关在设置页里（GroupLeaveMonitorSettings.KEY_ENABLE，默认关），
                         // 这里只负责把 Feature 装上，不改变默认行为。
-                        // GroupRenameMonitorFeature = 群名称变更监控（同上，默认关）。
+                        // GroupRenameMonitorFeature = 群内昵称变更监控（同上，默认关）。
                         val features = listOf(
                             WechatApiFeature(),
-                            ScriptPluginFeature(),
                             GroupLeaveMonitorFeature(),
                             GroupRenameMonitorFeature(),
                             // 自动抢红包（模板引擎）：设置页即 h/Hchat 的 RedPacketMiuixPage
@@ -151,7 +136,7 @@ object HchatBootstrap {
                         // 5. 放行 BRIDGE 阶段的延迟任务（微信 API resolveAll / 数据库解析）。
                         DexInstallScheduler.markDexBridgeReady()
                         bootstrapped = true
-                        WeLogger.i(TAG, "Hchat 脚本子系统引导完成")
+                        WeLogger.i(TAG, "Hchat 共享服务引导完成")
                     } catch (t: Throwable) {
                         WeLogger.e(TAG, "DexKit 阶段引导失败: ${t.message}", t)
                     }

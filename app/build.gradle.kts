@@ -316,9 +316,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.serialization.protobuf)
     implementation(libs.mmkv)
-    // Hchat 脚本子系统依赖（迁移）
-    // Hchat 设置浮层渲染依赖 lifecycle-viewmodel-compose（LocalViewModelStoreOwner），
-    // 缺了会 NoClassDefFoundError 导致脚本页打不开（上游 build.gradle 里有这两项）
+    // 群提醒、红包设置浮层与共享 API 仍依赖这些组件。
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.savedstate:savedstate:1.2.1")
     implementation("io.github.billywei01:fastkv:3.0.1")
@@ -346,8 +344,9 @@ dependencies {
     implementation(project(":libs:common:reflekt"))
     implementation(libs.libsu.core)
     implementation(libs.dexmaker)
+    // SOURCE 注解及 FeatureIds 常量只需编译可见。处理器和历史键校验表由 KSP 使用，禁止随 APK 分发。
     @Suppress("AvoidDuplicateDependencies")
-    implementation(project(":libs:common:annotation-scanner"))
+    compileOnly(project(":libs:common:annotation-scanner"))
     @Suppress("AvoidDuplicateDependencies")
     ksp(project(":libs:common:annotation-scanner"))
 

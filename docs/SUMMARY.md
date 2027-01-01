@@ -99,6 +99,10 @@
 * [修改显示余额](features/payment/modify-wallet-balance-display.md)
 * [修改转账显示余额](features/payment/modify-transfer-wallet-balance-display.md)
 
+## AI 助手
+
+* [使用与设置](features/ai/README.md)
+
 ## 媒体与文件
 
 * [分类概览](features/media/README.md)
@@ -137,20 +141,18 @@
 * [伪装宿主版本](features/miniapps/spoof-host-version.md)
 * [Eruda 调试面板](features/miniapps/eruda-console.md)
 
-## 音视频通话
+## 通知与通话
 
-* [分类概览](features/voip/README.md)
+* [通知设置](features/notifications/README.md)
+* [通知进化](features/notifications/notifications-evolved.md)
+* [通知免打扰](features/notifications/notify-quiet.md)
+* [消息语音播报](features/notifications/tts-announce.md)
+
+* [来电与通话](features/voip/README.md)
 * [屏蔽铃声](features/voip/block-voip-ringtone.md)
 * [音视频通话使用画中画](features/voip/pip-voip.md)
 * [移除通话时聊天限制](features/chat/remove-limits-during-calls.md)
 * [虚拟视频通话](features/chat/virtual-voip-video.md)
-
-## 通知
-
-* [分类概览](features/notifications/README.md)
-* [通知进化](features/notifications/notifications-evolved.md)
-* [通知免打扰](features/notifications/notify-quiet.md)
-* [消息语音播报](features/notifications/tts-announce.md)
 
 ## 界面美化
 
@@ -231,8 +233,3 @@
 ## 密友功能
 
 * [分类概览](features/contacts/hidden-features.md)
-
-## 脚本（Java）
-
-* [分类概览](features/scripting_java/README.md)
-* [Java 脚本 API](script-api.md)

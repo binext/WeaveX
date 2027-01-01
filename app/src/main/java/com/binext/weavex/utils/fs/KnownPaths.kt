@@ -23,7 +23,7 @@ object KnownPaths {
         (HostInfo.application.codeCacheDir.asPath / BuildConfig.TAG).createDirsSafe()
     }
 
-    /** 模块数据根目录（Python 脚本等扩展数据挂在它下面）。 */
+    /** 模块数据根目录。 */
     val moduleRoot: Path by lazy { moduleData }
 
     val moduleCache by lazy {

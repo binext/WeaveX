@@ -4,7 +4,7 @@ import h.Hchat.event.Events
 import h.Hchat.hooks.core.BaseFeature
 import h.Hchat.hooks.core.DexInstallScheduler
 import h.Hchat.hooks.core.FeatureContext
-import h.Hchat.hooks.items.script.ScriptSendButtonHook
+import h.Hchat.hooks.api.message.SendButtonHook
 
 class QQMusicOrderFeature : BaseFeature() {
     private var runtime: QQMusicOrderRuntime? = null
@@ -32,7 +32,7 @@ class QQMusicOrderFeature : BaseFeature() {
 
     private fun scheduleSendButtonHook(context: FeatureContext) {
         DexInstallScheduler.schedule("shared:send_button", "聊天发送按钮", stage = DexInstallScheduler.Stage.WARMUP) {
-            ScriptSendButtonHook.install(context)
+            SendButtonHook.install(context)
         }
     }
 

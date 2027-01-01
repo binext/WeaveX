@@ -1,6 +1,7 @@
 package h.Hchat.hooks.items.payment.core
 
 import android.content.Context
+import com.binext.weavex.features.items.payment.RedPacketSwitch
 import android.content.SharedPreferences
 import android.text.TextUtils
 import h.Hchat.preferences.HchatStorage
@@ -10,6 +11,7 @@ class RedPacketSettings @JvmOverloads constructor(
     private val hostContext: Context? = null
 ) {
     fun getBoolean(key: String, def: Boolean): Boolean {
+        if (key == KEY_ENABLE) return isEnabled()
         return try {
             getHostPreferences()?.getBoolean(key, def) ?: def
         } catch (_: Throwable) {
@@ -41,7 +43,9 @@ class RedPacketSettings @JvmOverloads constructor(
         }
     }
 
-    fun isEnabled(): Boolean = getBoolean(KEY_ENABLE, false)
+    fun isEnabled(): Boolean = runCatching {
+        getHostPreferences()?.let(RedPacketSwitch::enabled) == true
+    }.getOrDefault(false)
 
     fun isSilentGrabEnabled(): Boolean = isEnabled() && getInt(KEY_GRAB_MODE, DEFAULT_GRAB_MODE) == 1
 

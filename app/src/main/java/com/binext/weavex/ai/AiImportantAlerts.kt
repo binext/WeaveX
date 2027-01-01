@@ -115,7 +115,7 @@ object AiImportantAlerts {
         )
         val next = (all + record).sortedByDescending { it.at }.take(MAX_KEEP)
         writeAll(next)
-        WeLogger.i(TAG, "记录重要信息：${record.name} -> ${record.text.take(30)}")
+        WeLogger.i(TAG, "已记录重要信息")
     }
 
     /** 规则判定：命中「紧急词」直接算；否则要在「时间/金额/地点」里命中至少两类。 */

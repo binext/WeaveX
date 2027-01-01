@@ -57,7 +57,7 @@ import com.composables.icons.materialsymbols.outlined.Account_circle
 import com.composables.icons.materialsymbols.outlined.Perm_media
 import com.composables.icons.materialsymbols.outlined.Article
 import com.composables.icons.materialsymbols.outlined.Bug_report
-import com.composables.icons.materialsymbols.outlined.Call
+import com.composables.icons.materialsymbols.outlined.Auto_awesome
 import com.composables.icons.materialsymbols.outlined.Camera
 import com.composables.icons.materialsymbols.outlined.Chat
 import com.composables.icons.materialsymbols.outlined.Checklist
@@ -138,25 +138,37 @@ class SettingsActivity : ComponentActivity() {
 //  Feature categories (name -> icon)
 // ---------------------------------------------------------------------------
 
-val FEATURE_CATEGORIES = listOf(
-    "聊天" to MaterialSymbols.Outlined.Chat,
-    "联系人" to MaterialSymbols.Outlined.Contacts,
-    "群聊" to MaterialSymbols.Outlined.Groups,
-    "朋友圈" to MaterialSymbols.Outlined.Camera,
-    "红包与支付" to MaterialSymbols.Outlined.Payments,
-    "媒体与文件" to MaterialSymbols.Outlined.Perm_media,
-    "公众号与视频号" to MaterialSymbols.Outlined.Newspaper,
-    "小程序" to MaterialSymbols.Outlined.Package_2,
-    "音视频通话" to MaterialSymbols.Outlined.Call,
-    "通知" to MaterialSymbols.Outlined.Notifications,
-    "界面美化" to MaterialSymbols.Outlined.Imagesearch_roller,
-    "个人资料" to MaterialSymbols.Outlined.Account_circle,
-    "批量操作" to MaterialSymbols.Outlined.Checklist,
-    "系统与隐私" to MaterialSymbols.Outlined.Wand_stars,
-    "调试" to MaterialSymbols.Outlined.Bug_report,
-    // 密友总开关控制双入口，搜索继续排除所有密友项。
-    "密友功能" to MaterialSymbols.Outlined.Contacts,
-)
+// 固定颜色槽位。移动分类不改变其他入口的配色。
+internal enum class FeatureCategory(val title: String, val icon: ImageVector, private val slot: Int) {
+    CHAT("聊天", MaterialSymbols.Outlined.Chat, 0),
+    CONTACTS("联系人", MaterialSymbols.Outlined.Contacts, 1),
+    GROUPS("群聊", MaterialSymbols.Outlined.Groups, 2),
+    MOMENTS("朋友圈", MaterialSymbols.Outlined.Camera, 3),
+    PAYMENT("红包与支付", MaterialSymbols.Outlined.Payments, 4),
+    AI("AI 助手", MaterialSymbols.Outlined.Auto_awesome, 2),
+    MEDIA("媒体与文件", MaterialSymbols.Outlined.Perm_media, 5),
+    CHANNELS("公众号与视频号", MaterialSymbols.Outlined.Newspaper, 6),
+    MINI_PROGRAMS("小程序", MaterialSymbols.Outlined.Package_2, 7),
+    NOTIFICATIONS("通知与通话", MaterialSymbols.Outlined.Notifications, 1),
+    APPEARANCE("界面美化", MaterialSymbols.Outlined.Imagesearch_roller, 2),
+    PROFILE("个人资料", MaterialSymbols.Outlined.Account_circle, 3),
+    BATCH("批量操作", MaterialSymbols.Outlined.Checklist, 4),
+    SYSTEM("系统与隐私", MaterialSymbols.Outlined.Wand_stars, 5),
+    DEBUG("调试", MaterialSymbols.Outlined.Bug_report, 6),
+    HIDDEN("密友功能", MaterialSymbols.Outlined.Contacts, 7);
+
+    val tint get() = CATEGORY_COLORS[slot]
+
+    companion object {
+        fun resolve(name: String): FeatureCategory? = when (name) {
+            "音视频通话", "通知" -> NOTIFICATIONS
+            "实验室" -> AI
+            else -> entries.firstOrNull { it.title == name }
+        }
+    }
+}
+
+internal val FEATURE_CATEGORIES = FeatureCategory.entries
 
 // ---------------------------------------------------------------------------
 //  Root: three-tab pager + floating bottom bar, with category drill-down
@@ -172,7 +184,6 @@ internal sealed interface SettingsNavTarget {
     data object ModuleHealth : SettingsNavTarget
     data object Logs : SettingsNavTarget
     data object Settings : SettingsNavTarget
-    data object Ai : SettingsNavTarget
 }
 
 /**
@@ -196,7 +207,7 @@ private fun SettingsRoot(onFinish: () -> Unit) {
     }
 
     // 全局返回链（用户要求：任何子页面按返回都逐级回退，而不是直接退到微信主界面）：
-    // 1) Hchat 脚本设置浮层开着 → 先关浮层；
+    // 1) Hchat 功能设置浮层开着 → 先关浮层；
     // 2) 停在子页面（分类详情/自检/日志等）→ 逐级 pop；
     // 3) 已在主页 → 交给 MainPagerScreen 内层的 BackHandler（先回 pager 第 0 页再退出）。
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -224,7 +235,7 @@ private fun SettingsRoot(onFinish: () -> Unit) {
     MiuixStackNavigator(
         stack = stack,
         onExitRoot = onFinish,
-        // 覆盖层（Hchat 脚本设置浮层等）优先消费本次返回：只关浮层，不弹栈。
+        // 覆盖层（Hchat 功能设置浮层等）优先消费本次返回：只关浮层，不弹栈。
         interceptBack = {
             runCatching { h.Hchat.ui.miuix.MiuixSettingsPage.closeIfOpen(rootActivity) }
                 .getOrDefault(false)
@@ -236,7 +247,6 @@ private fun SettingsRoot(onFinish: () -> Unit) {
                     focusManager.clearFocus()
                     push(SettingsNavTarget.Category(name, target))
                 },
-                onOpenAi = { push(SettingsNavTarget.Ai) },
                 onOpenLicense = { push(SettingsNavTarget.License) },
                 onOpenAcknowledgements = { push(SettingsNavTarget.Acknowledgements) },
                 onOpenModuleHealth = { push(SettingsNavTarget.ModuleHealth) },
@@ -249,12 +259,19 @@ private fun SettingsRoot(onFinish: () -> Unit) {
                 backEnabled = stack.size == 1,
             )
 
-            is SettingsNavTarget.Category -> CategoryDetailScreen(
-                categoryName = screen.name,
-                target = screen.target,
-                onBack = pop,
-                onOpenHiddenContactsDiagnostics = { push(SettingsNavTarget.HiddenContactsDiagnostics) },
-            )
+            is SettingsNavTarget.Category -> {
+                val category = FeatureCategory.resolve(screen.name)
+                if (category == FeatureCategory.AI) {
+                    AiPager(target = screen.target, onBack = pop)
+                } else {
+                    CategoryDetailScreen(
+                        categoryName = category?.title ?: screen.name,
+                        target = screen.target,
+                        onBack = pop,
+                        onOpenHiddenContactsDiagnostics = { push(SettingsNavTarget.HiddenContactsDiagnostics) },
+                    )
+                }
+            }
 
             SettingsNavTarget.License -> LicenseScreen(
                 onBack = pop,
@@ -276,9 +293,7 @@ private fun SettingsRoot(onFinish: () -> Unit) {
             // 单页模式没有 pager，日志/设置通过子页面进入，返回即回到单页主页
             SettingsNavTarget.Logs -> LogsScreen(onBack = pop)
 
-            SettingsNavTarget.Ai -> AiPager(onBack = pop)
             SettingsNavTarget.Settings -> SettingsPager(
-                onOpenAi = { push(SettingsNavTarget.Ai) },
                 onOpenLicense = { push(SettingsNavTarget.License) },
                 onOpenAcknowledgements = { push(SettingsNavTarget.Acknowledgements) },
                 onBack = pop,
@@ -290,7 +305,6 @@ private fun SettingsRoot(onFinish: () -> Unit) {
 @Composable
 private fun MainPagerScreen(
     onOpenCategory: (String, String?) -> Unit,
-    onOpenAi: () -> Unit,
     onOpenLicense: () -> Unit,
     onOpenAcknowledgements: () -> Unit,
     onOpenModuleHealth: () -> Unit,
@@ -308,7 +322,7 @@ private fun MainPagerScreen(
     // 返回键兜底：任意 Tab/单页模式都先回到主页（第 0 页），已在主页才退出设置。
     // 之前没有这层处理，按返回会直接 finish 掉代理 Activity，用户看到的是「退回微信主界面」。
     androidx.activity.compose.BackHandler(enabled = backEnabled) {
-        // Hchat 脚本设置浮层打开时，先关浮层（不依赖 Xposed 对模块 Activity 的 back hook）。
+        // Hchat 功能设置浮层打开时，先关浮层（不依赖 Xposed 对模块 Activity 的 back hook）。
         if (runCatching { h.Hchat.ui.miuix.MiuixSettingsPage.closeIfOpen(context) }.getOrDefault(false)) {
             return@BackHandler
         }
@@ -353,7 +367,6 @@ private fun MainPagerScreen(
                     },
                     onOpenLogs = onOpenLogs,
                     onOpenSettings = onOpenSettings,
-                    onOpenScript = { h.Hchat.ui.miuix.MiuixSettingsPage.showScriptPlugin(context) },
                 )
             } else {
                 HorizontalPager(
@@ -373,12 +386,10 @@ private fun MainPagerScreen(
                             },
                             onOpenLogs = { scope.launch { pagerState.animateScrollToPage(2) } },
                             onOpenSettings = { scope.launch { pagerState.animateScrollToPage(3) } },
-                            onOpenScript = { h.Hchat.ui.miuix.MiuixSettingsPage.showScriptPlugin(context) },
                         )
                         1 -> FeaturesPager(onOpenCategory = onOpenCategory, backEnabled = backEnabled && pagerState.currentPage == 1)
                         2 -> LogsPager()
                         else -> SettingsPager(
-                            onOpenAi = onOpenAi,
                             onOpenLicense = onOpenLicense,
                             onOpenAcknowledgements = onOpenAcknowledgements,
                         )
@@ -486,7 +497,6 @@ fun MiuixListScaffold(
     // 关闭后顶栏使用不透明底色、列表不再注册为模糊源，用于规避特定页面（内容为单个超高 item）
     // 在滚动时 backdrop 采样越界导致的顶部灰块。
     blurTopBar: Boolean = true,
-    // 内容左右内边距。脚本 Tab 内嵌 Hchat 内容（其 SettingsCard 自带 12dp），此处传 0 避免双重内边距。
     horizontalPadding: Dp = 12.dp,
     // 展开态显示在左上角的大标题与其下方副标题：默认大标题 = title、无副标题。
     // 上滑时大标题与副标题一起收起，title 淡入顶栏中间；下滑再展开（「功能」「主页」同一套行为）。

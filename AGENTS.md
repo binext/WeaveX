@@ -19,7 +19,6 @@
 - `app/` — main Android module, entrypoints, hooks, UI, native Rust lib
 - `libs/common/annotation-scanner/` — KSP annotation processor (`@Feature` scanner)
 - `libs/common/libxposed-api/` — compileOnly LibXposed API interface stubs (compileOnly since they are provided by user's Xposed framework)
-- `app/src/main/java/bsh/` — BeanShell interpreter with snapshot serialization (`BshSnapshot`, `BshSnapshotHelper`)
 - `libs/common/reflekt/` — in-tree reflection utility library
 - `libs/common/stubs/` — compileOnly stubs for WeChat and Android hidden classes
 - `buildSrc/` — custom Gradle tasks: `GenerateMethodHashesTask` (`IResolveDex` `resolveDex` method MD5 cache), `ConfigureCargoTask` (Rust NDK linker config)

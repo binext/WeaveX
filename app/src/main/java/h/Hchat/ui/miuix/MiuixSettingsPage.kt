@@ -45,8 +45,6 @@ import h.Hchat.crash.CrashReportSettings
 import h.Hchat.crash.CrashReportSettingsProvider
 import h.Hchat.hooks.api.ui.HchatAgentIconDrawable
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutFeature
-import h.Hchat.hooks.items.script.market.PluginMarketClient
-import h.Hchat.hooks.items.script.market.PluginMarketSettings
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutGlyph
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutGlyphDrawable
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutGlyphs
@@ -417,20 +415,6 @@ import h.Hchat.hooks.items.realtail.RealNameTailSettings
 import h.Hchat.hooks.items.realtail.RealNameTailStore
 import h.Hchat.hooks.items.roundavatar.RoundAvatarFeature
 import h.Hchat.hooks.items.roundavatar.RoundAvatarSettings
-import h.Hchat.hooks.items.script.ScriptPluginFeature
-import h.Hchat.hooks.items.script.ScriptPluginManager
-import h.Hchat.hooks.items.script.ScriptPluginRuntime
-import h.Hchat.hooks.items.script.ScriptPluginSettings
-import h.Hchat.hooks.items.script.market.PluginMarketHistoryVersion
-import h.Hchat.hooks.items.script.market.PluginMarketInstaller
-import h.Hchat.hooks.items.script.market.PluginMarketException
-import h.Hchat.hooks.items.script.market.PluginMarketFile
-import h.Hchat.hooks.items.script.market.PluginMarketComment
-import h.Hchat.hooks.items.script.market.PluginMarketNotification
-import h.Hchat.hooks.items.script.market.PluginMarketPlugin
-import h.Hchat.hooks.items.script.market.PluginMarketRepository
-import h.Hchat.hooks.items.script.market.PluginMarketReviewStatus
-import h.Hchat.hooks.items.script.market.PluginMarketUserIdentity
 import h.Hchat.hooks.items.scheduledtask.ScheduledTaskContentItem
 import h.Hchat.hooks.items.scheduledtask.ScheduledTaskFeature
 import h.Hchat.hooks.items.scheduledtask.ScheduledTaskItem
@@ -559,9 +543,6 @@ internal const val AUDIO_TRANSFORM_INPUT_REQUEST_CODE = 0x4843525B
 internal const val AUDIO_TRANSFORM_OUTPUT_REQUEST_CODE = 0x4843525C
 internal const val FAKE_LOCATION_WECHAT_PICKER_REQUEST_CODE = 0x4843525D
 internal const val SCRIPT_AGENT_ATTACHMENT_REQUEST_CODE = 0x4843525E
-internal const val PLUGIN_MARKET_EXTRA_FILE_REQUEST_CODE = 0x4843525F
-internal const val SCRIPT_PLUGIN_EXPORT_REQUEST_CODE = 0x48435260
-internal const val SCRIPT_PLUGIN_IMPORT_REQUEST_CODE = 0x48435261
 internal const val MARKDOWN_LINK_TAG = "md_link"
 internal val MARKDOWN_LINK_REGEX = Regex("""\[([^\]]+)]\(([^)\s]+)\)""")
 internal val NAVIGATION_BUTTON_MIN_INSET = 24.dp
@@ -1002,7 +983,7 @@ object MiuixSettingsPage {
     private const val TAG_WCX = "WeaveX-HchatUI"
 
     /**
-     * WCX：若脚本设置浮层正处于打开状态则关闭它，并返回是否真的关闭了一个浮层。
+     * WCX：若功能设置浮层正处于打开状态则关闭它，并返回是否真的关闭了一个浮层。
      * 供宿主 Activity 的返回键处理兜底（防止 Xposed 层 back hook 在模块自身 Activity 上失效时浮层关不掉）。
      */
     @JvmStatic
@@ -1016,16 +997,6 @@ object MiuixSettingsPage {
         } else {
             runCatching { decor.removeView(existing) }.isSuccess
         }
-    }
-
-    /**
-     * WCX：直达「脚本插件」内容页（总开关 + 本地插件 + 在线市场 + 本地插件管理）。
-     * scriptOnly=true：浮层只渲染脚本内容——不显示 Hchat 的主页/功能/设置 Tab、
-     * 不做模块更新检测、标题不出现 Hchat 字样（用户只要脚本这一套）。
-     */
-    @JvmStatic
-    fun showScriptPlugin(context: Context) {
-        show(context, null, floatingAgent = false, initialTab = MainTab.PLUGIN, scriptOnly = true)
     }
 
     @JvmStatic
@@ -1044,19 +1015,18 @@ object MiuixSettingsPage {
         initialPage: DetailPage?,
         floatingAgent: Boolean,
         initialTab: MainTab = MainTab.PRACTICAL,
-        scriptOnly: Boolean = false,
     ) {
         val activity = context.findHostActivity()
         if (activity == null) {
-            WeLogger.e(TAG_WCX, "showScriptPlugin: 拿不到宿主 Activity（context=" + context.javaClass.name + "），浮层不显示")
+            WeLogger.e(TAG_WCX, "show: 拿不到宿主 Activity（context=" + context.javaClass.name + "），浮层不显示")
             return
         }
         val decor = activity.window?.decorView as? ViewGroup
         if (decor == null) {
-            WeLogger.e(TAG_WCX, "showScriptPlugin: 拿不到 decorView，浮层不显示")
+            WeLogger.e(TAG_WCX, "show: 拿不到 decorView，浮层不显示")
             return
         }
-        WeLogger.i(TAG_WCX, "showScriptPlugin: 打开浮层 activity=" + activity.javaClass.simpleName + " initialTab=" + initialTab)
+        WeLogger.i(TAG_WCX, "show: 打开浮层 activity=" + activity.javaClass.simpleName + " initialTab=" + initialTab)
         removeExistingPage(decor)
 
         val hostTag = SettingsPageHostTag(floatingAgent)
@@ -1069,7 +1039,6 @@ object MiuixSettingsPage {
         fun openDetail(page: DetailPage?) {
             detailBackStack.add(SettingsNavKey(page))
         }
-        val readmeDialogPlugin = mutableStateOf<ScriptPluginRuntime.ScriptPlugin?>(null)
         val configVersion = mutableStateOf(0)
         val settingsBackHandlers = SettingsBackHandlerRegistry()
         lateinit var page: FrameLayout
@@ -1220,7 +1189,7 @@ object MiuixSettingsPage {
             } else if (detailBackStack.size > 1) {
                 popDetail()
             } else {
-                // 栈只剩一层：包括初始就是详情页的情况（showFeature / showScriptPluginMarket /
+                // 栈内只剩初始页面时直接关闭浮层。
                 // Agent / Manager 等入口）。之前这里只判断「栈顶是否为 null」，
                 // 直接打开详情页时栈顶非 null，会走进 popDetail 却什么都不做，
                 // 表现就是点返回和侧滑都退不出去。
@@ -1386,15 +1355,8 @@ object MiuixSettingsPage {
                     LocalSettingsBackHandlerRegistry provides settingsBackHandlers
                 ) {
                     HchatMiuixTheme(activity) {
-                        readmeDialogPlugin.value?.let { plugin ->
-                            ScriptPluginSettingsMiuixContent.ScriptPluginReadmeDialog(
-                                context = activity,
-                                plugin = plugin,
-                                onClose = { readmeDialogPlugin.value = null }
-                            )
-                        }
                         if (!termsAccepted.value) {
-                            ScriptPluginSettingsMiuixContent.FirstUseAgreementDialog(
+                            FirstUseAgreementDialog(
                                 context = activity,
                                 onCancel = { closePage() },
                                 onAccepted = {
@@ -1416,7 +1378,6 @@ object MiuixSettingsPage {
                             if (targetPage == null) {
                                 MainSettingsPage(
                                     context = activity,
-                                    scriptOnly = scriptOnly,
                                     providers = UIRegistry.get().getAllProviders(),
                                     listState = mainListState,
                                     selectedTab = selectedTab.value,
@@ -1425,9 +1386,6 @@ object MiuixSettingsPage {
                                     onOpenSearch = { openDetail(DetailPage.Search) },
                                     onOpenProvider = { openDetail(DetailPage.Feature(it)) },
                                     onOpenGroup = { openDetail(DetailPage.FeatureGroup(it)) },
-                                    onOpenScriptPluginReadme = { readmeDialogPlugin.value = it },
-                                    onOpenScriptPluginMarket = { openDetail(DetailPage.ScriptPluginMarket()) },
-                                    onOpenScriptPluginManager = { openDetail(DetailPage.ScriptPluginManager()) },
                                     onConfigImported = { configVersion.value += 1 }
                                 )
                             } else if (targetPage is DetailPage.Search) {
@@ -1442,7 +1400,6 @@ object MiuixSettingsPage {
                                             returnToSearch = true
                                         ))
                                     },
-                                    onOpenScriptPluginReadme = { readmeDialogPlugin.value = it }
                                 )
                             } else if (targetPage is DetailPage.FeatureGroup) {
                                 FeatureGroupSettingsPage(
@@ -1458,22 +1415,6 @@ object MiuixSettingsPage {
                                     context = activity,
                                     provider = targetPage.provider,
                                     onBack = { backOrClose() },
-                                    onOpenScriptPluginMarket = {
-                                        openDetail(DetailPage.ScriptPluginMarket(targetPage))
-                                    },
-                                    onOpenScriptPluginManager = {
-                                        openDetail(DetailPage.ScriptPluginManager(targetPage))
-                                    }
-                                )
-                            } else if (targetPage is DetailPage.ScriptPluginMarket) {
-                                PluginMarketUi.ScriptPluginMarketPage(
-                                    context = activity,
-                                    onBack = { backOrClose() }
-                                )
-                            } else if (targetPage is DetailPage.ScriptPluginManager) {
-                                ScriptPluginSettingsMiuixContent.ScriptPluginManagerPage(
-                                    context = activity,
-                                    onBack = { backOrClose() }
                                 )
                             }
                             }
@@ -1488,9 +1429,9 @@ object MiuixSettingsPage {
                 "[Hchat:MiuixSettings] 创建页面 ComposeView 失败: ${throwable.message}",
                 throwable
             )
-            WeLogger.e(TAG_WCX, "创建脚本设置浮层失败(ComposeView): ${throwable}", throwable)
+            WeLogger.e(TAG_WCX, "创建功能设置浮层失败(ComposeView): ${throwable}", throwable)
             runCatching {
-                android.widget.Toast.makeText(activity, "脚本页打开失败: ${throwable.message}", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(activity, "设置页打开失败: ${throwable.message}", android.widget.Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -1525,13 +1466,13 @@ object MiuixSettingsPage {
                 "[Hchat:MiuixSettings] 创建页面 Composition 失败: ${throwable.message}",
                 throwable
             )
-            WeLogger.e(TAG_WCX, "脚本设置浮层渲染失败(Composition): ${throwable}", throwable)
+            WeLogger.e(TAG_WCX, "功能设置浮层渲染失败(Composition): ${throwable}", throwable)
             runCatching {
-                android.widget.Toast.makeText(activity, "脚本页渲染失败: ${throwable.message}", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(activity, "设置页渲染失败: ${throwable.message}", android.widget.Toast.LENGTH_LONG).show()
             }
             return
         }
-        WeLogger.i(TAG_WCX, "showScriptPlugin: 浮层已挂载")
+        WeLogger.i(TAG_WCX, "show: 浮层已挂载")
         installActivityBackHooks()
         page.requestFocus()
     }
@@ -1819,123 +1760,6 @@ internal object RingtonePickerBridge {
         } catch (_: Throwable) {
         }
     }
-}
-
-internal object PluginMarketExtraFilePickerBridge {
-    private val hookedClasses = HashSet<Class<*>>()
-    private var pending: PendingResult? = null
-
-    @Synchronized
-    fun launch(activity: Activity, onResult: (List<PluginMarketFile>) -> Unit) {
-        pending = PendingResult(activity, onResult)
-        hookActivityResult(activity.javaClass)
-        hookActivityResult(Activity::class.java)
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }.preferSystemDocumentsUi(activity)
-        try {
-            activity.startActivityForResult(intent, PLUGIN_MARKET_EXTRA_FILE_REQUEST_CODE)
-        } catch (_: Throwable) {
-            val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            activity.startActivityForResult(
-                Intent.createChooser(fallback, "选择插件附加文件"),
-                PLUGIN_MARKET_EXTRA_FILE_REQUEST_CODE
-            )
-        }
-    }
-
-    @Synchronized
-    private fun hookActivityResult(clazz: Class<*>) {
-        if (!hookedClasses.add(clazz)) return
-        runCatching {
-            XposedBridge.hookAllMethods(clazz, "onActivityResult", object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val requestCode = param.args.getOrNull(0) as? Int ?: return
-                    if (requestCode != PLUGIN_MARKET_EXTRA_FILE_REQUEST_CODE) return
-                    val result = takePending() ?: return
-                    val resultCode = param.args.getOrNull(1) as? Int ?: return
-                    if (resultCode != Activity.RESULT_OK) return
-                    val data = param.args.getOrNull(2) as? Intent ?: return
-                    val uris = pickedUris(data)
-                    if (uris.isEmpty()) return
-                    Thread({
-                        val files = uris.mapNotNull { uri -> readFile(result.activity, uri) }
-                            .distinctBy { it.name.lowercase(Locale.ROOT) }
-                        if (files.isNotEmpty()) {
-                            Handler(Looper.getMainLooper()).post { result.callback(files) }
-                        }
-                    }, "Hchat-Plugin-Market-Files").start()
-                }
-            })
-        }.onFailure {
-            hookedClasses.remove(clazz)
-        }
-    }
-
-    private fun pickedUris(data: Intent): List<Uri> {
-        val result = ArrayList<Uri>()
-        data.data?.let(result::add)
-        data.clipData?.let { clip ->
-            for (index in 0 until clip.itemCount) {
-                runCatching { clip.getItemAt(index)?.uri }.getOrNull()?.let(result::add)
-            }
-        }
-        return result.distinct()
-    }
-
-    private fun readFile(activity: Activity, uri: Uri): PluginMarketFile? {
-        return runCatching {
-            val displayName = queryDisplayName(activity, uri)
-                ?.substringAfterLast('/')
-                ?.substringAfterLast('\\')
-                ?.ifBlank { null }
-                ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
-            require(displayName.isNotBlank()) { "无法读取所选文件名" }
-            val bytes = java.io.ByteArrayOutputStream().use { output ->
-                activity.contentResolver.openInputStream(uri)?.use { input ->
-                    val buffer = ByteArray(32 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        require(total <= PluginMarketInstaller.MAX_EXTRA_FILE_BYTES) {
-                            "$displayName 超过 ${PluginMarketInstaller.MAX_EXTRA_FILE_BYTES / 1024} KiB"
-                        }
-                        output.write(buffer, 0, count)
-                    }
-                } ?: error("无法打开所选文件")
-                output.toByteArray()
-            }
-            PluginMarketInstaller.createExternalFile(displayName, bytes)
-        }.getOrElse {
-            Handler(Looper.getMainLooper()).post {
-                Toast.makeText(activity, it.message ?: "读取附加文件失败", Toast.LENGTH_SHORT).show()
-            }
-            null
-        }
-    }
-
-    @Synchronized
-    private fun takePending(): PendingResult? {
-        val result = pending
-        pending = null
-        return result
-    }
-
-    private data class PendingResult(
-        val activity: Activity,
-        val callback: (List<PluginMarketFile>) -> Unit
-    )
 }
 
 internal fun Intent.preferSystemDocumentsUi(context: Context): Intent {
@@ -2426,131 +2250,6 @@ internal object AudioTransformDocumentBridge {
     }
 }
 
-internal object ScriptPluginDocumentBridge {
-    private val hookedClasses = HashSet<Class<*>>()
-    private var exportCallback: ((Uri) -> Unit)? = null
-    private var importCallback: ((Uri) -> Unit)? = null
-    private var exportOwner: WeakReference<Activity>? = null
-    private var importOwner: WeakReference<Activity>? = null
-
-    @Synchronized
-    fun launchExport(activity: Activity, fileName: String, onPicked: (Uri) -> Unit) {
-        if (exportCallback != null) {
-            Toast.makeText(activity, "已有导出文件选择正在进行", Toast.LENGTH_SHORT).show()
-            return
-        }
-        exportCallback = onPicked
-        exportOwner = WeakReference(activity)
-        hookActivityResult(activity.javaClass)
-        hookActivityResult(Activity::class.java)
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/zip"
-            putExtra(Intent.EXTRA_TITLE, fileName)
-            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        }.preferSystemDocumentsUi(activity)
-        try {
-            activity.startActivityForResult(intent, SCRIPT_PLUGIN_EXPORT_REQUEST_CODE)
-        } catch (_: Throwable) {
-            exportCallback = null
-            exportOwner = null
-            Toast.makeText(activity, "当前系统不支持创建 ZIP 文件", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    @Synchronized
-    fun launchImport(activity: Activity, onPicked: (Uri) -> Unit) {
-        if (importCallback != null) {
-            Toast.makeText(activity, "已有导入文件选择正在进行", Toast.LENGTH_SHORT).show()
-            return
-        }
-        importCallback = onPicked
-        importOwner = WeakReference(activity)
-        hookActivityResult(activity.javaClass)
-        hookActivityResult(Activity::class.java)
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(
-                Intent.EXTRA_MIME_TYPES,
-                arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
-            )
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }.preferSystemDocumentsUi(activity)
-        try {
-            activity.startActivityForResult(intent, SCRIPT_PLUGIN_IMPORT_REQUEST_CODE)
-        } catch (_: Throwable) {
-            val fallback = Intent(Intent.ACTION_GET_CONTENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "*/*"
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            try {
-                activity.startActivityForResult(
-                    Intent.createChooser(fallback, "选择插件 ZIP 文件"),
-                    SCRIPT_PLUGIN_IMPORT_REQUEST_CODE
-                )
-            } catch (_: Throwable) {
-                importCallback = null
-                importOwner = null
-                Toast.makeText(activity, "当前系统不支持选择 ZIP 文件", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    @Synchronized
-    private fun hookActivityResult(clazz: Class<*>) {
-        if (hookedClasses.contains(clazz)) return
-        try {
-            XposedBridge.hookAllMethods(clazz, "onActivityResult", object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val requestCode = param.args.getOrNull(0) as? Int ?: return
-                    if (requestCode != SCRIPT_PLUGIN_EXPORT_REQUEST_CODE &&
-                        requestCode != SCRIPT_PLUGIN_IMPORT_REQUEST_CODE
-                    ) {
-                        return
-                    }
-                    val owner = param.thisObject as? Activity ?: return
-                    val callback = synchronized(this@ScriptPluginDocumentBridge) {
-                        if (requestCode == SCRIPT_PLUGIN_EXPORT_REQUEST_CODE) {
-                            val matches = exportOwner?.get() === owner
-                            exportCallback.takeIf { matches }.also {
-                                exportCallback = null
-                                exportOwner = null
-                            }
-                        } else {
-                            val matches = importOwner?.get() === owner
-                            importCallback.takeIf { matches }.also {
-                                importCallback = null
-                                importOwner = null
-                            }
-                        }
-                    } ?: return
-                    val resultCode = param.args.getOrNull(1) as? Int ?: return
-                    if (resultCode != Activity.RESULT_OK) return
-                    val data = param.args.getOrNull(2) as? Intent ?: return
-                    val uri = data.data ?: return
-                    if (requestCode == SCRIPT_PLUGIN_IMPORT_REQUEST_CODE && uri.scheme == "content") {
-                        runCatching {
-                            val flags = data.flags and
-                                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-                            if ((flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
-                                owner.contentResolver.takePersistableUriPermission(
-                                    uri,
-                                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                )
-                            }
-                        }
-                    }
-                    callback(uri)
-                }
-            })
-            hookedClasses.add(clazz)
-        } catch (_: Throwable) {
-        }
-    }
-}
-
 internal object ConfigImportExportBridge {
     private val hookedClasses = HashSet<Class<*>>()
     private var onImported: (() -> Unit)? = null
@@ -2706,7 +2405,6 @@ internal object HchatConfigBackup {
         RedPacketSettings.PREFS_NAME,
         AntiRecallSettings.PREFS_NAME,
         ProtobufPacketSettings.PREFS_NAME,
-        ScriptPluginSettings.PREFS_NAME,
         WeChatTabletSettings.PREFS_NAME,
         AutoTransferSettings.PREFS_NAME,
         FakeWalletBalanceSettings.PREFS_NAME,
@@ -2715,6 +2413,11 @@ internal object HchatConfigBackup {
         GroupNicknameColorSettings.PREFS_NAME
     ).distinct()
 
+    // 旧工具的配置文件也不能复制本机自动领取授权。
+    private fun localSwitch(name: String, key: String) = name == RedPacketSettings.PREFS_NAME &&
+        (key == RedPacketSettings.KEY_ENABLE ||
+            key == com.binext.weavex.features.items.payment.RedPacketSwitch.CONFIRMED)
+
     fun exportToUri(context: Context, uri: Uri): Int {
         return runCatching {
             val prefsJson = JSONObject()
@@ -2722,7 +2425,8 @@ internal object HchatConfigBackup {
             prefsNames.forEach { name ->
                 val sp = HchatStorage.preferences(context, name)
                 val entries = JSONObject()
-                sp.all.forEach { (key, value) ->
+                sp.all.forEach entry@{ (key, value) ->
+                    if (localSwitch(name, key)) return@entry
                     encodePreferenceValue(value)?.let { encoded ->
                         entries.put(key, encoded)
                         itemCount++
@@ -2758,10 +2462,13 @@ internal object HchatConfigBackup {
             var itemCount = 0
             prefsNames.forEach { name ->
                 val entries = prefsJson.optJSONObject(name) ?: return@forEach
-                val editor = HchatStorage.preferences(context, name).edit().clear()
+                val editor = HchatStorage.preferences(context, name).edit()
+                // 红包仅合并提供的字段，空备份不能抹掉本机模板和绑定。
+                if (name != RedPacketSettings.PREFS_NAME) editor.clear()
                 val keys = entries.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
+                    if (localSwitch(name, key)) continue
                     val encoded = entries.optJSONObject(key) ?: continue
                     if (decodePreferenceValue(editor, key, encoded)) {
                         itemCount++
@@ -2898,7 +2605,6 @@ internal fun HchatMiuixTheme(context: Context, content: @Composable () -> Unit) 
 @Composable
 internal fun MainSettingsPage(
     context: Context,
-    scriptOnly: Boolean = false,
     providers: List<FeatureSettingsProvider>,
     listState: LazyListState,
     selectedTab: MainTab,
@@ -2907,9 +2613,6 @@ internal fun MainSettingsPage(
     onOpenSearch: () -> Unit,
     onOpenProvider: (FeatureSettingsProvider) -> Unit,
     onOpenGroup: (FeatureGroupEntry) -> Unit,
-    onOpenScriptPluginReadme: (ScriptPluginRuntime.ScriptPlugin) -> Unit,
-    onOpenScriptPluginMarket: () -> Unit,
-    onOpenScriptPluginManager: () -> Unit,
     onConfigImported: () -> Unit
 ) {
     val uiPrefs = remember(configVersion) { HchatStorage.preferences(context, UI_PREFS_NAME) }
@@ -2917,13 +2620,11 @@ internal fun MainSettingsPage(
     var floatingNav by remember(configVersion) { mutableStateOf(uiPrefs.getBoolean(KEY_FLOATING_NAV, true)) }
     var glassNav by remember(configVersion) { mutableStateOf(glassSupported && uiPrefs.getBoolean(KEY_GLASS_NAV, true)) }
     val entertainmentListState = rememberLazyListState()
-    val pluginListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
     val practicalProviders = providers.filter { it.category() == FeatureSettingsProvider.CATEGORY_PRACTICAL }
     val entertainmentProviders = providers.filter { it.category() == FeatureSettingsProvider.CATEGORY_ENTERTAINMENT }
     val enhanceProviders = providers.filter {
-        it.category() == FeatureSettingsProvider.CATEGORY_ENHANCE &&
-            it.featureId() != ScriptPluginFeature.ID
+        it.category() == FeatureSettingsProvider.CATEGORY_ENHANCE
     }
     val practicalGroups = remember(practicalProviders, enhanceProviders) {
         practicalFeatureGroups(practicalProviders, enhanceProviders)
@@ -2933,7 +2634,6 @@ internal fun MainSettingsPage(
     }
     val scrollBehavior = MiuixScrollBehavior()
     val scope = rememberCoroutineScope()
-    // 模块更新统一使用 WeaveX 主设置入口，不向插件市场查询 Hchat APK。
     val tabs = MainTab.entries
     val pagerState = rememberPagerState(
         initialPage = selectedTab.ordinal,
@@ -2944,27 +2644,24 @@ internal fun MainSettingsPage(
     }
     val activeTab = tabs.getOrElse(pagerState.currentPage) { MainTab.PRACTICAL }
     PageScaffold(
-        title = if (scriptOnly) "脚本插件" else "WeaveX",
-        largeTitle = if (scriptOnly) "脚本插件" else "WeaveX",
+        title = "WeaveX",
+        largeTitle = "WeaveX",
         scrollBehavior = scrollBehavior,
         bottomBar = {
-            if (!scriptOnly) {
-                MainNavigationBar(
-                    context = context,
-                    selectedTab = activeTab,
-                    floating = floatingNav,
-                    glass = glassSupported && glassNav,
-                    backdrop = it,
-                    onSelected = { tab ->
-                        scope.launch { pagerState.springAnimateToPage(tab.ordinal) }
-                    }
-                )
-            }
+            MainNavigationBar(
+                context = context,
+                selectedTab = activeTab,
+                floating = floatingNav,
+                glass = glassSupported && glassNav,
+                backdrop = it,
+                onSelected = { tab ->
+                    scope.launch { pagerState.springAnimateToPage(tab.ordinal) }
+                }
+            )
         }
     ) { padding ->
         HorizontalPager(
             state = pagerState,
-            userScrollEnabled = !scriptOnly,
             modifier = Modifier
                 .fillMaxSize(),
             key = { tabs[it] }
@@ -2973,7 +2670,6 @@ internal fun MainSettingsPage(
             val activeListState = when (tab) {
                 MainTab.PRACTICAL -> listState
                 MainTab.ENTERTAINMENT -> entertainmentListState
-                MainTab.PLUGIN -> pluginListState
                 MainTab.SETTINGS -> settingsListState
             }
             LazyColumn(
@@ -2985,7 +2681,7 @@ internal fun MainSettingsPage(
                 )
             ) {
                 item {
-                    if (!scriptOnly) SettingsSearchEntry(onClick = onOpenSearch)
+                    SettingsSearchEntry(onClick = onOpenSearch)
                 }
                 when (tab) {
                     MainTab.PRACTICAL -> {
@@ -3008,17 +2704,6 @@ internal fun MainSettingsPage(
                         if (entertainmentProviders.isEmpty()) {
                             item { SmallTitle(text = "娱乐功能") }
                             item { FeatureListCard(emptyList(), "暂无娱乐功能", onOpenProvider) }
-                        }
-                    }
-                    MainTab.PLUGIN -> {
-                        item { SmallTitle(text = "脚本插件") }
-                        item {
-                            ScriptPluginSettingsMiuixContent.ScriptPluginSettingsContent(
-                                context,
-                                onOpenScriptPluginReadme,
-                                onOpenScriptPluginMarket,
-                                onOpenScriptPluginManager
-                            )
                         }
                     }
                     MainTab.SETTINGS -> {
@@ -3250,7 +2935,7 @@ internal fun entertainmentFeatureGroups(
 internal fun SettingsSearchEntry(onClick: () -> Unit) {
     SearchBarSurface(
         query = "",
-        placeholder = "搜索功能和插件",
+        placeholder = "搜索功能",
         readOnly = true,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         onClick = onClick,
@@ -3264,17 +2949,14 @@ internal fun SettingsSearchPage(
     providers: List<FeatureSettingsProvider>,
     onBack: () -> Unit,
     onOpenProvider: (FeatureSettingsProvider, FeatureGroupEntry?) -> Unit,
-    onOpenScriptPluginReadme: (ScriptPluginRuntime.ScriptPlugin) -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    var pluginListVersion by remember { mutableStateOf(0) }
     val uiPrefs = remember { HchatStorage.preferences(context, UI_PREFS_NAME) }
     var searchHistory by remember { mutableStateOf(readSearchHistory(uiPrefs)) }
     val practicalProviders = providers.filter { it.category() == FeatureSettingsProvider.CATEGORY_PRACTICAL }
     val entertainmentProviders = providers.filter { it.category() == FeatureSettingsProvider.CATEGORY_ENTERTAINMENT }
     val enhanceProviders = providers.filter {
-        it.category() == FeatureSettingsProvider.CATEGORY_ENHANCE &&
-            it.featureId() != ScriptPluginFeature.ID
+        it.category() == FeatureSettingsProvider.CATEGORY_ENHANCE
     }
     val groups = remember(practicalProviders, enhanceProviders, entertainmentProviders) {
         practicalFeatureGroups(practicalProviders, enhanceProviders) +
@@ -3283,21 +2965,11 @@ internal fun SettingsSearchPage(
     val featureResults = remember(query, groups, providers) {
         filterFeatureSearchResults(query, groups, providers)
     }
-    val plugins = remember(pluginListVersion) {
-        ScriptPluginManager.listForDisplay(context).map { it.plugin }
-    }
-    val pluginResults = remember(query, plugins) { filterPluginSearchResults(query, plugins) }
     val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
     fun recordSearch() {
         val next = rememberSearchKeyword(uiPrefs, query)
         searchHistory = next
-    }
-    DisposableEffect(context) {
-        val subscription = ScriptPluginRuntime.subscribePluginCatalog(context) {
-            Handler(Looper.getMainLooper()).post { pluginListVersion++ }
-        }
-        onDispose { subscription.unsubscribe() }
     }
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -3328,16 +3000,6 @@ internal fun SettingsSearchPage(
                         onOpenProvider = { provider, group ->
                             recordSearch()
                             onOpenProvider(provider, group)
-                        }
-                    )
-                }
-                item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "插件(${pluginResults.size})") }
-                item {
-                    PluginSearchResultCard(
-                        plugins = pluginResults,
-                        onOpenReadme = { plugin ->
-                            recordSearch()
-                            onOpenScriptPluginReadme(plugin)
                         }
                     )
                 }
@@ -3373,7 +3035,7 @@ internal fun SearchPageTopBar(
     ) {
         SearchBarSurface(
             query = query,
-            placeholder = "搜索功能和插件",
+            placeholder = "搜索功能",
             modifier = Modifier.weight(1f),
             focusRequester = focusRequester,
             onQueryChange = onQueryChange
@@ -3549,81 +3211,6 @@ internal fun FeatureSearchResultRow(result: FeatureSearchResult, onClick: () -> 
     }
 }
 
-@Composable
-internal fun PluginSearchResultCard(
-    plugins: List<ScriptPluginRuntime.ScriptPlugin>,
-    onOpenReadme: (ScriptPluginRuntime.ScriptPlugin) -> Unit
-) {
-    SettingsCard {
-        if (plugins.isEmpty()) {
-            EmptyText("没有匹配插件")
-        } else {
-            plugins.forEachIndexed { index, plugin ->
-                PluginSearchResultRow(
-                    plugin = plugin,
-                    onClick = { onOpenReadme(plugin) }
-                )
-                if (index < plugins.lastIndex) {
-                    InsetDivider()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun PluginSearchResultRow(plugin: ScriptPluginRuntime.ScriptPlugin, onClick: () -> Unit) {
-    var pressed by remember { mutableStateOf(false) }
-    val pressFeedbackColor = rememberPressFeedbackColor(pressed)
-    val title = buildString {
-        append(plugin.displayName ?: plugin.name.ifBlank { plugin.dir.name })
-        if (plugin.version.isNotBlank()) {
-            append("(")
-            append(plugin.version)
-            append(")")
-        }
-    }
-    val summary = buildString {
-        append(plugin.dir.name)
-        if (plugin.author.isNotBlank()) {
-            append("\n作者: ")
-            append(plugin.author)
-        }
-    }
-    Row(
-        modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(pressFeedbackColor)
-            .responsiveTap(
-                onClick = onClick,
-                onPressedChange = { pressed = it }
-            )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = title,
-                    color = MiuixTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                ClickHintTag()
-            }
-            Text(
-                text = summary,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                fontSize = 12.sp
-            )
-        }
-        Text(text = "›", color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 22.sp)
-    }
-}
-
 internal fun LazyListScope.featureGroupMenu(
     title: String,
     groups: List<FeatureGroupEntry>,
@@ -3679,7 +3266,6 @@ internal fun FeatureGroupSettingsPage(
 internal enum class MainTab {
     PRACTICAL,
     ENTERTAINMENT,
-    PLUGIN,
     SETTINGS
 }
 
@@ -3713,8 +3299,6 @@ internal sealed class DetailPage {
         val sourceGroup: FeatureGroupEntry? = null,
         val returnToSearch: Boolean = false
     ) : DetailPage()
-    data class ScriptPluginMarket(val parentFeature: Feature? = null) : DetailPage()
-    data class ScriptPluginManager(val parentFeature: Feature? = null) : DetailPage()
 }
 
 internal data class SettingsNavKey(val page: DetailPage?) : NavKey
@@ -3938,7 +3522,7 @@ internal fun featureSubSearchTerms(featureId: String): List<String> {
             "入口开关"
         )
         FloatingShortcutFeature.ID -> listOf(
-            "悬浮快捷菜单", "悬浮按钮", "快捷入口", "插件 Agent", "展开 Agent", "收起 Agent",
+            "悬浮快捷菜单", "悬浮按钮", "快捷入口",
             "按钮外观", "主按钮大小", "主按钮颜色", "副按钮大小", "副按钮颜色", "按钮渐变",
             "菜单名称颜色", "菜单名称大小", "菜单文字",
             "微信页面", "扫一扫", "朋友圈", "视频号", "收藏", "钱包"
@@ -3960,24 +3544,7 @@ internal fun featureSubSearchTerms(featureId: String): List<String> {
         RealNameTailFeature.ID -> listOf("实名尾巴", "群聊尾巴", "实名后缀", "尾巴格式", "群成员实名")
         GroupNicknameColorSettings.FEATURE_ID -> listOf("群昵称自定义颜色", "群昵称颜色", "群内昵称颜色", "昵称渐变", "昵称粗细", "颜色取色器")
         MemberTitleFeature.ID -> listOf("群成员头衔", "头衔颜色", "自定义头衔", "头衔模板", "群昵称头衔", "颜色取色器")
-        ScriptPluginFeature.ID -> listOf("脚本插件", "插件列表", "插件 Agent", "AI 生成插件", "插件 README", "插件配置", "启用插件", "禁用插件")
         else -> emptyList()
-    }
-}
-
-internal fun filterPluginSearchResults(
-    query: String,
-    plugins: List<ScriptPluginRuntime.ScriptPlugin>
-): List<ScriptPluginRuntime.ScriptPlugin> {
-    val keyword = query.trim()
-    if (keyword.isEmpty()) return emptyList()
-    return plugins.filter { plugin ->
-        containsSearchText(plugin.displayName.orEmpty(), keyword) ||
-            containsSearchText(plugin.name, keyword) ||
-            containsSearchText(plugin.id, keyword) ||
-            containsSearchText(plugin.dir.name, keyword) ||
-            containsSearchText(plugin.author, keyword) ||
-            containsSearchText(plugin.version, keyword)
     }
 }
 
@@ -4447,7 +4014,6 @@ internal fun MainNavigationBar(
         listOf(
             MainNavItem(MainTab.PRACTICAL, "实用", NavIcons.Practical),
             MainNavItem(MainTab.ENTERTAINMENT, "娱乐", NavIcons.Entertainment),
-            MainNavItem(MainTab.PLUGIN, "插件", NavIcons.Modules),
             MainNavItem(MainTab.SETTINGS, "设置", NavIcons.Settings)
         )
     }
@@ -4585,8 +4151,6 @@ internal fun FeatureSettingsPage(
     context: Context,
     provider: FeatureSettingsProvider,
     onBack: () -> Unit,
-    onOpenScriptPluginMarket: () -> Unit = {},
-    onOpenScriptPluginManager: () -> Unit = {}
 ) {
     when (provider.featureId()) {
         AutoRedPacketFeature.ID -> WcxRulePage { RedPacketMiuixPage(context, provider, onBack) }
@@ -4709,13 +4273,6 @@ internal fun FeatureSettingsPage(
         ProtobufPacketFeature.ID -> ProtobufPacketMiuixPage(context, provider, onBack)
         CrashReportSettingsProvider.ID -> CrashReportMiuixPage(context, provider, onBack)
         StatusTextLimitFeature.ID -> StatusTextLimitMiuixPage(context, provider, onBack)
-        ScriptPluginFeature.ID -> ScriptPluginMiuixPage(
-            context,
-            provider,
-            onBack,
-            onOpenScriptPluginMarket,
-            onOpenScriptPluginManager
-        )
         WeChatTabletFeature.ID -> WeChatTabletMiuixPage(context, provider, onBack)
         else -> UnsupportedFeaturePage(provider, onBack)
     }
@@ -10026,7 +9583,7 @@ internal fun FloatingShortcutMiuixPage(
                         InsetDivider()
                         ActionRow(
                             title = "新增快捷项",
-                            summary = "添加微信页面、模块设置或插件 Agent 入口",
+                            summary = "添加微信页面或模块设置入口",
                             onClick = {
                                 editor = FloatingShortcutEditorRequest(
                                     original = null,
@@ -12661,9 +12218,6 @@ internal fun AutoReplyAiPage(context: Context, sp: SharedPreferences, onBack: ()
     var xiaozhiMusicMcp by remember { mutableStateOf(settings.xiaozhiConfig().musicMcpEnabled) }
     var xiaozhiMcpBridge by remember { mutableStateOf(settings.xiaozhiConfig().mcpBridgeEnabled) }
     var xiaozhiMcpEndpoint by remember { mutableStateOf(settings.xiaozhiConfig().mcpEndpointUrl) }
-    var xiaozhiMcpKugouEnabled by remember { mutableStateOf(settings.xiaozhiConfig().mcpKugouEnabled) }
-    var xiaozhiMcpKugouPluginId by remember { mutableStateOf(settings.xiaozhiConfig().mcpKugouPluginId) }
-    var xiaozhiMcpKugouFunction by remember { mutableStateOf(settings.xiaozhiConfig().mcpKugouFunctionName) }
     var xiaozhiMcpReadySeconds by remember { mutableStateOf(settings.xiaozhiConfig().mcpReadySeconds.toString()) }
     var xiaozhiMcpIdleSeconds by remember { mutableStateOf(settings.xiaozhiConfig().mcpIdleSeconds.toString()) }
     var xiaozhiMcpStatus by remember { mutableStateOf(XiaozhiMcpStatus(false, "未查询", "点击刷新查询小智控制台")) }
@@ -12724,9 +12278,6 @@ internal fun AutoReplyAiPage(context: Context, sp: SharedPreferences, onBack: ()
             musicMcpEnabled = xiaozhiMusicMcp,
             mcpBridgeEnabled = xiaozhiMcpBridge,
             mcpEndpointUrl = xiaozhiMcpEndpoint,
-            mcpKugouEnabled = xiaozhiMcpKugouEnabled,
-            mcpKugouPluginId = xiaozhiMcpKugouPluginId,
-            mcpKugouFunctionName = xiaozhiMcpKugouFunction,
             mcpReadySeconds = xiaozhiMcpReadySeconds.toIntOrNull()?.coerceIn(1, 30)
                 ?: AutoReplySettings.DEFAULT_XIAOZHI_MCP_READY_SECONDS,
             mcpIdleSeconds = xiaozhiMcpIdleSeconds.toIntOrNull()?.coerceIn(10, 600)
@@ -13226,27 +12777,6 @@ internal fun AutoReplyAiPage(context: Context, sp: SharedPreferences, onBack: ()
                                     "空闲多少秒后断开 MCP，默认 90，可填 10-600",
                                     xiaozhiMcpIdleSeconds
                                 ) { xiaozhiMcpIdleSeconds = it.filter { ch -> ch.isDigit() }.take(3) }
-                                InsetDivider()
-                                SwitchRow(
-                                    checked = xiaozhiMcpKugouEnabled,
-                                    title = "调用点歌工具",
-                                    summary = "让小智理解自然语言后调用本地点歌插件发送音乐卡片",
-                                    onCheckedChange = { xiaozhiMcpKugouEnabled = it }
-                                )
-                                if (xiaozhiMcpKugouEnabled) {
-                                    InsetDivider()
-                                    InputRow(
-                                        "点歌插件ID",
-                                        "例如 QQ点歌",
-                                        xiaozhiMcpKugouPluginId
-                                    ) { xiaozhiMcpKugouPluginId = it }
-                                    InsetDivider()
-                                    InputRow(
-                                        "点歌函数名",
-                                        "例如 queryKugouMusic",
-                                        xiaozhiMcpKugouFunction
-                                    ) { xiaozhiMcpKugouFunction = it }
-                                }
                             }
                         }
                         item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "运行状态") }

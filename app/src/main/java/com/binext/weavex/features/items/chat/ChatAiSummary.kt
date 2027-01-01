@@ -1,14 +1,20 @@
 package com.binext.weavex.features.items.chat
 
+import com.binext.weavex.features.items.chat.SummaryDraft.Companion.MAX_COUNT
+import com.binext.weavex.features.items.chat.SummaryDraft.Companion.MIN_COUNT
 import com.binext.weavex.utils.strings.isGroupChatWxId
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ListItem
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -19,7 +25,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.outlined.Article
 import com.binext.weavex.features.core.Feature
@@ -50,13 +55,13 @@ import java.time.format.DateTimeFormatter
  * 避免菜单结构变化把聊天页拖挂）。
  *
  * 流程：读最近 N 条消息（`message` 表按 createTime desc）→ 过滤非文本消息并标注 [图片]/[语音] →
- * 拼 transcript（单次请求截断到 8000 字符）→ 调 AI（复用 AIAutoReply 的接口配置）→
+ * 拼 transcript（单次请求截断到 8000 字符）→ 调 AI（优先使用 AI 助手配置）→
  * 结果显示在可滚动对话框里，可复制。
  */
 @Feature(
     name = "聊天记录 AI 总结",
     categories = ["聊天"],
-    description = "在聊天输入栏长按菜单中总结当前聊天最近 N 条消息\n复用「AI 自动回复」的接口配置，结果可复制"
+    description = "在聊天输入栏长按菜单中总结当前聊天最近 N 条消息\n优先使用 AI 助手的接口，结果可复制"
 )
 object ChatAiSummary : SwitchFeature(), WeChatInputBarMenuApi.IActionItemsProvider {
 
@@ -67,9 +72,6 @@ object ChatAiSummary : SwitchFeature(), WeChatInputBarMenuApi.IActionItemsProvid
 
     /** 单条消息最多保留的字数，防止一条长文吃掉全部预算。 */
     private const val MAX_ONE_MESSAGE_CHARS = 300
-
-    private const val MIN_COUNT = 10
-    private const val MAX_COUNT = 500
 
     private const val DEFAULT_PROMPT =
         "请阅读下面的聊天记录，用简体中文输出：\n" +
@@ -100,7 +102,7 @@ object ChatAiSummary : SwitchFeature(), WeChatInputBarMenuApi.IActionItemsProvid
             id = "ai_chat_summary",
             icon = MaterialSymbols.Outlined.Article,
             label = "AI 总结当前聊天",
-            isSupported = { _, _ -> true },
+            isSupported = { _, _ -> com.binext.weavex.features.ai.AiConfig.isMasterEnabled },
             onClick = { context, _ ->
                 runCatching { showSummaryDialog(context) }
                     .onFailure { error ->
@@ -162,7 +164,7 @@ object ChatAiSummary : SwitchFeature(), WeChatInputBarMenuApi.IActionItemsProvid
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
-                                    "可以在「聊天记录 AI 总结」设置里减少条数，或在「AI 自动回复」里检查接口地址与 Key。",
+                                    "请到「AI 助手 → 设置」减少总结条数，或检查 AI 接口地址与 API Key。",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -327,52 +329,64 @@ object ChatAiSummary : SwitchFeature(), WeChatInputBarMenuApi.IActionItemsProvid
 
     // ─── 设置面板 ─────────────────────────────────────────────────────────────
 
-    @Composable
-    override fun Ui() {
-        var countText by remember { mutableStateOf(summaryCount.toString()) }
-        var promptText by remember { mutableStateOf(summaryPrompt) }
+    private fun savedDraft() = SummaryDraft.fromSaved(summaryCount, summaryPrompt)
 
-        ListItem(
-            headlineContent = { Text("总结条数") },
-            supportingContent = {
-                Text("读取最近 $countText 条消息（$MIN_COUNT–$MAX_COUNT）")
-            },
-            trailingContent = {
-                OutlinedTextField(
-                    value = countText,
-                    onValueChange = { input ->
-                        val digits = input.filter { it.isDigit() }.take(3)
-                        countText = digits
-                        digits.toIntOrNull()?.let { parsed ->
-                            summaryCount = parsed.coerceIn(MIN_COUNT, MAX_COUNT)
+    @Composable
+    internal fun SummarySettings(expanded: Boolean) {
+        var saved by remember { mutableStateOf(savedDraft()) }
+        var draft by remember { mutableStateOf(saved) }
+        var failed by remember { mutableStateOf(false) }
+        if (!expanded) return
+        val invalid = draft.count == null
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedTextField(
+                value = draft.countText,
+                onValueChange = { draft = draft.copy(countText = it) },
+                label = { Text("总结条数") },
+                supportingText = {
+                    Text(if (invalid) "请输入 $MIN_COUNT–$MAX_COUNT 的整数"
+                        else "已保存 ${saved.countText} 条，范围 $MIN_COUNT–$MAX_COUNT")
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                isError = invalid,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = draft.prompt,
+                onValueChange = { draft = draft.copy(prompt = it) },
+                label = { Text("总结提示词") },
+                supportingText = { Text("留空使用默认提示词，点击保存后生效") },
+                minLines = 3,
+                maxLines = 8,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (failed) Text("未能确认保存结果，请重试或重新打开检查", color = MaterialTheme.colorScheme.error)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = {
+                    saved = savedDraft()
+                    draft = saved
+                    failed = false
+                }, enabled = draft != saved || failed) { Text("取消") }
+                Button(
+                    enabled = !invalid && (draft != saved || failed),
+                    onClick = {
+                        val result = draft.save({ count, prompt ->
+                            if (summaryCount != count) summaryCount = count
+                            if (summaryPrompt != prompt) summaryPrompt = prompt
+                        }, ::savedDraft)
+                        failed = result == null
+                        if (result != null) {
+                            saved = result
+                            draft = result
+                            showToast("总结设置已保存")
                         }
                     },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(0.35f)
-                )
+                ) { Text("保存") }
             }
-        )
-
-        ListItem(
-            headlineContent = { Text("总结提示词") },
-            supportingContent = {
-                OutlinedTextField(
-                    value = promptText,
-                    onValueChange = { input ->
-                        promptText = input
-                        summaryPrompt = input
-                    },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        )
-
-        ListItem(
-            headlineContent = { Text("接口") },
-            supportingContent = {
-                Text("复用「AI 自动回复」里的接口地址 / 模型 / API Key，无需重复配置")
-            }
-        )
+        }
     }
 }

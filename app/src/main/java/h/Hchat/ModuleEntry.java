@@ -20,7 +20,6 @@ import h.Hchat.hooks.items.miniprogrambaselib.FakeMiniProgramBaseLibFeature;
 import h.Hchat.hooks.items.miniprogramsplashad.SkipGlobalMiniProgramSplashAdsFeature;
 import h.Hchat.hooks.items.miniprogramvideoad.SkipMiniProgramVideoAdsFeature;
 import h.Hchat.hooks.items.floatingshortcut.FloatingShortcutRuntime;
-import h.Hchat.hooks.items.script.ScriptPluginRuntime;
 import h.Hchat.hooks.items.tablet.WeChatTabletFeature;
 import h.Hchat.loader.utils.NativeLibraryLoader;
 import h.Hchat.preferences.ConfigStore;
@@ -46,7 +45,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  *
  * 启动流程：
  * 1. handleLoadPackage → 过滤目标包 + 目标进程
- * 2. 小程序子进程安装必要的缓存 Hook 和显式声明的小程序脚本插件
+ * 2. 小程序子进程安装必要的缓存 Hook
  * 3. 主进程在 Tinker attach 后优先安装自定义底栏 Hook
  * 4. Application.onCreate 后异步初始化完整模块
  *
@@ -221,13 +220,6 @@ public class ModuleEntry implements IXposedHookLoadPackage {
         if (FakeLocationFeature.isEnabled(context)
                 && !FakeLocationFeature.installAppBrandProcessHook(context, classLoader)) {
             failed = true;
-        }
-        if (applicationReady) {
-            ScriptPluginRuntime.installAppBrandProcess(
-                    context,
-                    classLoader,
-                    lpparam.processName
-            );
         }
         if (failed && applicationReady) {
             HLog.e(TAG + " 小程序进程Hook安装失败: " + lpparam.processName);
