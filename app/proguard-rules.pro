@@ -107,9 +107,6 @@
 -keep class com.highcapable.kavaref.** { *; }
 -keep class h.Hchat.** { *; }
 
--dontwarn com.termux.**
--keep class com.termux.** { *; }
-
 # 语音编解码 JNI
 -keep class me.yun.silk.** { *; }
 -keep class me.yun.silk.utils.** { *; }
