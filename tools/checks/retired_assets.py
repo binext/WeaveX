@@ -15,6 +15,10 @@ markers = (
     "bsh.interpreter", "com/termux/", "com.termux.", "libtermux.so", "loadtermux",
     "h/hchat/hooks/items/script/", "h.hchat.hooks.items.script.", "wekit/python/",
 )
+# 检查 DEX 中编译器和登记表的类描述符。生成的 FeaturesProvider 必须继续保留。
+compiler_classes = ("FeatureCatalog", "FeaturesScanner", "FeaturesKspProvider",
+                    "AgentToolScanner", "AgentToolKspProvider")
+markers += tuple("lcom/binext/weavex/features/" + name.lower() + ";" for name in compiler_classes)
 patterns = [(s, s.encode(), s.encode("utf-16le")) for s in markers]
 issues = set()
 
