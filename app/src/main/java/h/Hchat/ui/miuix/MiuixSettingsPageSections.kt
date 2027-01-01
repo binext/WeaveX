@@ -377,6 +377,8 @@ import h.Hchat.hooks.items.payment.core.RedPacketRuleBinding
 import h.Hchat.hooks.items.payment.core.RedPacketRuleConfig
 import h.Hchat.hooks.items.payment.core.RedPacketRuleTemplate
 import h.Hchat.hooks.items.payment.core.RedPacketSettings
+import com.binext.weavex.features.items.payment.RedPacketSwitch
+import com.binext.weavex.preferences.observePreferences
 import h.Hchat.hooks.items.payment.fakebalance.FakeWalletBalanceFeature
 import h.Hchat.hooks.items.payment.fakebalance.FakeWalletBalanceSettings
 import h.Hchat.hooks.items.payment.gift.AutoGiftFeature
@@ -11212,7 +11214,8 @@ internal fun RedPacketMiuixPage(
     provider: FeatureSettingsProvider,
     onBack: () -> Unit
 ) {
-    val sp = remember { HchatStorage.preferences(context, RedPacketSettings.PREFS_NAME) }
+    val sp = remember(context) { RedPacketSwitch.preferences(context) }
+    val engineEnabled = observePreferences(sp, RedPacketSwitch::enabled)
     var templates by remember {
         mutableStateOf(
             RedPacketRuleConfig.parseTemplates(sp.getString(RedPacketRuleConfig.KEY_TEMPLATES, "") ?: "")
@@ -11534,7 +11537,7 @@ internal fun RedPacketMiuixPage(
                     bindings = bindings,
                     templates = templates,
                     defaultTemplateId = defaultTemplateId,
-                    globalEnabled = sp.getBoolean(RedPacketSettings.KEY_ENABLE, false),
+                    globalEnabled = engineEnabled,
                     filterTemplateId = managedTemplateId,
                     onBack = { showListManager = false; managedTemplateId = null },
                     onOpenBinding = { selection ->
@@ -11679,7 +11682,9 @@ internal fun RedPacketMiuixPage(
                 item { SmallTitle(text = "基础设置") }
                 item {
                     SettingsCard {
-                        SwitchRow(sp, RedPacketSettings.KEY_ENABLE, "自动抢红包", "总开关即时生效；编辑项目完成后请保存", false)
+                        SwitchRow(engineEnabled, "自动抢红包", "开启需确认，关闭立即生效。模板修改须另行保存") {
+                            RedPacketSwitch.request(context, it)
+                        }
                         InsetDivider()
                         SwitchRow(sp, RedPacketSettings.KEY_BLOCK_NEW_GROUP_ENABLE, "新群保护", "新进群明确关闭领取，恢复默认需手动选择", false)
                         InsetDivider()
