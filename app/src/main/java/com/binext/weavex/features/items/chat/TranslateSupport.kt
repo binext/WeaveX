@@ -115,12 +115,12 @@ object TranslateSupport {
         }
         if (!config.isUsable) {
             return Result.failure(
-                IOException("未配置 AI 接口，请先到「AI 自动回复」里填写接口地址与 API Key")
+                IOException("未配置 AI 接口，请先到「AI 助手 → 设置 → AI 接口」填写接口地址与 API Key")
             )
         }
         val url = normalizeApiUrl(config.apiUrl)
         if (url.isEmpty()) {
-            return Result.failure(IOException("AI 接口地址为空，请到「AI 自动回复」里重新填写"))
+            return Result.failure(IOException("AI 接口地址为空，请到「AI 助手 → 设置 → AI 接口」重新填写"))
         }
 
         val body = runCatching {

@@ -3,7 +3,7 @@ package com.binext.weavex.features
 // 与 FeatureIds.kt、FeatureCatalog.kt 一起编译。第一个参数为按旧扫描规则得到的类名和名称 TSV。
 fun main(args: Array<String>) {
     val declarations = java.io.File(args.single()).readLines().map { line ->
-        line.substringBefore('\t') to line.substringAfter('\t')
+        line.substringBefore('\t') to line.substringAfter('\t').substringBefore('\t')
     }
     val ordered = FeatureCatalog.resolve(declarations.reversed())
     check(ordered.map(FeatureCatalog::qualifiedName) == declarations.map { it.first })

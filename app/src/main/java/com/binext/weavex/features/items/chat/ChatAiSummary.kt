@@ -164,7 +164,7 @@ object ChatAiSummary : SwitchFeature(), WeChatInputBarMenuApi.IActionItemsProvid
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
-                                    "可以在「聊天记录 AI 总结」设置里减少条数，或在「AI 自动回复」里检查接口地址与 Key。",
+                                    "请到「AI 助手 → 设置」减少总结条数，或检查 AI 接口地址与 API Key。",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
