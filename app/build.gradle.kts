@@ -344,8 +344,9 @@ dependencies {
     implementation(project(":libs:common:reflekt"))
     implementation(libs.libsu.core)
     implementation(libs.dexmaker)
+    // SOURCE 注解及 FeatureIds 常量只需编译可见。处理器和历史键校验表由 KSP 使用，禁止随 APK 分发。
     @Suppress("AvoidDuplicateDependencies")
-    implementation(project(":libs:common:annotation-scanner"))
+    compileOnly(project(":libs:common:annotation-scanner"))
     @Suppress("AvoidDuplicateDependencies")
     ksp(project(":libs:common:annotation-scanner"))
 

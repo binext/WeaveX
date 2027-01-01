@@ -213,9 +213,7 @@ object HideContactsNotifications : ApiFeature(), IResolveDex {
     }
 
     private fun isSuppressed(wxId: String): Boolean =
-        // SwitchFeature 的开关状态持久化在 feature.name 下（"隐藏联系人"），
-        // 不是 technicalId —— 后者全包从未赋值、恒为空串，导致这里永远读到 false：
-        // 通知抑制 / 微信团队汇总提醒 / 密友消息震动全部失效。
+        // 身份标识只用于导航，隐藏联系人的设置继续读取原中文键。
         WePrefs.getBoolOrDef(HideContacts.name, false) && wxId in HideContacts.hiddenContacts
 
     override fun onEnable() {
