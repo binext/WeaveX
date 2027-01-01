@@ -118,7 +118,7 @@ internal fun AiCueSettings(
                 modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
                     .padding(horizontal = 16.dp, vertical = 13.dp),
             )
-            if (expanded) ChatAiSummary.SummarySettings()
+            ChatAiSummary.SummarySettings(expanded)
         }
 
         // 创作工具：朋友圈文案。说明页只讲怎么用，实际入口放在这里。

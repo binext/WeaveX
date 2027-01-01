@@ -1,8 +1,11 @@
 package com.binext.weavex.features.items.chat
 
+import com.binext.weavex.features.items.chat.SummaryDraft.Companion.MAX_COUNT
+import com.binext.weavex.features.items.chat.SummaryDraft.Companion.MIN_COUNT
 import com.binext.weavex.utils.strings.isGroupChatWxId
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -69,9 +72,6 @@ object ChatAiSummary : SwitchFeature(), WeChatInputBarMenuApi.IActionItemsProvid
 
     /** 单条消息最多保留的字数，防止一条长文吃掉全部预算。 */
     private const val MAX_ONE_MESSAGE_CHARS = 300
-
-    private const val MIN_COUNT = 10
-    private const val MAX_COUNT = 500
 
     private const val DEFAULT_PROMPT =
         "请阅读下面的聊天记录，用简体中文输出：\n" +
@@ -329,29 +329,26 @@ object ChatAiSummary : SwitchFeature(), WeChatInputBarMenuApi.IActionItemsProvid
 
     // ─── 设置面板 ─────────────────────────────────────────────────────────────
 
+    private fun savedDraft() = SummaryDraft.fromSaved(summaryCount, summaryPrompt)
+
     @Composable
-    internal fun SummarySettings() {
-        var savedCount by remember { mutableStateOf(summaryCount.coerceIn(MIN_COUNT, MAX_COUNT)) }
-        var countText by remember { mutableStateOf(savedCount.toString()) }
-        var promptText by remember { mutableStateOf(summaryPrompt) }
-        val invalid = countText.toIntOrNull()?.let { it !in MIN_COUNT..MAX_COUNT } ?: true
+    internal fun SummarySettings(expanded: Boolean) {
+        var saved by remember { mutableStateOf(savedDraft()) }
+        var draft by remember { mutableStateOf(saved) }
+        var failed by remember { mutableStateOf(false) }
+        if (!expanded) return
+        val invalid = draft.count == null
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             OutlinedTextField(
-                value = countText,
-                onValueChange = { input ->
-                    countText = input
-                    input.toIntOrNull()?.takeIf { it in MIN_COUNT..MAX_COUNT }?.let {
-                        summaryCount = it
-                        savedCount = summaryCount
-                    }
-                },
+                value = draft.countText,
+                onValueChange = { draft = draft.copy(countText = it) },
                 label = { Text("总结条数") },
                 supportingText = {
-                    Text(if (invalid) "请输入 $MIN_COUNT–$MAX_COUNT 的整数，仍使用 $savedCount 条"
-                        else "当前读取 $savedCount 条消息，范围 $MIN_COUNT–$MAX_COUNT")
+                    Text(if (invalid) "请输入 $MIN_COUNT–$MAX_COUNT 的整数"
+                        else "已保存 ${saved.countText} 条，范围 $MIN_COUNT–$MAX_COUNT")
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 isError = invalid,
@@ -359,17 +356,37 @@ object ChatAiSummary : SwitchFeature(), WeChatInputBarMenuApi.IActionItemsProvid
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
-                value = promptText,
-                onValueChange = { input ->
-                    promptText = input
-                    summaryPrompt = input
-                },
+                value = draft.prompt,
+                onValueChange = { draft = draft.copy(prompt = it) },
                 label = { Text("总结提示词") },
-                supportingText = { Text("留空使用默认提示词") },
+                supportingText = { Text("留空使用默认提示词，点击保存后生效") },
                 minLines = 3,
                 maxLines = 8,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (failed) Text("未能确认保存结果，请重试或重新打开检查", color = MaterialTheme.colorScheme.error)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = {
+                    saved = savedDraft()
+                    draft = saved
+                    failed = false
+                }, enabled = draft != saved || failed) { Text("取消") }
+                Button(
+                    enabled = !invalid && (draft != saved || failed),
+                    onClick = {
+                        val result = draft.save({ count, prompt ->
+                            if (summaryCount != count) summaryCount = count
+                            if (summaryPrompt != prompt) summaryPrompt = prompt
+                        }, ::savedDraft)
+                        failed = result == null
+                        if (result != null) {
+                            saved = result
+                            draft = result
+                            showToast("总结设置已保存")
+                        }
+                    },
+                ) { Text("保存") }
+            }
         }
     }
 }
