@@ -78,11 +78,12 @@ internal fun AiCueSettings(
         SoftCard(contentPadding = 0) {
             AiSwitchRow(
                 title = "AI 助手总开关",
-                subtitle = "关掉后双击建议、长按菜单里的 AI 工具、自动回复、归档提醒与定时整理全部停用，也不再发任何请求",
+                subtitle = "关闭后停用 AI 建议、两种自动回复和自动整理，取消待发回复。仍可手动测试连接和获取模型",
                 checked = masterEnabled,
                 onCheckedChange = {
-                    masterEnabled = it
                     AiConfig.setMasterEnabled(it)
+                    masterEnabled = AiConfig.isMasterEnabled
+                    if (masterEnabled != it) com.binext.weavex.utils.android.showToast(context, "总开关保存失败")
                 },
                 showDivider = false,
             )

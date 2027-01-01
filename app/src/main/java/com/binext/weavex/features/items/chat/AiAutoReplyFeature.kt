@@ -1,5 +1,7 @@
 package com.binext.weavex.features.items.chat
 
+import com.binext.weavex.ai.ReplyTasks
+import com.binext.weavex.features.api.core.WeApi
 import android.content.ContentValues
 import com.binext.weavex.ai.AiImportantAlerts
 import com.binext.weavex.ai.AiProfileStore
@@ -14,12 +16,7 @@ import com.binext.weavex.features.core.ApiFeature
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.strings.isGroupChatWxId
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -67,19 +64,7 @@ object AiAutoReplyFeature : ApiFeature(), WeDatabaseListenerApi.IInsertListener 
 
     private val quietMs: Long get() = AiConfig.replyDelayMs
 
-    /** 用户自己最后一次发消息的时间：比我方收到的那条更晚，说明用户已经自己回了。 */
-    private val lastUserMessageAt = ConcurrentHashMap<String, Long>()
-
-    /** 会话里最新一条消息的时间（自己发的也算）。比它更旧的只有补同步进来的历史消息。 */
-    private val lastActivityAt = ConcurrentHashMap<String, Long>()
-
-    /** 每个会话的待回复任务代际：新消息到来时 +1，旧任务发现代际变了就自己退出。 */
-    private val generation = ConcurrentHashMap<String, Long>()
-
-    /** 待回复任务：新消息进来时取消旧的，保证同一会话只有一个任务在跑。 */
-    private val pending = ConcurrentHashMap<String, Job>()
-
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val lastActivityAt = ConcurrentHashMap<ReplyTasks.Conversation, Long>()
 
     override fun onEnable() {
         WeDatabaseListenerApi.addListener(this)
@@ -90,8 +75,8 @@ object AiAutoReplyFeature : ApiFeature(), WeDatabaseListenerApi.IInsertListener 
 
     override fun onDisable() {
         WeDatabaseListenerApi.removeListener(this)
-        pending.values.forEach { it.cancel() }
-        pending.clear()
+        ReplyTasks.cancel(ReplyTasks.Source.PROFILE)
+        lastActivityAt.clear()
     }
 
     override fun onInsert(table: String, values: ContentValues) {
@@ -106,6 +91,7 @@ object AiAutoReplyFeature : ApiFeature(), WeDatabaseListenerApi.IInsertListener 
         // 这是一个**全局** hook：所有会话的消息都会进来。先用最便宜的字段判断
         // 「这个会话有没有开着自动回复」，不是就立刻退出 —— 不构造 MessageInfo、
         // 不读档案。绝大多数消息在这里就结束了，也保证没选中的会话内容不被解析。
+        val account = WeApi.selfWxId.takeIf { it.isNotBlank() } ?: return
         val rawTalker = values.getAsString("talker").orEmpty()
         if (rawTalker.isBlank() || rawTalker.isGroupChatWxId) return
         if (!AiProfileStore.isAutoReplyOn(rawTalker)) return
@@ -118,6 +104,7 @@ object AiAutoReplyFeature : ApiFeature(), WeDatabaseListenerApi.IInsertListener 
         val talker = message.talker
         if (talker.isBlank() || talker.isGroupChatWxId) return
 
+        val key = ReplyTasks.Conversation(account, talker)
         val msgTime = message.createTime.coerceAtMost(System.currentTimeMillis())
         val typeCode = message.typeCode
         val isText = typeCode == 1
@@ -134,9 +121,8 @@ object AiAutoReplyFeature : ApiFeature(), WeDatabaseListenerApi.IInsertListener 
         // 会导致发送失效），而消息落库是发送绕不过去的唯一出口。
         if (message.isSelfSender) {
             AiSuggestOverlay.dismissFor(talker)
-            lastUserMessageAt[talker] = msgTime
-            lastActivityAt[talker] = msgTime
-            invalidate(talker)
+            lastActivityAt[key] = msgTime
+            ReplyTasks.cancel(talker = talker)
             return
         }
 
@@ -157,7 +143,7 @@ object AiAutoReplyFeature : ApiFeature(), WeDatabaseListenerApi.IInsertListener 
         // 补同步进来的历史消息：时间落后于已经处理过的位置。它既不该触发回复（微信重连、
         // 打开会话、恢复备份都会重放历史），也不该把正在等待的任务作废。
         // 两个时间都写进日志：单位不一致（秒 / 毫秒）时这里会静默吞掉所有消息，量级一眼可辨。
-        val last = lastActivityAt[talker] ?: 0L
+        val last = lastActivityAt[key] ?: 0L
         if (msgTime < last) {
             skip(talker, "当成历史重放 msg=$msgTime last=$last")
             return
@@ -199,40 +185,40 @@ object AiAutoReplyFeature : ApiFeature(), WeDatabaseListenerApi.IInsertListener 
         }
 
         // 每条消息都重建任务：等价于「静默期从这条重新开始数」。
-        lastActivityAt[talker] = msgTime
-        val seq = invalidate(talker)
-        pending[talker] = scope.launch {
+        lastActivityAt[key] = msgTime
+        ReplyTasks.schedule(key, ReplyTasks.Source.PROFILE, authorized = {
+            isActive && AiConfig.isMasterEnabled && AiConfig.isConfigured &&
+                WeApi.selfWxId == account && !AiSuggestOverlay.isShowingFor(talker) &&
+                AiProfileStore.readProfile(talker)?.let {
+                    it.isReady && it.autoReply && !AiRunState.isBusy(talker, it)
+                } == true
+        }) {
             delay(quietMs)
-
-            // 静默期内又来了消息（对方的或自己的）：这一轮作废，由那条新消息重新计时。
-            if (generation[talker] != seq) {
-                skip(talker, "静默期内有新消息，本轮作废")
-                return@launch
-            }
+            if (!valid()) return@schedule
             val latest = AiProfileStore.readProfile(talker)
             if (latest == null) {
                 skip(talker, "静默期后档案不见了")
-                return@launch
+                return@schedule
             }
             if (!latest.isReady || !latest.autoReply) {
                 skip(talker, "静默期后开关被关或档案未就绪")
-                return@launch
+                return@schedule
             }
             if (AiRunState.isBusy(talker, latest)) {
                 skip(talker, "静默期后档案变忙")
-                return@launch
+                return@schedule
             }
             // 静默期里用户可能刚点开建议：同样让路。
             if (AiSuggestOverlay.isShowingFor(talker)) {
                 skip(talker, "静默期后建议浮层打开")
-                return@launch
+                return@schedule
             }
 
             // 引擎按当天全量记录取上下文：对方连发时，最后一段就是这次要回的内容。
-            val suggestion = AiSuggestEngine.suggest(talker)
+            val suggestion = AiSuggestEngine.suggest(talker, automatic = true) { !valid() }
             if (suggestion.error != null) {
-                WeLogger.w(TAG, "自动回复跳过 ${maskTalker(talker)}：${suggestion.error}")
-                return@launch
+                WeLogger.w(TAG, "自动回复跳过 ${maskTalker(talker)}：生成未完成")
+                return@schedule
             }
             // 三条里取第一条（提示词要求「一条顺着对方说」排在最前），其余当作备选丢弃。
             // 再压一次换行：解析层已经做过，这里是发送前最后一道，保证不会发出空行。
@@ -241,37 +227,12 @@ object AiAutoReplyFeature : ApiFeature(), WeDatabaseListenerApi.IInsertListener 
             )
             if (reply.isEmpty()) {
                 WeLogger.w(TAG, "自动回复跳过 ${maskTalker(talker)}：没有生成可用回复")
-                return@launch
+                return@schedule
             }
-            // 生成期间（十几秒）对方又发了、或用户自己回了：这条回复已经过时，丢掉。
-            if (generation[talker] != seq) {
-                WeLogger.d(TAG, "自动回复放弃 ${maskTalker(talker)}：生成期间有新消息")
-                return@launch
-            }
-            val userAt = lastUserMessageAt[talker] ?: 0L
-            if (userAt > msgTime) {
-                skip(talker, "用户已经自己回复了 user=$userAt msg=$msgTime")
-                return@launch
-            }
-
-            val sent = runCatching { WeMessageApi.sendText(talker, reply) }.getOrDefault(false)
-            if (sent) {
-                WeLogger.i(TAG, "已自动回复 ${maskTalker(talker)}：${reply.take(12)}…")
-            } else {
-                WeLogger.w(TAG, "自动回复发送失败：${maskTalker(talker)}")
+            if (send { runCatching { WeMessageApi.sendText(talker, reply) }.getOrDefault(false) }) {
+                WeLogger.i(TAG, "已自动回复 ${maskTalker(talker)}")
             }
         }
-    }
-
-    /**
-     * 作废该会话的待回复任务，并返回新一轮的代际号。
-     *
-     * 取消只是让还在 [delay] 里的任务提前退出；已经在生成中的任务无法中断（HTTP 是阻塞调用），
-     * 它会在发送前比一次代际号，发现变了就自己放弃。
-     */
-    private fun invalidate(talker: String): Long {
-        pending.remove(talker)?.cancel()
-        return generation.merge(talker, 1L, Long::plus) ?: 1L
     }
 
     /** 每个「该回但没回」的出口都留一行：排查时不用再猜卡在哪一步。 */

@@ -800,6 +800,7 @@ private fun importConfig(context: Context) {
                         ConversationAggregation.restoreFolderBackup(it) { confirmFolderSql() }
                     } ?: "备份未包含对话归拢"
                     val prefs = WePrefs.default
+                    com.binext.weavex.ai.ReplyTasks.cancel()
                     val restored = BackupPreferences.restore(values, prefs::getObject) { key, value ->
                         prefs.putObject(key, value)
                     }

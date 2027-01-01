@@ -84,6 +84,7 @@ object AiSuggestEngine {
      */
     fun suggest(
         wxId: String,
+        automatic: Boolean = false,
         shouldStop: () -> Boolean = { false },
     ): Suggestion {
         val profile = AiProfileStore.readProfile(wxId)
@@ -144,7 +145,7 @@ object AiSuggestEngine {
 
         // debug 下把这次真正发出去的提示词也落一份：确认「模型看到了哪些档案标题、
         // 当天多少条记录、工具给了几个」时，只看初始化文件是不够的。
-        val dumpPath = AiDebug.dumpPrompt(
+        val dumpPath = if (automatic) null else AiDebug.dumpPrompt(
             wxId = wxId,
             label = "suggest",
             system = system,
@@ -281,7 +282,7 @@ object AiSuggestEngine {
             }
         }
 
-        WeLogger.d(TAG, "返回不是预期 JSON，按纯文本处理：" + trimmed.take(80))
+        WeLogger.d(TAG, "返回不是预期 JSON，按纯文本处理")
         return Suggestion(read = stripFence(trimmed).take(120), replies = emptyList())
     }
 

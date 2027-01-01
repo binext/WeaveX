@@ -89,6 +89,7 @@ object AiAgentLoop {
                 tools = tools,
                 temperature = temperature,
                 // 单轮超时同时受总预算约束，避免最后一轮把总时长拖出去。
+                shouldStop = shouldStop,
                 readTimeoutMs = minOf(limits.singleTimeoutMs, remain).toInt(),
             )
             AiDebug.appendResponse(dumpPath, result, round)
@@ -143,6 +144,7 @@ object AiAgentLoop {
             messages = messages,
             tools = null,
             temperature = temperature,
+            shouldStop = shouldStop,
             readTimeoutMs = minOf(limits.singleTimeoutMs, closingBudget).toInt(),
         )
         AiDebug.appendResponse(dumpPath, closing, round + 1)

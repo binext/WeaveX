@@ -1543,7 +1543,7 @@ object WeMessageApi : ApiFeature(), IResolveDex {
 
     fun sendText(toUser: String, text: String): Boolean {
         return try {
-            WeLogger.i(TAG, "sending text message: $text")
+            WeLogger.i(TAG, "sending text message")
             val sendMsgObject = methodGetSendMsgObject.method.invoke(null) ?: return false
             val msgObj = newSendMsgSceneInstance(classNetSceneSendMsg.clazz, toUser, text) ?: return false
             methodPostToQueue.method.invoke(sendMsgObject, msgObj) as? Boolean ?: false

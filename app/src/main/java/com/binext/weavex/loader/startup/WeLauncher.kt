@@ -1,5 +1,6 @@
 package com.binext.weavex.loader.startup
 
+import com.binext.weavex.ai.ReplyTasks
 import android.app.ActivityManager
 import android.content.Context
 import android.content.res.Resources
@@ -28,6 +29,11 @@ import com.binext.weavex.utils.invokeOriginal
 import com.binext.weavex.utils.reflection.int
 
 object WeLauncher {
+
+    // SharedPreferences 对监听器持弱引用，须由主进程保留实例。
+    private val accountListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == "login_weixin_username") ReplyTasks.cancel()
+    }
 
     fun init(context: Context) {
         WeLogger.d(TAG, "loading in process name=${TargetProcesses.currentName}, type=${TargetProcesses.currentType}")
@@ -89,6 +95,7 @@ object WeLauncher {
             val prefs =
                 context.getSharedPreferences("${PackageNames.WECHAT}_preferences", Context.MODE_PRIVATE)
             RuntimeConfig.mmPrefs = prefs
+            prefs.registerOnSharedPreferenceChangeListener(accountListener)
 
             // fix up Jetpack Compose
             // fuck you google

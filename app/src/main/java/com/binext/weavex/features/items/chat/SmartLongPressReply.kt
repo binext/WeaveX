@@ -1,5 +1,7 @@
 package com.binext.weavex.features.items.chat
 
+import com.binext.weavex.features.ai.AiConfig
+import com.binext.weavex.features.api.core.WeApi
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
@@ -106,7 +108,7 @@ object SmartLongPressReply : ClickableFeature(),
                 "智能回复",
                 SendIcon,
                 MaterialSymbols.Outlined.Send,
-                isSupported = { msgInfo -> msgInfo.type?.isText ?: false },
+                isSupported = { msgInfo -> AiConfig.isMasterEnabled && msgInfo.type?.isText == true },
                 multiSelect = WeChatMessageContextMenuApi.MultiSelectSupport.Unsupported,
             ) { view, _, msgInfo ->
                 startSmartReply(view.context, msgInfo)
@@ -117,6 +119,8 @@ object SmartLongPressReply : ClickableFeature(),
     // ── 长按入口：生成 → 展示备选 → 点击发送 ───────────────────────────────
 
     private fun startSmartReply(context: Context, msgInfo: MessageInfo) {
+        if (!AiConfig.isMasterEnabled) return
+        val account = WeApi.selfWxId.takeIf { it.isNotBlank() } ?: return
         showComposeDialog(context) {
             var loading by remember { mutableStateOf(true) }
             var error by remember { mutableStateOf<String?>(null) }
@@ -156,7 +160,8 @@ object SmartLongPressReply : ClickableFeature(),
                                             onDismiss()
                                             CoroutineScope(Dispatchers.IO).launch {
                                                 val sent = runCatching {
-                                                    WeMessageApi.sendText(msgInfo.talker, reply)
+                                                    AiConfig.isMasterEnabled && WeApi.selfWxId == account &&
+                                                        WeMessageApi.sendText(msgInfo.talker, reply)
                                                 }.getOrDefault(false)
                                                 showToastSuspend(context, if (sent) "已发送" else "发送失败!")
                                             }
@@ -185,6 +190,7 @@ object SmartLongPressReply : ClickableFeature(),
     private data class GenerateResult(val replies: List<String>, val error: String?)
 
     private fun generateReplies(text: String, talker: String): GenerateResult {
+        if (!AiConfig.isMasterEnabled) return GenerateResult(emptyList(), AiConfig.MASTER_DISABLED_MESSAGE)
         if (text.isBlank()) return GenerateResult(emptyList(), "消息内容为空")
 
         val requestUrl = normalizeApiUrl(apiUrl)
@@ -255,7 +261,7 @@ object SmartLongPressReply : ClickableFeature(),
                     }
                 },
                 onFailure = { e ->
-                    WeLogger.e(TAG, "smart reply via unified AI config failed: ${e.message}")
+                    WeLogger.e(TAG, "smart reply via unified AI config failed")
                     GenerateResult(
                         emptyList(),
                         (e.message ?: "请求失败") +
@@ -296,6 +302,7 @@ object SmartLongPressReply : ClickableFeature(),
         }
 
         return try {
+            if (!AiConfig.isMasterEnabled) return GenerateResult(emptyList(), AiConfig.MASTER_DISABLED_MESSAGE)
             val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
@@ -320,7 +327,7 @@ object SmartLongPressReply : ClickableFeature(),
             if (code !in 200..299) {
                 val server = extractServerError(body)
                 val detail = if (server != null) "；服务端: $server" else ""
-                WeLogger.e(TAG, "smart reply API returned $code on $requestUrl: $body")
+                WeLogger.e(TAG, "smart reply API returned $code")
                 return GenerateResult(emptyList(), "HTTP $code$detail\n调用地址: $requestUrl")
             }
             val parsed = parseReplies(body)
@@ -350,7 +357,7 @@ object SmartLongPressReply : ClickableFeature(),
             }
             contents.flatMap { parseReplyContent(it) }.distinct().take(count.coerceIn(1, 6))
         } catch (e: Exception) {
-            WeLogger.e(TAG, "failed to parse smart reply response", e)
+            WeLogger.e(TAG, "failed to parse smart reply response")
             emptyList()
         }
     }
@@ -404,7 +411,7 @@ object SmartLongPressReply : ClickableFeature(),
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             parseModelIds(body)
         } catch (e: Exception) {
-            WeLogger.e(TAG, "fetch models failed: $modelsUrl", e)
+            WeLogger.e(TAG, "fetch models failed")
             throw e
         } finally {
             connection.disconnect()
