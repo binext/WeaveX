@@ -2413,6 +2413,11 @@ internal object HchatConfigBackup {
         GroupNicknameColorSettings.PREFS_NAME
     ).distinct()
 
+    // 旧工具的配置文件也不能复制本机自动领取授权。
+    private fun localSwitch(name: String, key: String) = name == RedPacketSettings.PREFS_NAME &&
+        (key == RedPacketSettings.KEY_ENABLE ||
+            key == com.binext.weavex.features.items.payment.RedPacketSwitch.CONFIRMED)
+
     fun exportToUri(context: Context, uri: Uri): Int {
         return runCatching {
             val prefsJson = JSONObject()
@@ -2420,7 +2425,8 @@ internal object HchatConfigBackup {
             prefsNames.forEach { name ->
                 val sp = HchatStorage.preferences(context, name)
                 val entries = JSONObject()
-                sp.all.forEach { (key, value) ->
+                sp.all.forEach entry@{ (key, value) ->
+                    if (localSwitch(name, key)) return@entry
                     encodePreferenceValue(value)?.let { encoded ->
                         entries.put(key, encoded)
                         itemCount++
@@ -2456,10 +2462,13 @@ internal object HchatConfigBackup {
             var itemCount = 0
             prefsNames.forEach { name ->
                 val entries = prefsJson.optJSONObject(name) ?: return@forEach
-                val editor = HchatStorage.preferences(context, name).edit().clear()
+                val editor = HchatStorage.preferences(context, name).edit()
+                // 红包仅合并提供的字段，空备份不能抹掉本机模板和绑定。
+                if (name != RedPacketSettings.PREFS_NAME) editor.clear()
                 val keys = entries.keys()
                 while (keys.hasNext()) {
                     val key = keys.next()
+                    if (localSwitch(name, key)) continue
                     val encoded = entries.optJSONObject(key) ?: continue
                     if (decodePreferenceValue(editor, key, encoded)) {
                         itemCount++

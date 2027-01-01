@@ -1,66 +1,19 @@
 package com.binext.weavex.features.items.payment
 
-import com.binext.weavex.utils.strings.isGroupChatWxId
 import android.annotation.SuppressLint
-import android.content.ContentValues
 import android.content.Context
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import com.binext.weavex.ui.content.TextField
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.binext.weavex.utils.HostInfo
 import h.Hchat.hooks.items.payment.core.AutoRedPacketFeature
-import h.Hchat.hooks.items.payment.core.RedPacketSettings
-import h.Hchat.preferences.HchatStorage
 import h.Hchat.ui.SettingsUI
-import com.binext.weavex.activity.RedPacketStatsActivity
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.core.net.toUri
-import dev.ujhhgtg.reflekt.utils.createInstance
 import com.binext.weavex.dexkit.abc.IResolveDex
 import com.binext.weavex.dexkit.dsl.dexClass
 import com.binext.weavex.dexkit.dsl.dexMethod
 import com.binext.weavex.features.core.Feature
-import com.binext.weavex.features.api.core.WeDatabaseApi
-import com.binext.weavex.features.api.core.WeDatabaseListenerApi
-import com.binext.weavex.features.api.core.WeMessageApi
-import com.binext.weavex.features.api.core.models.MessageInfo
-import com.binext.weavex.features.api.core.models.MessageType
-import com.binext.weavex.features.api.net.WeNetSceneApi
 import com.binext.weavex.features.core.ClickableFeature
-import com.binext.weavex.features.items.payment.stats.RedPacketStatsManager
 import com.binext.weavex.preferences.WePrefs
-import com.binext.weavex.ui.content.AlertDialogContent
-import com.binext.weavex.ui.content.Button
-import com.binext.weavex.ui.content.ContactsSelector
-import com.binext.weavex.ui.content.DefaultColumn
-import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.utils.showComposeDialog
-import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
-import org.json.JSONObject
-import top.yukonga.miuix.kmp.basic.Card
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.concurrent.thread
-import kotlin.random.Random
 
 @SuppressLint("DiscouragedApi")
 @Feature(name = "自动抢红包", categories = ["红包与支付"], description = "监听消息并自动拆开红包")
@@ -141,29 +94,16 @@ object AutoOpenRedPackets : ClickableFeature(), IResolveDex {
         val isSelfSender: Boolean = false,
     )
 
-    override fun onEnable() {
-        // 抢红包执行统一交给模板引擎（h.Hchat 的 RedPacketHooker）：它支持多模板、
-        // 按群绑定、关键词、避让时段、通知/祝福/自动回复等完整能力，配置页就是他那一套。
-        // 这里不再注册旧的消息监听与网络回调，避免两套引擎同时抢同一个红包（重复请求、统计双记）。
-        // 本开关作为引擎总闸：开启时同步打开模板页里的「自动抢红包」。
-        runCatching {
-            HchatStorage.preferences(HostInfo.application, RedPacketSettings.PREFS_NAME)
-                .edit()
-                .putBoolean(RedPacketSettings.KEY_ENABLE, true)
-                .apply()
-        }.onFailure { WeLogger.e(TAG, "sync redpacket engine switch failed", it) }
-    }
+    // 启动和功能生命周期只回读。旧外层值不得写回引擎、覆盖用户的关闭操作。
+    internal override val savedSelection: Boolean
+        get() = runCatching {
+            RedPacketSwitch.enabled(RedPacketSwitch.preferences(HostInfo.application))
+        }.getOrDefault(false)
 
     override fun onDisable() {
         currentRedPacketMap.clear()
         processedSendIds.clear()
         retryCountMap.clear()
-        runCatching {
-            HchatStorage.preferences(HostInfo.application, RedPacketSettings.PREFS_NAME)
-                .edit()
-                .putBoolean(RedPacketSettings.KEY_ENABLE, false)
-                .apply()
-        }.onFailure { WeLogger.e(TAG, "sync redpacket engine switch failed", it) }
     }
 
     override fun onClick(context: ComponentActivity) {
@@ -178,23 +118,7 @@ object AutoOpenRedPackets : ClickableFeature(), IResolveDex {
     }
 
     override fun onBeforeToggle(newState: Boolean, context: Context): Boolean {
-        if (newState) {
-            showComposeDialog(context) {
-                AlertDialogContent(
-                    title = { Text(text = "警告") },
-                    text = { Text(text = "此功能可能导致账号异常, 确定要启用吗?") },
-                    confirmButton = {
-                        Button(onClick = {
-                            applyToggle(true)
-                            onDismiss()
-                        }) { Text("确定") }
-                    },
-                    dismissButton = { TextButton(onDismiss) { Text("取消") } }
-                )
-            }
-            return false
-        }
-
-        return true
+        RedPacketSwitch.request(context, newState)
+        return false
     }
 }
