@@ -130,22 +130,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.add
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.float
-import kotlinx.serialization.json.floatOrNull
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -295,13 +283,13 @@ fun SettingsPager(
             ) {
                 PrefArrow(
                     title = "导出配置",
-                    summary = "导出模块偏好、聊天分组和当前账号的对话归拢（含成员标识，不含头像）",
+                    summary = "导出偏好、分组和本账号归拢。含成员标识，不含接口密钥、地址和请求头",
                     icon = MaterialSymbols.Outlined.Upload,
                     onClick = { exportConfig(context) },
                 )
                 PrefArrow(
                     title = "导入配置",
-                    summary = "仅导入可信备份。同账号的对话归拢将整组替换",
+                    summary = "仅导入可信备份。保留本机连接及同 ID 档案，同账号归拢将整组替换",
                     icon = MaterialSymbols.Outlined.Download,
                     onClick = { importConfig(context) },
                 )
@@ -739,28 +727,7 @@ private fun exportConfig(context: Context) {
             }
             lifecycleScope.launch(Dispatchers.IO) {
                 runCatching {
-                    val preferences = buildJsonObject {
-                        for ((key, value) in WePrefs.default.getAll()) {
-                            if (isRetiredPluginPreference(key)) continue
-                            val typed = when (value) {
-                                is Boolean -> "bool" to JsonPrimitive(value)
-                                is Int -> "int" to JsonPrimitive(value)
-                                is Long -> "long" to JsonPrimitive(value)
-                                is Float -> "float" to JsonPrimitive(value)
-                                is String -> "string" to JsonPrimitive(value)
-                                is Set<*> -> "stringSet" to buildJsonArray {
-                                    value.forEach { add(it as String) }
-                                }
-                                is ByteArray -> "bytes" to JsonPrimitive(
-                                    android.util.Base64.encodeToString(value, android.util.Base64.NO_WRAP))
-                                else -> continue // 不导出任意 Java 序列化对象。
-                            }
-                            put(key, buildJsonObject {
-                                put("type", typed.first)
-                                put("value", typed.second)
-                            })
-                        }
-                    }
+                    val preferences = BackupPreferences.encode(WePrefs.default.getAll())
                     val folders = ConversationAggregation.exportFolderBackup()
                     val exportJson = DefaultJson.encodeToString(buildJsonObject {
                         put("project", "WeaveX")
@@ -773,13 +740,12 @@ private fun exportConfig(context: Context) {
                             put("conversationGroups", DefaultJson.parseToJsonElement(groupsFile.readText()))
                         }
                     })
-                    requireNotNull(contentResolver.openOutputStream(uri, "w")).use { fos ->
+                    requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { fos ->
                         fos.writer().use { it.write(exportJson) }
                     }
                     folders != null
                 }.onFailure {
-                    showToastSuspend("导出失败：${it.message ?: "未知错误"}")
-                    WeLogger.e("WePrefs", "failed to export", it)
+                    showToastSuspend("导出失败，请检查配置格式和文件写入权限")
                 }.onSuccess { showToastSuspend(if (it) "导出成功" else "账号未就绪，导出未包含对话归拢") }
                 withContext(Dispatchers.Main) { finish() }
             }
@@ -804,13 +770,6 @@ private suspend fun Context.confirmFolderSql(): Boolean = withContext(Dispatcher
     }
 }
 
-// 旧备份可能包含已经退役的功能。只跳过这些键，保留其余设置与本地文件。
-internal fun isRetiredPluginPreference(key: String): Boolean =
-    key == "脚本引擎 (Python)" || key == "脚本引擎 (Java)" ||
-        key.startsWith("python.plugin.") || key == "python.trust_warning.accepted" ||
-        key == "python_editor_soft_wrap" || key.startsWith("script_plugin_") ||
-        key.startsWith("Hchat_script_plugin_")
-
 private fun importConfig(context: Context) {
     TransparentActivity.launch(context) {
         val importLauncher = registerForActivityResult(
@@ -832,23 +791,7 @@ private fun importConfig(context: Context) {
                     }
                     // 先校验全部内容，再写入；不允许备份指定任意文件路径。
                     val original = requireNotNull(backup["preferences"]).jsonObject
-                    val values = original.filterNot { isRetiredPluginPreference(it.key) }.mapValues { (key, element) ->
-                        require(key.isNotBlank() && !key.endsWith(com.binext.weavex.preferences.MmkvPrefsImpl.TYPE_SUFFIX))
-                        val entry = element.jsonObject
-                        val value = requireNotNull(entry["value"])
-                        when (entry["type"]?.jsonPrimitive?.content) {
-                            "bool" -> value.jsonPrimitive.boolean
-                            "int" -> value.jsonPrimitive.int
-                            "long" -> value.jsonPrimitive.long
-                            "float" -> value.jsonPrimitive.float.also { require(it.isFinite()) }
-                            "string" -> value.jsonPrimitive.also { require(it.isString) }.content
-                            "stringSet" -> (value as JsonArray).mapTo(HashSet()) {
-                                it.jsonPrimitive.also { item -> require(item.isString) }.content
-                            }
-                            "bytes" -> android.util.Base64.decode(value.jsonPrimitive.content, android.util.Base64.NO_WRAP)
-                            else -> error("不支持的配置类型")
-                        }
-                    }
+                    val values = BackupPreferences.decode(original, com.binext.weavex.preferences.MmkvPrefsImpl.TYPE_SUFFIX)
                     val groups = backup["conversationGroups"]?.let {
                         DefaultJson.decodeFromString<List<com.binext.weavex.features.items.chat.ConversationGrouping.ChatGroup>>(it.toString())
                         it.toString()
@@ -856,20 +799,29 @@ private fun importConfig(context: Context) {
                     val folderResult = backup["conversationAggregation"]?.let {
                         ConversationAggregation.restoreFolderBackup(it) { confirmFolderSql() }
                     } ?: "备份未包含对话归拢"
-                    for ((key, value) in values) {
-                        WePrefs.default.putObject(key, value)
+                    val prefs = WePrefs.default
+                    val restored = BackupPreferences.restore(values, prefs::getObject) { key, value ->
+                        prefs.putObject(key, value)
                     }
-                    if (groups != null) {
+                    val groupResult = if (groups == null) "未含聊天分组" else runCatching {
                         val target = KnownPaths.moduleData / "conversation_groups.json"
-                        target.parent?.toFile()?.mkdirs()
-                        target.writeText(groups)
-                    }
+                        val directory = java.nio.file.Files.createDirectories(target.parent)
+                        val temp = java.nio.file.Files.createTempFile(directory, "groups-", ".tmp")
+                        try {
+                            temp.writeText(groups)
+                            java.nio.file.Files.move(temp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        } finally {
+                            java.nio.file.Files.deleteIfExists(temp)
+                        }
+                        "聊天分组已恢复"
+                    }.getOrElse { "聊天分组写入失败" }
                     val skipped = original.size - values.size
-                    if (skipped > 0) "$folderResult，已跳过 $skipped 项退役插件设置" else folderResult
+                    "偏好已核对 $restored 项，失败 ${values.size - restored} 项，保护或跳过 $skipped 项。$groupResult。$folderResult。请重启微信"
                 }.onFailure {
-                    showToastSuspend("导入失败：${it.message ?: "未知错误"}")
-                    WeLogger.e("WePrefs", "failed to import", it)
-                }.onSuccess { showToastSuspend("导入成功，$it。请重启微信") }
+                    // JSON 解析异常可能附带原文，不能写到日志或提示中。
+                    showToastSuspend("导入失败，未写入偏好和聊天分组。请检查备份格式、账号和归拢配置")
+                }.onSuccess { showToastSuspend(it) }
                 withContext(Dispatchers.Main) { finish() }
             }
         }
