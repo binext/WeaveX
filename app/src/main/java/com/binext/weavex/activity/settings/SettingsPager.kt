@@ -741,6 +741,7 @@ private fun exportConfig(context: Context) {
                 runCatching {
                     val preferences = buildJsonObject {
                         for ((key, value) in WePrefs.default.getAll()) {
+                            if (isRetiredPluginPreference(key)) continue
                             val typed = when (value) {
                                 is Boolean -> "bool" to JsonPrimitive(value)
                                 is Int -> "int" to JsonPrimitive(value)
@@ -803,6 +804,13 @@ private suspend fun Context.confirmFolderSql(): Boolean = withContext(Dispatcher
     }
 }
 
+// 旧备份可能包含已经退役的功能。只跳过这些键，保留其余设置与本地文件。
+internal fun isRetiredPluginPreference(key: String): Boolean =
+    key == "脚本引擎 (Python)" || key == "脚本引擎 (Java)" ||
+        key.startsWith("python.plugin.") || key == "python.trust_warning.accepted" ||
+        key == "python_editor_soft_wrap" || key.startsWith("script_plugin_") ||
+        key.startsWith("Hchat_script_plugin_")
+
 private fun importConfig(context: Context) {
     TransparentActivity.launch(context) {
         val importLauncher = registerForActivityResult(
@@ -823,7 +831,8 @@ private fun importConfig(context: Context) {
                         "仅支持 WeaveX v1 配置备份"
                     }
                     // 先校验全部内容，再写入；不允许备份指定任意文件路径。
-                    val values = requireNotNull(backup["preferences"]).jsonObject.mapValues { (key, element) ->
+                    val original = requireNotNull(backup["preferences"]).jsonObject
+                    val values = original.filterNot { isRetiredPluginPreference(it.key) }.mapValues { (key, element) ->
                         require(key.isNotBlank() && !key.endsWith(com.binext.weavex.preferences.MmkvPrefsImpl.TYPE_SUFFIX))
                         val entry = element.jsonObject
                         val value = requireNotNull(entry["value"])
@@ -855,7 +864,8 @@ private fun importConfig(context: Context) {
                         target.parent?.toFile()?.mkdirs()
                         target.writeText(groups)
                     }
-                    folderResult
+                    val skipped = original.size - values.size
+                    if (skipped > 0) "$folderResult，已跳过 $skipped 项退役插件设置" else folderResult
                 }.onFailure {
                     showToastSuspend("导入失败：${it.message ?: "未知错误"}")
                     WeLogger.e("WePrefs", "failed to import", it)

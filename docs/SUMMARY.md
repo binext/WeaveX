@@ -231,8 +231,3 @@
 ## 密友功能
 
 * [分类概览](features/contacts/hidden-features.md)
-
-## 脚本（Java）
-
-* [分类概览](features/scripting_java/README.md)
-* [Java 脚本 API](script-api.md)

@@ -184,9 +184,9 @@ object WeDatabaseApi : ApiFeature(), IResolveDex {
         return scale
     }
 
-    // ==== 供 h.Hchat 脚本子系统兜底使用 ====
+    // ==== 供共享数据库 API 兜底使用 ====
     // Hchat 侧在微信 8.0.79 上 resolveDatabaseApi() 解析不到 CoreStorage / SqliteDB wrapper，
-    // 导致脚本数据库、消息变更监听整体不可用。这里复用 WCX 侧已验证的解析结果作为兜底。
+    // 导致数据库、消息变更监听整体不可用。这里复用 WCX 侧已验证的解析结果作为兜底。
 
     /** 已初始化的 SQLiteDatabase；未就绪返回 null。 */
     @JvmStatic

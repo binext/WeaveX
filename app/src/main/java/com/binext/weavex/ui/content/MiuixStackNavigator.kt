@@ -146,7 +146,7 @@ fun <T : Any> MiuixStackNavigator(
     PredictiveBackHandler(enabled = stack.size > 1 && !animating) { events ->
         try {
             events.collect { e -> p.snapTo(e.progress) }
-            // 覆盖层（脚本设置浮层等）开着时，本次返回只用于关闭它，不弹栈。
+            // 覆盖层（功能设置浮层等）开着时，本次返回只用于关闭它，不弹栈。
             if (interceptBack()) {
                 p.animateTo(0f, spec)
                 return@PredictiveBackHandler

@@ -10,4 +10,3 @@
 - [常见问题](https://github.com/binext/WeaveX/blob/master/docs/faq.md)
 - [问题反馈](https://github.com/binext/WeaveX/blob/master/docs/bug-report-guide.md)
 - [建议反馈](https://github.com/binext/WeaveX/blob/master/docs/feature-request-guide.md)
-- [脚本 API](https://github.com/binext/WeaveX/blob/master/docs/script-api.md)

@@ -196,7 +196,7 @@ private fun SettingsRoot(onFinish: () -> Unit) {
     }
 
     // 全局返回链（用户要求：任何子页面按返回都逐级回退，而不是直接退到微信主界面）：
-    // 1) Hchat 脚本设置浮层开着 → 先关浮层；
+    // 1) Hchat 功能设置浮层开着 → 先关浮层；
     // 2) 停在子页面（分类详情/自检/日志等）→ 逐级 pop；
     // 3) 已在主页 → 交给 MainPagerScreen 内层的 BackHandler（先回 pager 第 0 页再退出）。
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -224,7 +224,7 @@ private fun SettingsRoot(onFinish: () -> Unit) {
     MiuixStackNavigator(
         stack = stack,
         onExitRoot = onFinish,
-        // 覆盖层（Hchat 脚本设置浮层等）优先消费本次返回：只关浮层，不弹栈。
+        // 覆盖层（Hchat 功能设置浮层等）优先消费本次返回：只关浮层，不弹栈。
         interceptBack = {
             runCatching { h.Hchat.ui.miuix.MiuixSettingsPage.closeIfOpen(rootActivity) }
                 .getOrDefault(false)
@@ -308,7 +308,7 @@ private fun MainPagerScreen(
     // 返回键兜底：任意 Tab/单页模式都先回到主页（第 0 页），已在主页才退出设置。
     // 之前没有这层处理，按返回会直接 finish 掉代理 Activity，用户看到的是「退回微信主界面」。
     androidx.activity.compose.BackHandler(enabled = backEnabled) {
-        // Hchat 脚本设置浮层打开时，先关浮层（不依赖 Xposed 对模块 Activity 的 back hook）。
+        // Hchat 功能设置浮层打开时，先关浮层（不依赖 Xposed 对模块 Activity 的 back hook）。
         if (runCatching { h.Hchat.ui.miuix.MiuixSettingsPage.closeIfOpen(context) }.getOrDefault(false)) {
             return@BackHandler
         }
@@ -353,7 +353,6 @@ private fun MainPagerScreen(
                     },
                     onOpenLogs = onOpenLogs,
                     onOpenSettings = onOpenSettings,
-                    onOpenScript = { h.Hchat.ui.miuix.MiuixSettingsPage.showScriptPlugin(context) },
                 )
             } else {
                 HorizontalPager(
@@ -373,7 +372,6 @@ private fun MainPagerScreen(
                             },
                             onOpenLogs = { scope.launch { pagerState.animateScrollToPage(2) } },
                             onOpenSettings = { scope.launch { pagerState.animateScrollToPage(3) } },
-                            onOpenScript = { h.Hchat.ui.miuix.MiuixSettingsPage.showScriptPlugin(context) },
                         )
                         1 -> FeaturesPager(onOpenCategory = onOpenCategory, backEnabled = backEnabled && pagerState.currentPage == 1)
                         2 -> LogsPager()
@@ -486,7 +484,6 @@ fun MiuixListScaffold(
     // 关闭后顶栏使用不透明底色、列表不再注册为模糊源，用于规避特定页面（内容为单个超高 item）
     // 在滚动时 backdrop 采样越界导致的顶部灰块。
     blurTopBar: Boolean = true,
-    // 内容左右内边距。脚本 Tab 内嵌 Hchat 内容（其 SettingsCard 自带 12dp），此处传 0 避免双重内边距。
     horizontalPadding: Dp = 12.dp,
     // 展开态显示在左上角的大标题与其下方副标题：默认大标题 = title、无副标题。
     // 上滑时大标题与副标题一起收起，title 淡入顶栏中间；下滑再展开（「功能」「主页」同一套行为）。
