@@ -43,5 +43,29 @@ fun main() {
     check(runCatching { policy.encode(mapOf(policy.PROFILES to "broken")) }.isFailure)
     check(runCatching { policy.decode(policy.encode(mapOf("x-reserved" to true)), "-reserved") }.isFailure)
     check(runCatching { policy.mergeProfiles("bad", incoming) }.isFailure)
+    // 1.2.0 的中文开关键保留原值和缺省状态，三次导入不得产生新 ID 键或串写另一个存储。
+    val choices = mapOf("防撤回" to true, "主页会话隐藏" to false, "屏蔽铃声" to false,
+        "chat_summary_count" to 100, "chat_summary_prompt" to "样本")
+    val old = buildJsonObject {
+        policy.encode(choices).forEach { (key, value) -> put(key, value) }
+        for (key in listOf("script_plugin_run_on_start", "script_plugin_item_test", "脚本引擎 (Python)",
+            "Hchat_script_plugin_market", "python.plugin.sample", "自动抢红包", "AI 自动回复（独立接口）")) {
+            put(key, buildJsonObject { put("type", "bool"); put("value", true) })
+        }
+    }
+    val imported = policy.decode(old, "-reserved")
+    check(imported == choices)
+    val main = mutableMapOf<String, Any>("防撤回" to false, "主页会话隐藏" to true)
+    val clone = main.toMutableMap()
+    repeat(3) {
+        check(policy.restore(imported, main::get) { key, value -> main[key] = value } == choices.size)
+        check(main == choices && "通讯录隐藏" !in main)
+        check(clone == mapOf("防撤回" to false, "主页会话隐藏" to true))
+    }
+    val restored = policy.restore(imported, clone::get) { key, value ->
+        if (key == "主页会话隐藏") error("synthetic write failure")
+        clone[key] = value
+    }
+    check(restored == choices.size - 1 && clone["主页会话隐藏"] == true && clone["屏蔽铃声"] == false)
     println("BackupPreferences OK")
 }
