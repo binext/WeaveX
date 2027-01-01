@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.binext.weavex.ui.style.WxPalette
-import com.binext.weavex.ui.utils.theme.ColorosCards
 
 /** 统一设置输入框；保留原生编辑状态、选区、IME 和键盘行为。 */
 @Composable
@@ -289,7 +288,7 @@ fun Switch(
     colors: SwitchColors = SwitchDefaults.colors(),
     interactionSource: MutableInteractionSource? = null,
 ) {
-    ColorosCards.Switch(
+    androidx.compose.material3.Switch(
         checked = checked,
         // null 必须原样透传：material3 只有收到 null 才把 Switch 当作「不可切换」，
         // 点击会穿透给外层行的 clickable。若在这里写成 { onCheckedChange?.invoke(it) }，

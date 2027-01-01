@@ -81,14 +81,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.binext.weavex.features.hchat.HchatBootstrap
-import h.Hchat.hooks.items.script.ScriptPluginSettings
-import h.Hchat.hooks.items.script.ScriptPluginRuntime
-import h.Hchat.hooks.items.script.ScriptPluginManager
 
 /**
  * 模块自检（最外层 / 全量）：把整个模块的公共依赖逐项扫描出来；「一键修复」= 体检 → 修复 → 复检 → 前后对比。
  *
- * 覆盖：各功能分类启用概况 / 微信公共 API 层（含完整性自检）/ 脚本运行时全链路 /
+ * 覆盖：各功能分类启用概况 / 微信公共 API 层（含完整性自检）/ 共享服务 /
  * Hook 安装任务逐项 / 关键类锚点 / 隐藏联系人状态。
  *
  * 每一项都可点开：弹出「状态 + 含义 + 恢复建议」，可修复的项还带一个**动作按钮**
@@ -743,7 +740,7 @@ private fun moduleHealthSteps(context: Context): List<HealthStep> = listOf(
     HealthStep("功能清单与分类启用概况") { featureOverview() },
     // 用户要的「真实质检」：不看开关开没开，看开了之后到底有没有生效
     HealthStep("功能回执") { featureReceiptSection() },
-    HealthStep("脚本子系统") { scriptSubsystemSection(context) },
+    HealthStep("共享服务") { sharedApiSection() },
     HealthStep("关键类锚点") { anchors() },
     HealthStep("DexKit 锚点") { dexAnchorSection() },
     HealthStep("锚点影响分析") { anchorImpactSection() },
@@ -811,7 +808,7 @@ private fun lastExitItems(context: Context): List<HealthItem> {
     return out
 }
 
-/** 「一键修复」动作：脚本子系统下线后只剩微信数据库一项可自愈，这里给出真实结论。 */
+/** 「一键修复」动作：目前只有微信数据库一项可自愈，这里给出真实结论。 */
 private fun repairAction(context: Context): Pair<String, () -> String> =
     "重新检测" to {
         runCatching {
@@ -979,7 +976,7 @@ private fun anchors(): List<HealthItem> = listOf(
     ),
     anchorItem(
         "wcdb SQLiteDatabase", "com.tencent.wcdb.database.SQLiteDatabase",
-        listOf("微信数据库 API(脚本/密友/会话归拢的公共底座)", "数据库监听服务"),
+        listOf("微信数据库 API(密友/会话归拢的公共底座)", "数据库监听服务"),
     ),
     anchorItem(
         "wcdb compat SQLiteDatabase", "com.tencent.wcdb.compat.SQLiteDatabase",
@@ -1286,92 +1283,16 @@ private fun conflictSection(context: Context): List<HealthItem> {
     return out
 }
 
-/** 脚本子系统（Hchat 回归）：引导/设置页注册/总开关/目录/插件加载状态/公共 API，逐项实测。 */
-private fun scriptSubsystemSection(context: Context): List<HealthItem> {
-    val section = "脚本子系统"
+private fun sharedApiSection(): List<HealthItem> {
+    val section = "共享服务"
     val out = mutableListOf<HealthItem>()
 
     val bootstrapped = runCatching { HchatBootstrap.bootstrapped }.getOrDefault(false)
     out += HealthItem(
         "Hchat 引导", section, if (bootstrapped) "已完成" else "未完成", bootstrapped,
-        if (bootstrapped) "WechatApiFeature 与 ScriptPluginFeature 均已安装，脚本运行时可用。"
-        else "脚本子系统引导未完成：微信重启后约 10 秒会在后台自动重试；多次失败请把日志发给开发者（tag: WeaveX:HchatBootstrap）。",
+        if (bootstrapped) "共享服务初始化已结束，各项 API 状态见下方。"
+        else "共享服务尚未完成初始化，请稍后重新检查。",
     )
-
-    val providerReady = runCatching {
-        h.Hchat.ui.UIRegistry.get().getAllProviders().any { it.featureId() == "script_plugin" }
-    }.getOrDefault(false)
-    out += HealthItem(
-        "脚本设置页注册", section, if (providerReady) "已注册" else "未注册", providerReady,
-        if (providerReady) "脚本内容页（总开关/本地插件/在线市场/管理器）可正常打开。"
-        else "设置 provider 未注册 → 主页点「脚本插件」会没有反应。请重启微信让引导重跑，仍不行请导出日志。",
-    )
-
-    val globalEnabled = runCatching {
-        h.Hchat.preferences.HchatStorage.preferences(context, ScriptPluginSettings.PREFS_NAME)
-            .getBoolean(ScriptPluginSettings.KEY_ENABLE, ScriptPluginSettings.DEFAULT_ENABLE)
-    }.getOrDefault(false)
-    out += HealthItem(
-        "脚本总开关", section, if (globalEnabled) "开启" else "关闭", true,
-        if (globalEnabled) "已开启，启用中的插件会随微信启动自动加载。"
-        else "总开关关闭：所有脚本插件都不会加载。",
-        actionLabel = if (globalEnabled) null else "开启",
-        action = if (globalEnabled) null else {
-            {
-                runCatching { ScriptPluginRuntime.setGlobalEnabled(context, true) }
-                "脚本总开关已开启；到「脚本插件」内容页逐个启用插件。"
-            }
-        },
-        inactive = !globalEnabled,
-    )
-
-    val dirInfo = runCatching {
-        val dir = ScriptPluginRuntime.scriptDir(context)
-        Triple(dir.absolutePath, dir.isDirectory, dir.isDirectory && dir.canWrite())
-    }.getOrElse { e -> Triple("读取失败: ${e.message}", false, false) }
-    out += HealthItem(
-        "脚本目录", section,
-        if (dirInfo.second) if (dirInfo.third) "可写" else "不可写" else "缺失",
-        dirInfo.second && dirInfo.third,
-        "路径：${dirInfo.first}\n目录缺失或不可写时插件无法加载；可在「脚本插件 → 插件目录」查看同一信息。",
-    )
-
-    val plugins = runCatching { ScriptPluginManager.listForDisplay(context) }.getOrDefault(emptyList())
-    out += HealthItem(
-        "已装插件", section, "${plugins.size} 个", true,
-        if (plugins.isEmpty())
-            "脚本目录里还没有插件。把插件文件夹放进脚本目录后，在「脚本插件 → 本地插件管理」里刷新。"
-        else
-            plugins.joinToString("\n") { mp ->
-                val v = mp.plugin.version
-                "· " + (mp.plugin.displayName?.takeIf { it.isNotBlank() } ?: mp.plugin.name) + (if (v.isNotBlank()) "  v$v" else "")
-            },
-        inactive = plugins.isEmpty(),
-    )
-
-    if (plugins.isNotEmpty() && globalEnabled) {
-        val states = plugins.map { mp ->
-            val snap = runCatching { ScriptPluginRuntime.pluginRuntimeSnapshot(mp.plugin.id) }.getOrNull()
-            val enabled = runCatching { ScriptPluginRuntime.isPluginEnabled(context, mp.plugin.id) }.getOrDefault(false)
-            Triple(mp.plugin.id, enabled, snap)
-        }
-        val loadedCount = states.count { it.third?.loaded == true }
-        val allDisabled = states.all { !it.second }
-        out += HealthItem(
-            "插件加载状态", section, "$loadedCount/${states.size} 已加载",
-            states.all { !it.second || (it.third?.loaded == true) },
-            states.joinToString("\n") { (id, enabled, snap) ->
-                val st = when {
-                    !enabled -> "未启用"
-                    snap == null -> "状态读取失败"
-                    snap.loaded -> "已加载（运行中）"
-                    else -> "已启用但未加载——可能加载时抛错，看日志 tag: Hchat:ScriptPlugin"
-                }
-                "· $id：$st"
-            } + (if (allDisabled) "\n\n还没有任何插件被启用；启用后这里应变为「已加载」。" else ""),
-            inactive = allDisabled,
-        )
-    }
 
     val apis = runCatching {
         listOf(
@@ -1382,9 +1303,9 @@ private fun scriptSubsystemSection(context: Context): List<HealthItem> {
     }.getOrDefault(listOf("读取失败" to false))
     val okApis = apis.count { it.second }
     out += HealthItem(
-        "脚本公共 API", section, "$okApis/${apis.size} 就绪", okApis == apis.size,
+        "微信共享 API", section, "$okApis/${apis.size} 就绪", okApis == apis.size,
         apis.joinToString("\n") { (name, ok) -> (if (ok) "✅ " else "❌ ") + name } +
-            (if (okApis < apis.size) "\n\n公共 API 未就绪：依赖它的脚本能力（发消息/联系人/数据库读写）会失败。" else ""),
+            (if (okApis < apis.size) "\n\n公共 API 未就绪：部分联系人、消息和群监控功能可能不可用。" else ""),
     )
     return out
 }
@@ -1437,7 +1358,7 @@ private fun hiddenContactsSection(): List<HealthItem> {
 /**
  * 一键修复（模块自检）：修复前体检 → 对症修复 → 复检 → 前后对比。
  *
- * 与脚本页保持一致：不输出一份「永远全绿」的修复记录，而是给出真实结论——
+ * 不输出一份「永远全绿」的修复记录，而是给出真实结论——
  * 修复前几项异常、修复后几项异常、哪些已解决、哪些仍然需要处理。
  */
 private fun moduleRepairSteps(context: Context): List<HealthStep> {

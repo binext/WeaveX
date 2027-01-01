@@ -301,38 +301,6 @@
     <string name="settings_section_update">更新</string>
     <string name="settings_check_update_title">检查更新</string>
     <string name="settings_check_update_summary">立即检查模块是否有新版本并自动下载</string>
-    <string name="settings_extensions_title">扩展包</string>
-    <string name="settings_extensions_summary">管理可下载的扩展包</string>
-    <string name="extensions_screen_title">扩展包</string>
-    <string name="extensions_pack_script_deps_name">Java 脚本依赖</string>
-    <string name="extensions_pack_script_deps_desc">供 Java 脚本引擎使用的未混淆 fastjson2 与 okhttp DEX</string>
-    <string name="extensions_pack_cloudflared_name">Cloudflared</string>
-    <string name="extensions_pack_cloudflared_desc">已读追踪内置服务器模式的 Cloudflare Tunnel 桥接库</string>
-    <string name="extensions_pack_archlinux_name">Arch Linux ARM64</string>
-    <string name="extensions_pack_archlinux_desc">用于本地 WeAgent Linux 环境的根文件系统和 PRoot 启动器</string>
-    <string name="extensions_pack_llama_native_name">本地推理引擎</string>
-    <string name="extensions_pack_llama_native_desc">内置本地 LLM 提供方的 llama.cpp 推理运行时（CPU/Vulkan/OpenCL）</string>
-    <string name="extensions_pack_qwen_model_name">Qwen3.8-4B Distill (Q4_K_M)</string>
-    <string name="extensions_pack_qwen_model_desc">本地 LLM 模型权重（约 2.8 GB），从 Hugging Face 下载。需先安装本地推理引擎。</string>
-    <string name="extensions_pack_downloading">正在下载…</string>
-    <string name="extensions_pack_installed_version">已安装: %1$s</string>
-    <string name="extensions_pack_state_not_installed">未安装</string>
-    <string name="extensions_pack_state_update_available">可更新: %1$s → %2$s</string>
-    <string name="extensions_pack_state_failed">失败: %1$s</string>
-    <string name="extensions_pack_download">下载</string>
-    <string name="extensions_pack_update">更新</string>
-    <string name="extensions_pack_retry">重试</string>
-    <string name="extensions_pack_cancel">取消下载</string>
-    <string name="extensions_pack_delete">删除</string>
-    <string name="extensions_pack_delete_confirm_title">删除扩展包？</string>
-    <string name="extensions_pack_delete_confirm_msg">删除后需重新下载，对应功能才能再次使用。</string>
-    <string name="extensions_pack_in_use">使用中；重启微信后方可删除</string>
-    <string name="extensions_pack_verifying">校验中…</string>
-    <string name="extensions_pack_suggest_title">安装 %1$s？</string>
-    <string name="extensions_pack_suggest_msg">该功能建议安装 %1$s 扩展包，现在安装吗？</string>
-    <string name="extensions_pack_required_title">需要 %1$s</string>
-    <string name="extensions_pack_required_msg">该功能需要 %1$s 扩展包，现在安装吗？</string>
-    <string name="extensions_pack_action_install">安装</string>
     <string name="settings_section_about">关于</string>
     <string name="settings_version_title">版本</string>
     <string name="settings_build_commit_time_title">构建提交时间</string>
@@ -478,7 +446,6 @@
     <string name="feature_category_miniapps_title">小程序</string>
     <string name="feature_category_profile_title">个人资料</string>
     <string name="feature_category_debug_title">调试</string>
-    <string name="feature_category_scripting_java_title">脚本 (Java)</string>
     <string name="feature_category_batch_title">批量操作</string>
     <string name="feature_category_home_screen_menu_title">首页右上角菜单</string>
     <string name="feature_category_api_title">API</string>
@@ -829,14 +796,6 @@
     <string name="feature_set_profile_nickname_description">通过发包来更灵活的设置微信昵称</string>
     <string name="feature_upload_transparent_avatars_name">上传透明头像</string>
     <string name="feature_upload_transparent_avatars_description">头像上传时使用 PNG 格式保持透明</string>
-    <string name="feature_bypass_scripts_drm_name">绕过部分脚本验证</string>
-    <string name="feature_bypass_scripts_drm_description">尝试绕过轩心云脚本的抓包检测 &amp; 授权验证 &amp; 云黑检测\n没关系的, 你们继续圈你们的钱, 我继续写我的代码, 不喜欢就受着</string>
-    <string name="feature_decompile_bean_shell_snapshot_name">反编译 BeanShell 快照</string>
-    <string name="feature_decompile_bean_shell_snapshot_description">不知道这是干啥的就别管了</string>
-    <string name="feature_java_hook_api_name">脚本 Hook 服务</string>
-    <string name="feature_java_hook_api_description">提供 BeanShell 脚本可用的 Xposed Hook 能力</string>
-    <string name="feature_java_scripting_hook_name">脚本引擎 (Java)</string>
-    <string name="feature_java_scripting_hook_description">执行 Java 脚本</string>
     <string name="feature_disable_comment_size_limit_name">禁用评论长度限制</string>
     <string name="feature_disable_comment_size_limit_description">禁用视频号发送评论的字数行数限制 (不保证有效, 云端可能有二次限制)</string>
     <string name="feature_download_media_name">下载媒体</string>
@@ -3452,7 +3411,7 @@
     <string name="voip_virtual_video_orientation_auto">自动</string>
     <string name="voip_virtual_video_orientation_portrait">竖屏</string>
     <string name="voip_virtual_video_orientation_landscape">横屏</string>
-    <!-- Task 5 group 4: debug, entertain, notifications, scripting, and system -->
+    <!-- Task 5 group 4: debug, entertain, notifications and system -->
     <string name="debug_copied">已复制</string>
     <string name="debug_crash_copy_full_log">复制完整日志</string>
     <string name="debug_crash_exception_information">异常信息</string>
@@ -3531,14 +3490,6 @@
     <string name="clear_profile_details_server_response_code">服务器返回码：%1$s</string>
     <string name="clear_profile_details_send_failure">发送失败</string>
     <string name="clear_profile_details_send_failure_details">类型：%1$s，代码：%2$s，消息：%3$s</string>
-    <string name="java_scripts_dialog_title">Java 脚本</string>
-    <string name="java_scripts_empty">暂无脚本</string>
-    <string name="java_script_status_enabled">已启用</string>
-    <string name="java_script_status_disabled">已禁用</string>
-    <string name="java_script_version">版本 %1$s</string>
-    <string name="java_script_author">作者 %1$s</string>
-    <string name="java_script_unnamed">未命名</string>
-    <string name="java_script_notification_channel">脚本：%1$s</string>
     <string name="notifications_action_mark_read">标为已读</string>
     <string name="notifications_action_reply">回复</string>
     <string name="notifications_reply_hint">输入回复内容…</string>
@@ -3618,10 +3569,6 @@
     <!-- Non-Compose and injected-host messages -->
     <string name="noncompose_features_loaded">WeKit 加载成功！</string>
     <string name="noncompose_restarting_host">正在重启…</string>
-    <string name="noncompose_bsh_saved">已保存到 %1$s</string>
-    <string name="noncompose_bsh_empty_result">错误：反编译结果为空。</string>
-    <string name="noncompose_bsh_error">错误：%1$s</string>
-    <string name="noncompose_bsh_selection_cancelled">已取消选择文件。</string>
     <string name="noncompose_update_download_title">WeKit 更新</string>
     <string name="noncompose_update_downloading">正在下载更新…</string>
     <string name="noncompose_moments_thumbnail_warning">警告：正在使用缩略图。建议先查看一次图片以下载原图。</string>

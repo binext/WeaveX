@@ -148,11 +148,11 @@ object ExitReasonRecorder {
         return when (data.reason) {
             REASON_LOW_MEMORY ->
                 "结论：微信是被系统按内存不足回收的（不是崩溃、也不是模块主动杀进程）。\n" +
-                    "方向：模块侧的常驻内存（dex 解析、Hook、脚本运行时）会让微信更容易被选中回收。"
+                    "方向：模块侧的常驻内存（dex 解析、Hook）会让微信更容易被选中回收。"
             REASON_CRASH ->
                 "结论：微信发生了 Java 崩溃。可到「日志 → 崩溃日志」查看具体堆栈。"
             REASON_CRASH_NATIVE ->
-                "结论：微信发生了原生层崩溃（native/SIGSEGV）。常见于 dex 解析库、脚本引擎等 native 组件。" +
+                "结论：微信发生了原生层崩溃（native/SIGSEGV）。常见于 dex 解析库等 native 组件。" +
                     "若稳定复现，需要定位到具体 .so。"
             REASON_ANR ->
                 "结论：微信主线程阻塞被系统判为无响应后结束。方向：检查主线程上是否有耗时操作。"

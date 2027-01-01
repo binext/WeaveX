@@ -34,7 +34,7 @@ import com.binext.weavex.ui.style.WxPalette
 /**
  * 模块自检页用的三个小组件。
  *
- * 原先直接复用 `h.Hchat.ui.miuix` 里的同名实现；脚本子系统整体下线后其源码一并删除，
+ * 原先直接复用 `h.Hchat.ui.miuix` 里的同名实现；现由自检页独立维护，
  * 这里按原视觉重写成自包含版本（同包 internal，仅自检页使用）。
  */
 
@@ -96,7 +96,7 @@ internal fun InsetDivider(start: Dp = 16.dp) {
 /**
  * 模块自检页的页面骨架（顶栏 + 内容）。
  *
- * 原实现来自 `h.Hchat.ui.miuix.PageScaffold`，脚本子系统下线后改为自包含版本：
+ * 原实现来自 `h.Hchat.ui.miuix.PageScaffold`，改为自包含版本：
  * 保留「返回 + 标题」顶栏与内容区，不再依赖 Hchat 的大标题折叠逻辑。
  */
 @Composable

@@ -26,7 +26,7 @@ WeaveX 是由 [BiNExt](https://github.com/binext) 独立维护的 Android 微信
 | 媒体与文件 | 自动查看原图、实况照片、图片与视频预览、语音、表情、文件管理 |
 | 联系人与群聊 | 联系人管理、群成员变化提醒、群聊备注优先显示 |
 | 通知与效率 | 通知增强、消息语音播报、通知免打扰、批量操作 |
-| 扩展与诊断 | 脚本插件、模块自检、运行日志、适配信息管理 |
+| 模块诊断 | 模块自检、运行日志、适配信息管理 |
 
 更多功能请查阅 [完整功能目录](docs/SUMMARY.md)。具体功能是否可用取决于微信版本、系统环境及模块配置。
 
@@ -59,7 +59,7 @@ WeaveX 是由 [BiNExt](https://github.com/binext) 独立维护的 Android 微信
 
 - [快速开始与兼容性](docs/getting-started.md) · [安装指南](docs/installation.md)
 - [配置指南](docs/configuration.md) · [模块设置说明](docs/module-settings.md)
-- [完整功能目录](docs/SUMMARY.md) · [脚本 API](docs/script-api.md)
+- [完整功能目录](docs/SUMMARY.md)
 - [1.2.0 更新说明](docs/releases/1.2.0.md)
 - [常见问题](docs/faq.md) · [问题反馈指南](docs/bug-report-guide.md) · [建议反馈指南](docs/feature-request-guide.md)
 

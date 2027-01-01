@@ -312,7 +312,7 @@ object CrashInfoCollector {
     }
 
     private val MODULE_FRAME_PREFIXES = arrayOf(
-        "com.binext.weavex", "h.Hchat", "me.hd.wauxv", "bsh.", "org.luckypray.dexkit",
+        "com.binext.weavex", "h.Hchat", "org.luckypray.dexkit",
     )
 
     /** 沿 cause 链收集异常（最多 16 层，防自引用死循环）。 */
@@ -375,7 +375,7 @@ object CrashInfoCollector {
             hasModuleFrame -> CrashClass(
                 code = "MODULE",
                 title = "调用栈包含模块代码，属模块相关问题",
-                reason = "崩溃调用栈出现 com.binext.weavex / h.Hchat / 脚本运行时等模块包名。",
+                reason = "崩溃调用栈出现 com.binext.weavex / h.Hchat 等模块包名。",
                 advice = "请把完整日志反馈给维护者。",
             )
 

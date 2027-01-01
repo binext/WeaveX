@@ -1,4 +1,4 @@
-package h.Hchat.hooks.items.script
+package h.Hchat.hooks.items.autoreply
 
 import android.content.ContentValues
 import h.Hchat.event.Events
@@ -11,7 +11,7 @@ import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
-object ScriptNewFriendHook {
+object NewFriendHook {
     private const val DEDUP_WINDOW_MS = 3000L
     private const val VERIFY_ALIAS_WINDOW_MS = 10 * 60 * 1000L
     private const val MAX_RECENT_EVENTS = 1024
@@ -31,19 +31,20 @@ object ScriptNewFriendHook {
         if (observeApi != null && observeApi.isAvailable()) {
             runCatching { observeApi.install() }
             observeApi.subscribe { message ->
-                handleMessage(ScriptMessageBean(message))
+                handleMessage(message.type.takeIf { it > 0 }, message.content.orEmpty(),
+                    message.xml.orEmpty(), message.msgSource.orEmpty(), message.sender.orEmpty())
             }
         } else {
             context.eventBus().subscribe(Events.MessageReceived::class.java) { event ->
-                handleMessage(ScriptMessageBean(event))
+                handleMessage(event.msgType?.toIntOrNull(), event.content.orEmpty(),
+                    event.xml.orEmpty(), event.msgSource.orEmpty(), event.sender.orEmpty())
             }
         }
         installed = true
         return true
     }
 
-    fun handleMessage(message: ScriptMessageBean) {
-        val event = parseNewFriend(message) ?: return
+    private fun deliver(event: NewFriendEvent) {
         val now = System.currentTimeMillis()
         cleanup(now)
         registerVerifyAlias(event, now)
@@ -53,7 +54,6 @@ object ScriptNewFriendHook {
         recentEvents[key] = now
         trimCaches()
         dispatchNative(event)
-        ScriptPluginRuntime.dispatchOnNewFriend(event.wxid, event.ticket, event.scene)
     }
 
     fun resolveVerifyUsername(wxid: String?, ticket: String?, scene: Int): String {
@@ -123,16 +123,7 @@ object ScriptNewFriendHook {
                 contentValueString(values, "scene_id")
             )
         ) ?: return
-        val now = System.currentTimeMillis()
-        cleanup(now)
-        registerVerifyAlias(event, now)
-        val key = dedupKey(event)
-        val previous = recentEvents[key]
-        if (previous != null && now - previous < DEDUP_WINDOW_MS) return
-        recentEvents[key] = now
-        trimCaches()
-        dispatchNative(event)
-        ScriptPluginRuntime.dispatchOnNewFriend(event.wxid, event.ticket, event.scene)
+        deliver(event)
     }
 
     fun subscribe(listener: (NewFriendEvent) -> Unit): NativeSubscription {
@@ -140,12 +131,8 @@ object ScriptNewFriendHook {
         return NativeSubscription(listener)
     }
 
-    private fun parseNewFriend(message: ScriptMessageBean): NewFriendEvent? {
-        val type = message.getMsgType().toIntOrNull()
+    private fun handleMessage(type: Int?, content: String, xml: String, source: String, sender: String) {
         val raw = buildString {
-            val content = message.getContent()
-            val xml = message.getXml()
-            val source = message.getMsgSource()
             if (content.isNotBlank()) append(content)
             if (xml.isNotBlank() && xml != content) {
                 append('\n')
@@ -156,12 +143,13 @@ object ScriptNewFriendHook {
                 append(source)
             }
         }
-        return parseNewFriend(
+        val event = parseNewFriend(
             raw = raw,
             type = type,
-            fallbackSender = message.getSender(),
+            fallbackSender = sender,
             trustedSource = false
-        )
+        ) ?: return
+        deliver(event)
     }
 
     private fun parseNewFriend(
