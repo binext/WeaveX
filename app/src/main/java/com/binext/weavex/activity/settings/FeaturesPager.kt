@@ -16,7 +16,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import com.composables.icons.materialsymbols.outlined.Format_list_bulleted
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +62,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import com.binext.weavex.ui.style.SectionLabel
 import com.composables.icons.materialsymbols.outlined.Category
 import com.binext.weavex.features.core.ClickableFeature
 import com.composables.icons.materialsymbols.outlined.Settings
@@ -87,22 +94,13 @@ internal val CATEGORY_COLORS = listOf(
 )
 
 @Composable
-fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true) {
+fun FeaturesPager(onOpenCategory: (String, String?) -> Unit, backEnabled: Boolean = true) {
     val queryState = rememberTextFieldState()
     val query = queryState.text.toString()
     val searching = query.isNotBlank()
 
     val searchGroups = rememberFeatureSearchGroups(query)
-    val switchStates = remember { mutableStateMapOf<String, Boolean>() }
-
-    // 每个分类的启用概况（已启用 / 总数），用于分类卡片副标题
-    val categoryStat = remember {
-        FEATURE_CATEGORIES.associate { entry ->
-            val all = VisibleHookItems
-                .filter { entry.first in it.categories && it.unavailableReason == null }
-            entry.first to (all.count { WePrefs.getBoolOrFalse(it.name) } to all.size)
-        }
-    }
+    val stats = LocalFeatureStatistics.current
 
     // A back press while searching clears the query first (after the IME's own
     // back has dismissed the keyboard) rather than exiting the module settings.
@@ -122,8 +120,8 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
 
         if (!searching) {
             item {
-                val total = VisibleHookItems.size
-                val enabled = VisibleHookItems.count { WePrefs.getBoolOrFalse(it.name) }
+                val total = stats.all.size
+                val enabled = stats.enabled.size
                 val ratio = if (total > 0) enabled.toFloat() / total else 0f
                 Column(modifier = Modifier.padding(top = 10.dp)) {
                     SoftCard(contentPadding = 16, glow = true) {
@@ -178,7 +176,7 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
         }
 
         if (searching) {
-            featureSearchResults(searchGroups, switchStates, onOpenCategory)
+            featureSearchResults(searchGroups, query, stats.checked, onOpenCategory)
         } else {
             // 分类列表：一张白卡内多行 + 细分隔线（iOS 分组列表）
             item {
@@ -193,7 +191,7 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
                 ) {
                     FEATURE_CATEGORIES.forEachIndexed { index, entry ->
                         val name = entry.first
-                        val stat = categoryStat[name]
+                        val stat = stats.counts[name]
                         val enabledCount = stat?.first ?: 0
                         val totalCount = stat?.second ?: 0
                         CategoryRow(
@@ -209,7 +207,7 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
                                 if (totalCount > 0) enabledCount.toFloat() / totalCount else 0f,
                                 durationMs = 600 + index * 60,
                             ),
-                            onClick = { onOpenCategory(name) },
+                            onClick = { onOpenCategory(name, null) },
                         )
                         if (index != FEATURE_CATEGORIES.lastIndex) SoftDivider()
                     }
@@ -300,44 +298,41 @@ private fun CategoryRow(
 @Composable
 fun CategoryDetailScreen(
     categoryName: String,
+    target: String?,
     onBack: () -> Unit,
     onOpenHiddenContactsDiagnostics: () -> Unit,
 ) {
-    val registeredItems = remember(categoryName) {
-        // 当前微信版本已不支持的功能不进列表（隐藏，而不是显示「失效」）
-        VisibleHookItems
-            .filter { categoryName in it.categories && it.unavailableReason == null }
+    val stats = LocalFeatureStatistics.current
+    val registeredItems = remember(categoryName, stats.available) {
+        stats.available.filter { categoryName in it.categories }
     }
-    val items = remember(categoryName, registeredItems) {
-        FeatureDisplayOrder.sort(categoryName, registeredItems)
+    val sections = remember(categoryName, registeredItems) {
+        FeatureDisplayOrder.sections(categoryName, registeredItems)
     }
-    val switchStates = remember(categoryName) {
-        mutableStateMapOf<String, Boolean>().apply {
-            items.forEach { put(it.name, WePrefs.getBoolOrFalse(it.name)) }
-        }
-    }
-
+    val items = remember(sections) { sections.flatMap { it.items } }
     val isMasterSwitchCategory = categoryName == SwitchFeature.CATEGORY_WITH_MASTER_SWITCH
-    var masterEnabled by remember(categoryName) {
-        mutableStateOf(Preferences.hiddenContactsMasterEnabled)
+    val offsets = remember(sections, isMasterSwitchCategory) {
+        sectionOffsets(sections, isMasterSwitchCategory)
     }
-
-    // 开关一律以运行时真值为准（读 item.isEnabled），避免配置/状态不同步导致「显示开了其实没开」。
-    fun syncFromRuntime() {
-        items.forEach { switchStates[it.name] = (it as? SwitchFeature)?.isEnabled == true }
+    val start = remember(target, sections) {
+        sections.indices.firstNotNullOfOrNull { i ->
+            val row = sections[i].items.indexOfFirst { it.name == target }
+            if (row < 0) null else offsets[i] + 1 + row
+        } ?: 0
     }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = start)
+    val scope = rememberCoroutineScope()
 
     // 总开关：切换后立即对该分类下所有开关生效（各功能自身开关状态保留）。
     fun applyMasterSwitch(next: Boolean) {
-        masterEnabled = next
         Preferences.hiddenContactsMasterEnabled = next
         registeredItems.filterIsInstance<SwitchFeature>().forEach { feature ->
             feature.isEnabled = next && WePrefs.getBoolOrFalse(feature.name)
         }
-        syncFromRuntime()
+        refreshFeatureStatistics()
     }
 
-    val enabledCount = items.count { (it as? SwitchFeature)?.isEnabled == true }
+    val enabledCount = stats.counts[categoryName]?.first ?: 0
     val accent = CATEGORY_COLORS[
         (FEATURE_CATEGORIES.indexOfFirst { it.first == categoryName }.takeIf { it >= 0 } ?: 0) % CATEGORY_COLORS.size
     ]
@@ -347,8 +342,44 @@ fun CategoryDetailScreen(
         largeTitle = categoryName,
         subtitle = if (items.isEmpty()) "本分类暂无功能" else "$enabledCount/${items.size} 已启用",
         onBack = onBack,
+        actions = {
+            if (sections.size >= 5 && items.size >= 20) {
+                Box {
+                    var expanded by remember { mutableStateOf(false) }
+                    IconButton(onClick = { expanded = true }) {
+                        Icon(MaterialSymbols.Outlined.Format_list_bulleted, contentDescription = "定位分组", tint = accent)
+                    }
+                    DropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false },
+                        modifier = Modifier.heightIn(max = 360.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = WxPalette.cardBackground(),
+                    ) {
+                        val current = if (!list.canScrollForward && list.canScrollBackward) sections.lastIndex
+                            else offsets.indexOfLast { it <= list.firstVisibleItemIndex }.coerceAtLeast(0)
+                        sections.forEachIndexed { index, section ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = section.title,
+                                        color = if (index == current) accent else WxPalette.textPrimary(),
+                                        fontWeight = if (index == current) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                },
+                                onClick = {
+                                    expanded = false
+                                    scope.launch { list.scrollToItem(offsets[index]) }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
     ) { _ ->
         LazyColumn(
+            state = list,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = CONTENT_BOTTOM_INSET),
         ) {
@@ -429,7 +460,7 @@ fun CategoryDetailScreen(
                                 )
                             }
                             Spacer(Modifier.width(10.dp))
-                            Switch(checked = masterEnabled, onCheckedChange = ::applyMasterSwitch)
+                            Switch(checked = stats.masterEnabled, onCheckedChange = ::applyMasterSwitch)
                         }
                     }
                 }
@@ -467,24 +498,27 @@ fun CategoryDetailScreen(
                 return@LazyColumn
             }
 
-            item {
-                SectionLabel("功能", modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 6.dp))
-            }
-
-            // 功能列表：每行一个 Lazy item（真正虚拟化）+ 稳定 key。
-            // 之前把整段列表塞在一个 item 里，进入「聊天」这种几十项的分类要一次性组合全部行
-            // （每行都注册开关回调、读配置、画 squircle 卡片），上下滑动明显掉帧。
-            itemsIndexed(items, key = { _, feature -> feature.name }) { index, feature ->
-                Column(modifier = Modifier.groupedCardItem(index, items.size)) {
-                    CatRow(
-                        item = feature,
-                        checked = switchStates[feature.name] ?: ((feature as? SwitchFeature)?.isEnabled == true),
-                        onCheckedChange = { switchStates[feature.name] = it },
-                    )
-                    if (index != items.lastIndex) {
-                        SoftDivider(modifier = Modifier.padding(start = 14.dp))
-                    } else {
-                        Spacer(Modifier.height(4.dp))
+            // 每行独立虚拟化，组内索引只用于圆角和分隔线。
+            sections.forEach { section ->
+                if (sections.size > 1) {
+                    item(key = "section:${section.title}") {
+                        Text(
+                            text = section.title,
+                            modifier = Modifier.padding(start = 14.dp, top = 16.dp, bottom = 8.dp),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = WxPalette.textSecondary(),
+                        )
+                    }
+                } else {
+                    item { Spacer(Modifier.height(16.dp)) }
+                }
+                itemsIndexed(section.items, key = { _, feature -> feature.name }) { index, feature ->
+                    Column(modifier = Modifier.groupedCardItem(index, section.items.size)) {
+                        CatRow(feature, feature.name in stats.checked)
+                        if (index != section.items.lastIndex) {
+                            SoftDivider(modifier = Modifier.padding(start = 14.dp))
+                        }
                     }
                 }
             }
@@ -499,16 +533,30 @@ fun CategoryDetailScreen(
     }
 }
 
-/**
- * 分类详情页的紧凑功能行（自绘，替代 miuix BasicComponent/SwitchPreference 的高行）：
- * 标题 + 描述两行内完成，开关右贴齐；带配置面板的功能显示齿轮图标。
- * 开关逻辑与 SettingsActivity.FeatureRow 完全一致（unavailable 拦截 / onBeforeToggle / ClickableFeature）。
- */
+// 概览占一行，密友分类另有总开关和诊断两行，每组标题或占位各占一行。
+internal fun sectionOffsets(sections: List<FeatureDisplayOrder.Section>, master: Boolean): List<Int> =
+    sections.runningFold(if (master) 3 else 1) { offset, section ->
+        offset + 1 + section.items.size
+    }.dropLast(1)
+
 @Composable
-private fun CatRow(
+private fun highlighted(value: String, term: String) = buildAnnotatedString {
+    append(value)
+    if (term.isEmpty()) return@buildAnnotatedString
+    val style = SpanStyle(color = MiuixTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+    var start = value.indexOf(term, ignoreCase = true)
+    while (start >= 0) {
+        addStyle(style, start, start + term.length)
+        start = value.indexOf(term, start + term.length, ignoreCase = true)
+    }
+}
+
+// 分类与搜索共用功能行，普通开关在搜索结果中仍可整行点击。
+@Composable
+internal fun CatRow(
     item: com.binext.weavex.features.core.BaseFeature,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    query: String = "",
 ) {
     val context = LocalComponentActivity.current
     val configKey = item.name
@@ -516,15 +564,15 @@ private fun CatRow(
     // 非 SwitchFeature：纯信息行（API 服务/常驻项），无开关
     if (item !is com.binext.weavex.features.core.SwitchFeature) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
-            Text(
-                text = item.name,
+            androidx.compose.material3.Text(
+                text = highlighted(item.name, query),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WxPalette.textPrimary(),
             )
             if (item.description.isNotBlank()) {
-                Text(
-                    text = item.description,
+                androidx.compose.material3.Text(
+                    text = highlighted(item.description, query),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = WxPalette.textSecondary(),
@@ -535,7 +583,7 @@ private fun CatRow(
     }
 
     androidx.compose.runtime.DisposableEffect(configKey) {
-        item.setToggleCompletionCallback { onCheckedChange(item.isEnabled) }
+        item.setToggleCompletionCallback { refreshFeatureStatistics() }
         onDispose { }
     }
 
@@ -548,8 +596,9 @@ private fun CatRow(
         }
         if (item.onBeforeToggle(requested, context)) {
             com.binext.weavex.preferences.WePrefs.putBool(configKey, requested)
-            item.isEnabled = requested
-            onCheckedChange(requested)
+            item.isEnabled = requested && (SwitchFeature.CATEGORY_WITH_MASTER_SWITCH !in item.categories ||
+                Preferences.hiddenContactsMasterEnabled)
+            refreshFeatureStatistics()
         }
     }
 
@@ -560,6 +609,8 @@ private fun CatRow(
                 if (item is ClickableFeature) {
                     runCatching { item.onClick(context) }
                         .onFailure { com.binext.weavex.utils.WeLogger.e("CatRow", "onClick failed: ${item.name}", it) }
+                } else if (query.isNotEmpty()) {
+                    toggle(!checked)
                 }
             }
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -567,8 +618,8 @@ private fun CatRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = item.name,
+                androidx.compose.material3.Text(
+                    text = highlighted(item.name, query),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WxPalette.textPrimary(),
@@ -584,8 +635,8 @@ private fun CatRow(
                 }
             }
             if (item.description.isNotBlank()) {
-                Text(
-                    text = item.description,
+                androidx.compose.material3.Text(
+                    text = highlighted(item.description, query),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = WxPalette.textSecondary(),

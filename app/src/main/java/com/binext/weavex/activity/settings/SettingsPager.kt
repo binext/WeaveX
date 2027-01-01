@@ -230,22 +230,6 @@ fun SettingsPager(
             }
         }
 
-        // 微信主题
-        item {
-            MiuixSmallTitle(text = "微信主题", modifier = Modifier.padding(top = 12.dp))
-            SoftCard(
-                contentPadding = 0,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                PrefArrow(
-                    title = "主题工坊",
-                    summary = "内置 6 款全局主题，全局沉浸壁纸（主页/通讯录/发现/我的 4 个界面，或全部界面）+ 对应气泡，支持透明度调节与备份恢复",
-                    icon = MaterialSymbols.Outlined.Palette,
-                    onClick = { com.binext.weavex.features.items.beautify.ThemeStore.onClick(context) },
-                )
-            }
-        }
-
         // 调试
         item {
             MiuixSmallTitle(text = "调试", modifier = Modifier.padding(top = 12.dp))

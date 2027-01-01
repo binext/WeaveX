@@ -82,7 +82,7 @@ import kotlin.io.path.name
 
 /**
  * 主题商店（v245 全新编写）：
- * - 入口：wcx 设置 → 设置 → 微信主题 → 主题商城
+ * - 入口：界面美化 → 主题商城
  * - 六款内置主题：Hello Kitty（花朵气泡）/ 小熊（miko 小狗边框气泡）/ 线条小狗（加油鸭鸭气泡）/
  *   吉伊卡哇（花朵气泡）/ 美食小狗（面包🍞气泡）/ 小兔子（猫咪气泡）
  * - 使用主题后全局沉浸式：状态栏/导航栏透明，壁纸悬浮层铺满全屏（含状态栏/导航栏区域），
@@ -721,7 +721,7 @@ object ThemeStore : ClickableFeature(), WeChatMessageViewApi.ICreateViewListener
     
 
     // ══════════════════════════════════════════════════════════
-    // 设置 UI：主题商城（入口：wcx 设置 → 设置 → 微信主题）
+    // 设置 UI：主题商城（入口：界面美化）
     // ══════════════════════════════════════════════════════════
     override fun onClick(context: ComponentActivity) {
         try {

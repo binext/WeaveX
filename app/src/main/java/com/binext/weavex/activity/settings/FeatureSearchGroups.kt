@@ -18,7 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.binext.weavex.features.core.BaseFeature
-import com.binext.weavex.features.core.SwitchFeature
+import com.binext.weavex.ui.style.RoundIconBox
 import com.binext.weavex.ui.style.WxPalette
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.outlined.Chevron_right
@@ -49,8 +49,9 @@ internal fun rememberFeatureSearchGroups(query: String): List<FeatureSearchGroup
 
 internal fun LazyListScope.featureSearchResults(
     groups: List<FeatureSearchGroup>,
-    checkedStates: MutableMap<String, Boolean>,
-    onOpenCategory: (String) -> Unit,
+    query: String,
+    checked: Set<String>,
+    onOpenCategory: (String, String?) -> Unit,
 ) {
     if (groups.isEmpty()) {
         item(key = "feature-search-empty") {
@@ -66,17 +67,27 @@ internal fun LazyListScope.featureSearchResults(
         item(key = "feature-search-group:$category") {
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .clickable(role = Role.Button) { onOpenCategory(category) }
+                    .clickable(role = Role.Button) { onOpenCategory(category, features.first().name) }
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val index = FEATURE_CATEGORIES.indexOfFirst { it.first == category }
+                val accent = CATEGORY_COLORS[index % CATEGORY_COLORS.size]
+                RoundIconBox(
+                    icon = FEATURE_CATEGORIES[index].second,
+                    tint = accent,
+                    background = accent.copy(alpha = 0.12f),
+                    size = 28,
+                    iconSize = 16,
+                )
                 Text(
                     text = category,
-                    modifier = Modifier.weight(1f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
                     color = WxPalette.textPrimary(),
                 )
+                Text("${features.size} 项", fontSize = 12.sp, color = WxPalette.textSecondary())
                 Icon(
                     imageVector = MaterialSymbols.Outlined.Chevron_right,
                     contentDescription = "打开$category",
@@ -87,11 +98,7 @@ internal fun LazyListScope.featureSearchResults(
         }
         itemsIndexed(features, key = { _, feature -> "feature-search-result:$category:${feature.name}" }) { index, feature ->
             Column(Modifier.groupedCardItem(index, features.size)) {
-                FeatureRow(
-                    item = feature,
-                    checked = checkedStates[feature.name] ?: ((feature as? SwitchFeature)?.isEnabled == true),
-                    onCheckedChange = { checkedStates[feature.name] = it },
-                )
+                CatRow(feature, feature.name in checked, query.trim())
             }
         }
     }
