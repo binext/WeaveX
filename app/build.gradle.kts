@@ -322,7 +322,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.savedstate:savedstate:1.2.1")
     implementation("io.github.billywei01:fastkv:3.0.1")
-    implementation("com.google.flatbuffers:flatbuffers-java:23.5.26")
+    implementation("com.google.flatbuffers:flatbuffers-java:25.2.10")
     implementation("dev.rikka.ndk.thirdparty:cxx:1.2.0")
     implementation("io.github.skylot:jadx-dex-input:1.5.5") {
         exclude(group = "com.google.guava", module = "guava")
