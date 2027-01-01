@@ -11,7 +11,7 @@ import com.binext.weavex.features.core.SwitchFeature
 
 @Feature(
     name = "移除群成员昵称控制字符",
-    categories = ["聊天"],
+    categories = ["群聊"],
     description = "自动移除群聊成员昵称中影响显示的 Unicode 控制字符"
 )
 object RemoveGroupMemberNicknameControlCharacters : SwitchFeature(),

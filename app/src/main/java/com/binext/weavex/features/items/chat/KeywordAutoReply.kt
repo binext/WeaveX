@@ -7,16 +7,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.binext.weavex.features.api.core.WeApi
 import com.binext.weavex.features.api.core.WeDatabaseApi
@@ -51,7 +53,6 @@ import com.binext.weavex.preferences.WePrefs.Companion.prefOption
 import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.ContactsSelector
 import com.binext.weavex.ui.content.Button
-import com.binext.weavex.ui.content.DefaultColumn
 import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showComposeDialog
 import com.binext.weavex.ui.utils.showSettingsDialog
@@ -59,7 +60,11 @@ import com.binext.weavex.utils.WeLogger
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.strings.isGroupChatWxId
 import com.composables.icons.materialsymbols.MaterialSymbols
-import com.composables.icons.materialsymbols.outlined.Delete
+import com.composables.icons.materialsymbols.outlined.Keyboard_arrow_up
+import com.composables.icons.materialsymbols.outlined.Keyboard_arrow_down
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -99,6 +104,7 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
     private var timeframeEnable by prefOption("kw_reply_timeframe_enable", false)
     private var timeframeStart by prefOption("kw_reply_timeframe_start", 8)
     private var timeframeEnd by prefOption("kw_reply_timeframe_end", 22)
+    private var whitelist by prefOption("kw_reply_whitelist_mode", false)
     private var excludeWxIds by prefOption("kw_reply_exclude", emptySet<String>())
     private var dailyMax by prefOption("kw_reply_daily_max", 0)
     private var onlyAtMe by prefOption("kw_reply_only_at", false)
@@ -146,7 +152,7 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
 
         if (ignoreSelf && msgInfo.isSelfSender) return
         if (!inTimeframe()) return
-        if (msgInfo.talker in excludeWxIds) return
+        if ((msgInfo.talker in excludeWxIds) != whitelist) return
         if (msgInfo.type?.isText != true) return
 
         val talker = msgInfo.talker
@@ -161,7 +167,7 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
             }
             val rules = getGroupRules()
             if (rules.isEmpty()) return
-            processRules(talker, content, rules)
+            processRules(talker, msgInfo.actualContent, rules)
         } else {
             if (!privateEnabled) return
             val rules = getPrivateRules()
@@ -228,6 +234,8 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
                     runCatching {
                         val waitSeconds = replyDelaySeconds.coerceIn(0, 600)
                         if (waitSeconds > 0) delay(waitSeconds * 1000L)
+                        if (!isActive || (talker in excludeWxIds) != whitelist ||
+                            !(if (talker.isGroupChatWxId) groupEnabled else privateEnabled)) return@launch
                         WeMessageApi.sendText(talker, rule.replyText)
                         WeLogger.i(TAG, "keyword reply sent to $talker")
                     }.onFailure { e ->
@@ -253,6 +261,7 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
             var localEnd by remember { mutableStateOf(timeframeEnd) }
             var localDailyMax by remember { mutableStateOf(dailyMax.toString()) }
             var localOnlyAt by remember { mutableStateOf(onlyAtMe) }
+            var allowOnly by remember { mutableStateOf(whitelist) }
             var localExclude by remember { mutableStateOf(excludeWxIds) }
             var contactList by remember { mutableStateOf<List<IWeContact>>(emptyList()) }
 
@@ -266,14 +275,34 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
                 }
             }
 
+            val settingsScroll = rememberScrollState()
             val privateRules = remember { mutableStateListOf<KeywordRule>().also { it.addAll(getPrivateRules()) } }
             val groupRules = remember { mutableStateListOf<KeywordRule>().also { it.addAll(getGroupRules()) } }
 
+            val density = LocalDensity.current
+            var parentSize by remember { mutableStateOf<DpSize?>(null) }
+
+            fun manage(title: String, target: MutableList<KeywordRule>) {
+                val size = parentSize ?: return
+                showSettingsDialog(context) {
+                    RulesEditor(title, target, size) { updated ->
+                        if (updated != null) {
+                            target.clear()
+                            target.addAll(updated)
+                        }
+                        onDismiss()
+                    }
+                }
+            }
+
             AlertDialogContent(
+                modifier = Modifier.onSizeChanged { size ->
+                    parentSize = with(density) { DpSize(size.width.toDp(), size.height.toDp()) }
+                },
                 title = { Text("关键词自动回复设置") },
                 text = {
                     Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState())
+                        modifier = Modifier.verticalScroll(settingsScroll)
                     ) {
                         Text("全局设置", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
 
@@ -310,6 +339,12 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
                         )
 
                         ListItem(
+                            modifier = Modifier.clickable { allowOnly = !allowOnly },
+                            headlineContent = { Text(if (allowOnly) "白名单模式" else "黑名单模式") },
+                            supportingContent = { Text(if (allowOnly) "仅回复选中会话，空名单不回复" else "黑名单内的会话不回复") },
+                            trailingContent = { Switch(checked = allowOnly, onCheckedChange = null) }
+                        )
+                        ListItem(
                             modifier = Modifier.clickable {
                                 // 有用户反馈点这里闪退：选择器依赖联系人全量数据 + 标签/分组，
                                 // 任何一处抛异常都不该把整个设置页带走。包住并给出可见提示，
@@ -317,7 +352,7 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
                                 runCatching {
                                     showComposeDialog(context) {
                                         ContactsSelector(
-                                            title = "排除会话（不自动回复）",
+                                            title = if (allowOnly) "白名单 · 仅回复选中会话" else "黑名单 · 排除选中会话",
                                             contacts = contactList,
                                             initialSelectedWxIds = localExclude,
                                             onDismiss = onDismiss,
@@ -328,11 +363,11 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
                                         )
                                     }
                                 }.onFailure {
-                                    WeLogger.e(TAG, "打开排除会话选择器失败", it)
-                                    showToast("打开排除会话失败：" + it.message)
+                                    WeLogger.e(TAG, "打开会话名单选择器失败", it)
+                                    showToast("打开会话名单失败：" + it.message)
                                 }
                             },
-                            headlineContent = { Text("排除会话") },
+                            headlineContent = { Text(if (allowOnly) "会话白名单" else "会话黑名单") },
                             supportingContent = {
                                 Text(if (localExclude.isEmpty()) "无" else "${localExclude.size} 个")
                             }
@@ -391,10 +426,9 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
                         )
 
                         if (localPrivateEnabled) {
-                            RulesEditor(
-                                rules = privateRules,
-                                onRulesChanged = { privateRules.clear(); privateRules.addAll(it) }
-                            )
+                            TextButton({ manage("私聊规则", privateRules) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("管理规则（${privateRules.size} 条）")
+                            }
                         }
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -411,10 +445,9 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
                         )
 
                         if (localGroupEnabled) {
-                            RulesEditor(
-                                rules = groupRules,
-                                onRulesChanged = { groupRules.clear(); groupRules.addAll(it) }
-                            )
+                            TextButton({ manage("群聊规则", groupRules) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("管理规则（${groupRules.size} 条）")
+                            }
                         }
                     }
                 },
@@ -433,6 +466,7 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
                         timeframeEnd = localEnd
                         dailyMax = localDailyMax.toIntOrNull()?.coerceIn(0, 999) ?: 0
                         onlyAtMe = localOnlyAt
+                        whitelist = allowOnly
                         excludeWxIds = localExclude
                         privateRulesJson = json.encodeToString(privateRules.toList())
                         groupRulesJson = json.encodeToString(groupRules.toList())
@@ -444,98 +478,171 @@ object KeywordAutoReply : ClickableFeature(), WeDatabaseListenerApi.IInsertListe
         }
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun RulesEditor(
-        rules: MutableList<KeywordRule>,
-        onRulesChanged: (List<KeywordRule>) -> Unit
+        title: String,
+        initial: List<KeywordRule>,
+        parentSize: DpSize,
+        close: (List<KeywordRule>?) -> Unit
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            rules.forEachIndexed { index, rule ->
-                var localKeywords by remember(rule) { mutableStateOf(rule.keywords.joinToString("\n")) }
-                var localReplyText by remember(rule) { mutableStateOf(rule.replyText) }
-                var localMatchMode by remember(rule) { mutableStateOf(rule.matchMode) }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("规则 ${index + 1}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        IconButton(onClick = {
-                            rules.removeAt(index)
-                            onRulesChanged(rules.toList())
-                        }) {
-                            Icon(
-                                imageVector = MaterialSymbols.Outlined.Delete,
-                                contentDescription = "删除规则"
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        MatchMode.values().forEach { mode ->
-                            FilterChip(
-                                selected = localMatchMode == mode.value,
-                                onClick = {
-                                    localMatchMode = mode.value
-                                    rules[index] = rule.copy(matchMode = localMatchMode)
-                                    onRulesChanged(rules.toList())
-                                },
-                                label = { Text(mode.description) }
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = localKeywords,
-                        onValueChange = { v ->
-                            localKeywords = v
-                            rules[index] = rule.copy(
-                                keywords = v.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                            )
-                            onRulesChanged(rules.toList())
-                        },
-                        label = { Text("关键词（每行一个）") },
-                        minLines = 2,
-                        maxLines = 5,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = localReplyText,
-                        onValueChange = { v ->
-                            localReplyText = v
-                            rules[index] = rule.copy(replyText = v)
-                            onRulesChanged(rules.toList())
-                        },
-                        label = { Text("回复文本（支持多行）") },
-                        minLines = 2,
-                        maxLines = 6,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                }
+        val rules = remember { mutableStateListOf<KeywordRule>().apply { addAll(initial) } }
+        val list = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        var search by remember { mutableStateOf("") }
+        var editing by remember { mutableStateOf<Int?>(null) }
+        val dialog = com.binext.weavex.ui.utils.LocalShowComposeDialogScope.current?.dialog
+        androidx.compose.runtime.DisposableEffect(dialog) {
+            dialog?.setOnKeyListener { _, key, event ->
+                if (key == android.view.KeyEvent.KEYCODE_BACK && editing != null) {
+                    if (event.action == android.view.KeyEvent.ACTION_UP) editing = null
+                    true
+                } else false
             }
-
-            Button(
-                onClick = {
-                    rules.add(KeywordRule())
-                    onRulesChanged(rules.toList())
-                },
-                modifier = Modifier.padding(horizontal = 12.dp)
-            ) {
-                Text("添加规则")
+            onDispose { dialog?.setOnKeyListener(null) }
+        }
+        var deleting by remember { mutableStateOf(false) }
+        var keywords by remember { mutableStateOf("") }
+        var reply by remember { mutableStateOf("") }
+        var mode by remember { mutableStateOf(0) }
+        val query = search.trim()
+        val hits = rules.indices.filter { n ->
+            query.isEmpty() || rules[n].replyText.contains(query, true) ||
+                rules[n].keywords.any { it.contains(query, true) }
+        }
+        fun open(index: Int) {
+            val rule = rules.getOrNull(index) ?: KeywordRule()
+            keywords = rule.keywords.joinToString("\n")
+            reply = rule.replyText
+            mode = rule.matchMode
+            deleting = false
+            editing = index
+        }
+        fun move(from: Int, to: Int) {
+            if (editing != null || query.isNotEmpty() || to !in rules.indices) return
+            rules.add(to, rules.removeAt(from))
+            val visible = list.layoutInfo.visibleItemsInfo
+            if (visible.none { it.index == to && it.offset >= 0 && it.offset + it.size <= list.layoutInfo.viewportEndOffset }) {
+                scope.launch { list.animateScrollToItem((to - 1).coerceAtLeast(0)) }
             }
         }
+        val adding = editing == rules.size
+        LaunchedEffect(editing) {
+            val index = editing
+            if (index != null) list.scrollToItem(if (adding) 0 else hits.indexOf(index).coerceAtLeast(0))
+        }
+        LaunchedEffect(query) {
+            if (editing == null && hits.isNotEmpty()) list.scrollToItem(0)
+        }
+
+        AlertDialogContent(
+            // 以父弹窗实际尺寸为上限，键盘弹出时优先压缩可滚动的列表。
+            modifier = Modifier.imePadding().sizeIn(
+                maxWidth = (parentSize.width - 16.dp).coerceAtLeast(0.dp),
+                maxHeight = (parentSize.height - 32.dp).coerceAtLeast(0.dp)
+            ),
+            fillHeight = true,
+            title = { Text("$title · ${rules.size} 条") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (editing == null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(search, { search = it }, modifier = Modifier.weight(1f),
+                                label = { Text("搜索关键词或回复") }, singleLine = true,
+                                trailingIcon = if (search.isEmpty()) null else {
+                                    { TextButton({ search = "" }) { Text("清空") } }
+                                })
+                            TextButton({ search = ""; open(rules.size) }) { Text("＋ 添加") }
+                        }
+                        Text(if (query.isEmpty()) "从上到下匹配，只回复第一条命中的规则" else "找到 ${hits.size} 条，清空搜索后可排序",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (hits.isEmpty() && !adding) item {
+                            Text(if (rules.isEmpty()) "点击添加，设置关键词和回复内容" else "没有匹配的规则")
+                        }
+                        items(hits.size + if (adding) 1 else 0) { pos ->
+                            val n = if (adding && pos == 0) rules.size else hits[if (adding) pos - 1 else pos]
+                            val expanded = editing == n
+                            Surface(shape = MaterialTheme.shapes.medium,
+                                color = if (expanded) MaterialTheme.colorScheme.secondaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerLow) {
+                                if (expanded) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(if (adding) "添加规则 · 排在末尾" else "编辑第 ${n + 1} 条规则",
+                                            style = MaterialTheme.typography.titleSmall)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            MatchMode.entries.forEach { option ->
+                                                FilterChip(selected = mode == option.value, onClick = { mode = option.value },
+                                                    label = { Text(option.description) })
+                                            }
+                                        }
+                                        OutlinedTextField(keywords, { keywords = it }, label = { Text("关键词（每行一个）") },
+                                            minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
+                                        OutlinedTextField(reply, { reply = it }, label = { Text("回复内容") },
+                                            minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
+                                        if (!adding) Row {
+                                            TextButton({
+                                                if (deleting) {
+                                                    rules.removeAt(n)
+                                                    editing = null
+                                                } else deleting = true
+                                            }) { Text(if (deleting) "确认删除" else "删除规则", color = MaterialTheme.colorScheme.error) }
+                                            if (deleting) TextButton({ deleting = false }) { Text("保留") }
+                                        }
+                                    }
+                                } else {
+                                    val rule = rules[n]
+                                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f).clickable(enabled = editing == null) { open(n) }.padding(4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("${n + 1} · " + if (rule.matchMode == 0) "精确匹配" else "包含关键词",
+                                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                                            Text(rule.keywords.joinToString("、"), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.titleSmall)
+                                            Text(rule.replyText, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        if (editing == null && query.isEmpty() && rules.size > 1) {
+                                            IconButton({ move(n, n - 1) }, enabled = n > 0) {
+                                                Icon(MaterialSymbols.Outlined.Keyboard_arrow_up, "上移第 ${n + 1} 条")
+                                            }
+                                            IconButton({ move(n, n + 1) }, enabled = n < rules.lastIndex) {
+                                                Icon(MaterialSymbols.Outlined.Keyboard_arrow_down, "下移第 ${n + 1} 条")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text("返回设置后点保存生效", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            dismissButton = {
+                TextButton({ if (editing == null) close(null) else editing = null }) {
+                    Text(if (editing == null) "放弃更改" else "取消编辑")
+                }
+            },
+            confirmButton = {
+                Button({
+                    val n = editing
+                    if (n == null) {
+                        close(rules.toList())
+                    } else {
+                        val words = keywords.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                        if (words.isEmpty() || reply.isBlank()) {
+                            showToast("请填写关键词和回复")
+                            return@Button
+                        }
+                        val value = KeywordRule(words, reply, mode)
+                        if (adding) rules.add(value) else rules[n] = value
+                        editing = null
+                        search = ""
+                        scope.launch { androidx.compose.runtime.withFrameNanos { }; list.scrollToItem(n) }
+                    }
+                }) { Text(if (editing == null) "完成" else if (adding) "添加规则" else "完成编辑") }
+            }
+        )
     }
 }

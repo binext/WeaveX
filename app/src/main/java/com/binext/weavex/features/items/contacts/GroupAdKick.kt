@@ -55,7 +55,7 @@ import org.json.JSONObject
  */
 @Feature(
     name = "群广告清理",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "识别链接/公众号/小程序/名片/文件/手机号/关键词等推广内容，先警告 N 次再本地屏蔽或移出群聊，支持逐群单独配置"
 )
 object GroupAdKick : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {

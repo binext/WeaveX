@@ -36,7 +36,7 @@ import kotlinx.coroutines.withContext
  */
 @Feature(
     name = "群活跃统计",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "统计群消息量、活跃成员、发言排行与进退群数量"
 )
 object GroupStats : ClickableFeature() {
@@ -167,10 +167,10 @@ object GroupStats : ClickableFeature() {
                 continue
             }
             val sender = if (m.isSend == 1) {
-                self ?: "我"
+                self?.takeIf { it.isNotBlank() } ?: "我"
             } else {
-                m.content.orEmpty().substringBefore(':', "").trim()
-                    .takeIf { it.startsWith("wxid_") } ?: continue
+                m.content.orEmpty().substringBefore(":\n", "").trim()
+                    .takeIf { it.isNotBlank() && it.none(Char::isWhitespace) } ?: continue
             }
             counter[sender] = (counter[sender] ?: 0) + 1
         }
@@ -184,7 +184,9 @@ object GroupStats : ClickableFeature() {
         sb.append("发言排行\n")
 
         counter.entries.sortedByDescending { it.value }.take(10).forEachIndexed { index, entry ->
-            val name = if (entry.key == self) "我" else names[entry.key] ?: entry.key
+            val name = if (entry.key == self || entry.key == "我") "我" else names[entry.key]?.takeIf { it.isNotBlank() && it != entry.key }
+                ?: runCatching { WeDatabaseApi.getDisplayName(entry.key) }.getOrNull()
+                    ?.takeIf { it.isNotBlank() && it != entry.key } ?: "未知成员（${entry.key.takeLast(4)}）"
             sb.append(index + 1).append(". ").append(name)
                 .append("  ").append(entry.value).append(" 条\n")
         }

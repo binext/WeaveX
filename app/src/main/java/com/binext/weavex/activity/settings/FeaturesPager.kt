@@ -16,7 +16,29 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.composables.icons.materialsymbols.outlined.Check
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import com.composables.icons.materialsymbols.outlined.Format_list_bulleted
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,21 +49,12 @@ import com.composables.icons.materialsymbols.outlined.Arrow_back
 import com.composables.icons.materialsymbols.outlined.Close
 import com.composables.icons.materialsymbols.outlined.Search
 import com.binext.weavex.features.core.SwitchFeature
-import com.binext.weavex.features.items.easter_egg.AprilFools
-import com.binext.weavex.features.items.easter_egg.isAprilFools
 import com.binext.weavex.preferences.WePrefs
-import com.binext.weavex.utils.android.showToastSuspend
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import com.binext.weavex.ui.content.SearchField
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.time.LocalDate
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +76,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import com.binext.weavex.ui.style.SectionLabel
 import com.composables.icons.materialsymbols.outlined.Category
 import com.binext.weavex.features.core.ClickableFeature
 import com.composables.icons.materialsymbols.outlined.Settings
@@ -96,24 +108,13 @@ internal val CATEGORY_COLORS = listOf(
 )
 
 @Composable
-fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true) {
-    val showAprilFools = remember { LocalDate.now().isAprilFools }
-
+fun FeaturesPager(onOpenCategory: (String, String?) -> Unit, backEnabled: Boolean = true) {
     val queryState = rememberTextFieldState()
     val query = queryState.text.toString()
     val searching = query.isNotBlank()
 
     val searchGroups = rememberFeatureSearchGroups(query)
-    val switchStates = remember { mutableStateMapOf<String, Boolean>() }
-
-    // 每个分类的启用概况（已启用 / 总数），用于分类卡片副标题
-    val categoryStat = remember {
-        FEATURE_CATEGORIES.associate { entry ->
-            val all = VisibleHookItems
-                .filter { entry.first in it.categories && it.unavailableReason == null }
-            entry.first to (all.count { WePrefs.getBoolOrFalse(it.name) } to all.size)
-        }
-    }
+    val stats = LocalFeatureStatistics.current
 
     // A back press while searching clears the query first (after the IME's own
     // back has dismissed the keyboard) rather than exiting the module settings.
@@ -133,8 +134,8 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
 
         if (!searching) {
             item {
-                val total = VisibleHookItems.size
-                val enabled = VisibleHookItems.count { WePrefs.getBoolOrFalse(it.name) }
+                val total = stats.all.size
+                val enabled = stats.enabled.size
                 val ratio = if (total > 0) enabled.toFloat() / total else 0f
                 Column(modifier = Modifier.padding(top = 10.dp)) {
                     SoftCard(contentPadding = 16, glow = true) {
@@ -189,27 +190,8 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
         }
 
         if (searching) {
-            featureSearchResults(searchGroups, switchStates, onOpenCategory)
+            featureSearchResults(searchGroups, query, stats.checked, onOpenCategory)
         } else {
-            if (showAprilFools) {
-                item {
-                    Card(
-                        modifier = Modifier
-                            .padding(top = 12.dp)
-                            .fillMaxWidth()
-                    ) {
-                        ArrowPreference(
-                            title = "🏳",
-                            summary = "投降喵投降喵",
-                            onClick = {
-                                WePrefs.putBool(AprilFools.KEY_SURRENDER, true)
-                                CoroutineScope(Dispatchers.Main).launch { showToastSuspend("重启生效") }
-                            },
-                        )
-                    }
-                }
-            }
-
             // 分类列表：一张白卡内多行 + 细分隔线（iOS 分组列表）
             item {
                 val shape = RoundedCornerShape(WxPalette.CardRadius)
@@ -223,7 +205,7 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
                 ) {
                     FEATURE_CATEGORIES.forEachIndexed { index, entry ->
                         val name = entry.first
-                        val stat = categoryStat[name]
+                        val stat = stats.counts[name]
                         val enabledCount = stat?.first ?: 0
                         val totalCount = stat?.second ?: 0
                         CategoryRow(
@@ -239,7 +221,7 @@ fun FeaturesPager(onOpenCategory: (String) -> Unit, backEnabled: Boolean = true)
                                 if (totalCount > 0) enabledCount.toFloat() / totalCount else 0f,
                                 durationMs = 600 + index * 60,
                             ),
-                            onClick = { onOpenCategory(name) },
+                            onClick = { onOpenCategory(name, null) },
                         )
                         if (index != FEATURE_CATEGORIES.lastIndex) SoftDivider()
                     }
@@ -330,52 +312,75 @@ private fun CategoryRow(
 @Composable
 fun CategoryDetailScreen(
     categoryName: String,
+    target: String?,
     onBack: () -> Unit,
     onOpenHiddenContactsDiagnostics: () -> Unit,
 ) {
-    val items = remember(categoryName) {
-        // 当前微信版本已不支持的功能不进列表（隐藏，而不是显示「失效」）
-        VisibleHookItems
-            .filter { categoryName in it.categories && it.unavailableReason == null }
+    val stats = LocalFeatureStatistics.current
+    val registeredItems = remember(categoryName, stats.available) {
+        stats.available.filter { categoryName in it.categories }
     }
-    val switchStates = remember(categoryName) {
-        mutableStateMapOf<String, Boolean>().apply {
-            items.forEach { put(it.name, WePrefs.getBoolOrFalse(it.name)) }
-        }
+    val sections = remember(categoryName, registeredItems) {
+        FeatureDisplayOrder.sections(categoryName, registeredItems)
     }
-
+    val items = remember(sections) { sections.flatMap { it.items } }
     val isMasterSwitchCategory = categoryName == SwitchFeature.CATEGORY_WITH_MASTER_SWITCH
-    var masterEnabled by remember(categoryName) {
-        mutableStateOf(Preferences.hiddenContactsMasterEnabled)
+    val offsets = remember(sections, isMasterSwitchCategory) {
+        sectionOffsets(sections, isMasterSwitchCategory)
     }
-
-    // 开关一律以运行时真值为准（读 item.isEnabled），避免配置/状态不同步导致「显示开了其实没开」。
-    fun syncFromRuntime() {
-        items.forEach { switchStates[it.name] = (it as? SwitchFeature)?.isEnabled == true }
+    val start = remember(target, sections) {
+        sections.indices.firstNotNullOfOrNull { i ->
+            val row = sections[i].items.indexOfFirst { it.name == target }
+            if (row < 0) null else offsets[i] + 1 + row
+        } ?: 0
     }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = start)
+    val scope = rememberCoroutineScope()
 
     // 总开关：切换后立即对该分类下所有开关生效（各功能自身开关状态保留）。
     fun applyMasterSwitch(next: Boolean) {
-        masterEnabled = next
         Preferences.hiddenContactsMasterEnabled = next
-        items.filterIsInstance<SwitchFeature>().forEach { feature ->
+        registeredItems.filterIsInstance<SwitchFeature>().forEach { feature ->
             feature.isEnabled = next && WePrefs.getBoolOrFalse(feature.name)
         }
-        syncFromRuntime()
+        refreshFeatureStatistics()
     }
 
-    val enabledCount = items.count { (it as? SwitchFeature)?.isEnabled == true }
+    val enabledCount = stats.counts[categoryName]?.first ?: 0
     val accent = CATEGORY_COLORS[
         (FEATURE_CATEGORIES.indexOfFirst { it.first == categoryName }.takeIf { it >= 0 } ?: 0) % CATEGORY_COLORS.size
     ]
+
+    // 在页面层播放一次，列表项离屏后重新进入时不会重复闪烁。
+    val flash = remember(target) { Animatable(0f) }
+    LaunchedEffect(target, start) {
+        if (start == 0) return@LaunchedEffect
+        flash.snapTo(0.16f)
+        delay(1200)
+        flash.animateTo(0f, tween(350))
+    }
 
     PageScaffold(
         title = categoryName,
         largeTitle = categoryName,
         subtitle = if (items.isEmpty()) "本分类暂无功能" else "$enabledCount/${items.size} 已启用",
         onBack = onBack,
+        actions = {
+            if (sections.size >= 4 && items.size >= 20) {
+                SectionMenu(
+                    sections = sections,
+                    accent = accent,
+                    currentIndex = {
+                        if (!list.canScrollForward && list.canScrollBackward) sections.lastIndex
+                        else offsets.indexOfLast { it <= list.firstVisibleItemIndex }.coerceAtLeast(0)
+                    },
+                    onPick = { index -> scope.launch { list.scrollToItem(offsets[index]) } },
+                )
+            }
+        },
     ) { _ ->
         LazyColumn(
+            state = list,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = CONTENT_BOTTOM_INSET),
         ) {
@@ -456,7 +461,7 @@ fun CategoryDetailScreen(
                                 )
                             }
                             Spacer(Modifier.width(10.dp))
-                            Switch(checked = masterEnabled, onCheckedChange = ::applyMasterSwitch)
+                            Switch(checked = stats.masterEnabled, onCheckedChange = ::applyMasterSwitch)
                         }
                     }
                 }
@@ -494,24 +499,28 @@ fun CategoryDetailScreen(
                 return@LazyColumn
             }
 
-            item {
-                SectionLabel("功能", modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 6.dp))
-            }
-
-            // 功能列表：每行一个 Lazy item（真正虚拟化）+ 稳定 key。
-            // 之前把整段列表塞在一个 item 里，进入「聊天」这种几十项的分类要一次性组合全部行
-            // （每行都注册开关回调、读配置、画 squircle 卡片），上下滑动明显掉帧。
-            itemsIndexed(items, key = { _, feature -> feature.name }) { index, feature ->
-                Column(modifier = Modifier.groupedCardItem(index, items.size)) {
-                    CatRow(
-                        item = feature,
-                        checked = switchStates[feature.name] ?: ((feature as? SwitchFeature)?.isEnabled == true),
-                        onCheckedChange = { switchStates[feature.name] = it },
-                    )
-                    if (index != items.lastIndex) {
-                        SoftDivider(modifier = Modifier.padding(start = 14.dp))
-                    } else {
-                        Spacer(Modifier.height(4.dp))
+            // 每行独立虚拟化，组内索引只用于圆角和分隔线。
+            sections.forEach { section ->
+                if (sections.size > 1) {
+                    item(key = "section:${section.title}") {
+                        Text(
+                            text = section.title,
+                            modifier = Modifier.padding(start = 14.dp, top = 16.dp, bottom = 8.dp),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = WxPalette.textSecondary(),
+                        )
+                    }
+                } else {
+                    item { Spacer(Modifier.height(16.dp)) }
+                }
+                itemsIndexed(section.items, key = { _, feature -> feature.name }) { index, feature ->
+                    val row = Modifier.groupedCardItem(index, section.items.size)
+                    Column(modifier = if (feature.name == target) row.background(accent.copy(alpha = flash.value)) else row) {
+                        CatRow(feature, feature.name in stats.checked)
+                        if (index != section.items.lastIndex) {
+                            SoftDivider(modifier = Modifier.padding(start = 14.dp))
+                        }
                     }
                 }
             }
@@ -526,32 +535,57 @@ fun CategoryDetailScreen(
     }
 }
 
-/**
- * 分类详情页的紧凑功能行（自绘，替代 miuix BasicComponent/SwitchPreference 的高行）：
- * 标题 + 描述两行内完成，开关右贴齐；带配置面板的功能显示齿轮图标。
- * 开关逻辑与 SettingsActivity.FeatureRow 完全一致（unavailable 拦截 / onBeforeToggle / ClickableFeature）。
- */
+// 概览占一行，密友分类另有总开关和诊断两行，每组标题或占位各占一行。
+internal fun sectionOffsets(sections: List<FeatureDisplayOrder.Section>, master: Boolean): List<Int> =
+    sections.runningFold(if (master) 3 else 1) { offset, section ->
+        offset + 1 + section.items.size
+    }.dropLast(1)
+
 @Composable
-private fun CatRow(
+private fun highlighted(value: String, term: String) = buildAnnotatedString {
+    append(value)
+    if (term.isEmpty()) return@buildAnnotatedString
+    val style = SpanStyle(color = MiuixTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+    var start = value.indexOf(term, ignoreCase = true)
+    while (start >= 0) {
+        addStyle(style, start, start + term.length)
+        start = value.indexOf(term, start + term.length, ignoreCase = true)
+    }
+}
+
+// 分类与搜索共用功能行，普通开关在搜索结果中仍可整行点击。
+@Composable
+internal fun CatRow(
     item: com.binext.weavex.features.core.BaseFeature,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    query: String = "",
+    onLocate: (() -> Unit)? = null,
 ) {
     val context = LocalComponentActivity.current
     val configKey = item.name
 
     // 非 SwitchFeature：纯信息行（API 服务/常驻项），无开关
     if (item !is com.binext.weavex.features.core.SwitchFeature) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp)) {
-            Text(
-                text = item.name,
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .then(
+                    if (onLocate == null) Modifier else Modifier.combinedClickable(
+                        onLongClickLabel = "定位至所属分类",
+                        onLongClick = onLocate,
+                        onClick = onLocate,
+                    ),
+                )
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+        ) {
+            androidx.compose.material3.Text(
+                text = highlighted(item.name, query),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = WxPalette.textPrimary(),
             )
             if (item.description.isNotBlank()) {
-                Text(
-                    text = item.description,
+                androidx.compose.material3.Text(
+                    text = highlighted(item.description, query),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = WxPalette.textSecondary(),
@@ -562,7 +596,7 @@ private fun CatRow(
     }
 
     androidx.compose.runtime.DisposableEffect(configKey) {
-        item.setToggleCompletionCallback { onCheckedChange(item.isEnabled) }
+        item.setToggleCompletionCallback { refreshFeatureStatistics() }
         onDispose { }
     }
 
@@ -575,18 +609,24 @@ private fun CatRow(
         }
         if (item.onBeforeToggle(requested, context)) {
             com.binext.weavex.preferences.WePrefs.putBool(configKey, requested)
-            item.isEnabled = requested
-            onCheckedChange(requested)
+            item.isEnabled = requested && (SwitchFeature.CATEGORY_WITH_MASTER_SWITCH !in item.categories ||
+                Preferences.hiddenContactsMasterEnabled)
+            refreshFeatureStatistics()
         }
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable {
+            .combinedClickable(
+                onLongClickLabel = if (onLocate != null) "定位至所属分类" else null,
+                onLongClick = onLocate,
+            ) {
                 if (item is ClickableFeature) {
                     runCatching { item.onClick(context) }
                         .onFailure { com.binext.weavex.utils.WeLogger.e("CatRow", "onClick failed: ${item.name}", it) }
+                } else if (query.isNotEmpty()) {
+                    toggle(!checked)
                 }
             }
             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -594,8 +634,8 @@ private fun CatRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = item.name,
+                androidx.compose.material3.Text(
+                    text = highlighted(item.name, query),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WxPalette.textPrimary(),
@@ -611,8 +651,8 @@ private fun CatRow(
                 }
             }
             if (item.description.isNotBlank()) {
-                Text(
-                    text = item.description,
+                androidx.compose.material3.Text(
+                    text = highlighted(item.description, query),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = WxPalette.textSecondary(),
@@ -622,6 +662,86 @@ private fun CatRow(
         if (!(item is ClickableFeature && item.noSwitchWidget)) {
             Spacer(Modifier.width(10.dp))
             Switch(checked = checked, onCheckedChange = { toggle(it) })
+        }
+    }
+}
+
+@Composable
+private fun SectionMenu(
+    sections: List<FeatureDisplayOrder.Section>,
+    accent: Color,
+    currentIndex: () -> Int,
+    onPick: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    val surface = WxPalette.cardBackground()
+    val bar = WxPalette.textSecondary().copy(alpha = 0.45f)
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(MaterialSymbols.Outlined.Format_list_bulleted, contentDescription = "定位分组", tint = accent)
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            scrollState = scroll,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = surface,
+            modifier = Modifier.heightIn(max = 360.dp).drawWithContent {
+                drawContent()
+                val max = scroll.maxValue
+                if (max == 0 || max == Int.MAX_VALUE) return@drawWithContent
+                val fade = 16.dp.toPx()
+                if (scroll.canScrollBackward) {
+                    drawRect(Brush.verticalGradient(listOf(surface, Color.Transparent), endY = fade))
+                }
+                if (scroll.canScrollForward) {
+                    drawRect(Brush.verticalGradient(listOf(Color.Transparent, surface), startY = size.height - fade))
+                }
+                val track = size.height - 24.dp.toPx()
+                val thumb = track * size.height / (size.height + max)
+                val y = 12.dp.toPx() + (track - thumb) * scroll.value / max
+                drawRect(bar, Offset(size.width - 5.dp.toPx(), y), Size(2.dp.toPx(), thumb))
+            },
+        ) {
+            val current = currentIndex()
+            LaunchedEffect(expanded, current) {
+                if (!expanded) return@LaunchedEffect
+                val max = snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
+                val height = scroll.viewportSize
+                val center = (current + 0.5f) * (height + max) / sections.size
+                scroll.scrollTo((center - height / 2f).roundToInt().coerceIn(0, max))
+            }
+            sections.forEachIndexed { index, section ->
+                val active = index == current
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) accent.copy(alpha = 0.10f) else Color.Transparent)
+                        .semantics { selected = active }
+                        .clickable {
+                            expanded = false
+                            onPick(index)
+                        }
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = section.title,
+                        modifier = Modifier.weight(1f),
+                        fontSize = 14.sp,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                        color = if (active) accent else WxPalette.textPrimary(),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(section.items.size.toString(), fontSize = 12.sp, color = WxPalette.textSecondary())
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(16.dp)) {
+                        if (active) Icon(MaterialSymbols.Outlined.Check, contentDescription = null, tint = accent)
+                    }
+                }
+            }
         }
     }
 }

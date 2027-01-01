@@ -6,7 +6,7 @@ import dev.ujhhgtg.reflekt.reflekt
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.core.SwitchFeature
 
-@Feature(name = "显示隐藏朋友设置项", categories = ["联系人与群组"], description = "阻止微信隐藏朋友设置; 部分设置项可能显示异常, 但不影响功能")
+@Feature(name = "显示隐藏朋友设置项", categories = ["联系人"], description = "阻止微信隐藏朋友设置; 部分设置项可能显示异常, 但不影响功能")
 object DisplayHiddenContactSettings : SwitchFeature() {
 
     override fun onEnable() {

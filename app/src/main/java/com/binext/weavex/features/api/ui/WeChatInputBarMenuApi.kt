@@ -2,7 +2,6 @@ package com.binext.weavex.features.api.ui
 
 import android.content.Context
 import android.view.View
-import android.widget.Button as AndroidButton
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.tencent.mm.pluginsdk.ui.chat.ChatFooter
-import dev.ujhhgtg.reflekt.reflekt
 import com.binext.weavex.dexkit.abc.IResolveDex
 
 import com.binext.weavex.dexkit.dsl.dexMethod
@@ -23,8 +21,7 @@ import com.binext.weavex.ui.content.AlertDialogContent
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.PopupActionRow
 import com.binext.weavex.ui.content.popupActionPanel
-import com.binext.weavex.ui.utils.findViewByChildIndexes
-import com.binext.weavex.ui.utils.findViewWhich
+import com.binext.weavex.features.items.chat.ChatFooterHooks
 import com.binext.weavex.ui.utils.showComposeDialog
 import com.binext.weavex.utils.WeLogger
 
@@ -70,42 +67,19 @@ object WeChatInputBarMenuApi : ApiFeature(), IResolveDex {
         }
     }
 
-    /**
-     * 在 ChatFooter 内定位原生发送按钮 (第 0 个子视图中文本为 "发送"/"send" 的 Button)。
-     */
-    fun findSendButton(chatFooter: ChatFooter): AndroidButton =
-        chatFooter.findViewByChildIndexes<View>(0)!!
-            .findViewWhich<View> { view ->
-                view.javaClass.name == "android.widget.Button" && run {
-                    val text = (view as AndroidButton).text?.toString()?.trim() ?: ""
-                    text == "发送" || text.equals("send", ignoreCase = true)
-                }
-            }!! as AndroidButton
-
-    /**
-     * 模拟用户点击原生发送按钮: 取发送按钮上的 OnClickListener
-     * (View 并不把监听器存为自身字段, 而是嵌在 View.ListenerInfo 里:
-     * `mListenerInfo.mOnClickListener`), 直接调用其 onClick(View) 处理器
-     * ([methodSendMessage]), 即用户点击发送键时实际执行的路径,
-     * 保留引用、@ 等全部原生能力。
-     */
+    /** 复用微信原生点击路径，保留引用、@ 等语义。 */
     fun performSend(chatFooter: ChatFooter) {
-        val sendBtn = findSendButton(chatFooter)
-        val listenerInfo = sendBtn.reflekt().firstField {
-            name = "mListenerInfo"
-            superclass()
-        }.get()!!
-        val sendListener = listenerInfo.reflekt().firstField { name = "mOnClickListener" }.get()!!
-
-        methodSendMessage.method.invoke(sendListener, sendBtn)
+        val button = checkNotNull(ChatFooterHooks.sendButton(chatFooter))
+        check(button.isShown && button.isEnabled && button.performClick())
     }
 
-    fun showMenu(context: Context, chatFooter: ChatFooter) {
-        val applicableItems = providers.snapshot()
+    internal fun actions(context: Context, chatFooter: ChatFooter) = providers.snapshot()
             .filter { aiMenuOwnerAllowed(it) }
             .flatMap { it.getActionItems() }
             .filter { it.isSupported(context, chatFooter) }
 
+    fun showMenu(context: Context, chatFooter: ChatFooter) {
+        val applicableItems = actions(context, chatFooter)
         showComposeDialog(context) {
             AlertDialogContent(
                 title = { Text("聊天功能") },
@@ -133,7 +107,7 @@ object WeChatInputBarMenuApi : ApiFeature(), IResolveDex {
     }
 
     @Composable
-    private fun ActionItemRow(
+    internal fun ActionItemRow(
         item: ActionItem,
         context: Context,
         chatFooter: ChatFooter,

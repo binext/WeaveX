@@ -6,7 +6,7 @@ import com.binext.weavex.features.core.Feature
 import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.utils.android.showToast
 
-@Feature(name = "拦截异常大小贴纸表情", categories = ["聊天"], description = "拦截某些异常大小表情导致的闪退现象")
+@Feature(name = "拦截异常大小贴纸表情", categories = ["媒体与文件"], description = "拦截某些异常大小表情导致的闪退现象")
 object BlockAbnormalSizeStickers : SwitchFeature(), IResolveDex {
 
     override fun onEnable() {

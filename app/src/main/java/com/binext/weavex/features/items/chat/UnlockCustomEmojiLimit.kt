@@ -11,7 +11,7 @@ import java.lang.reflect.Modifier
 
 @Feature(
     name = "解除单个表情数量上限",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "解除表情面板「添加的单个表情」分类的 999 个数量上限, 允许无限添加图片表情"
 )
 object UnlockCustomEmojiLimit : SwitchFeature(), IResolveDex {

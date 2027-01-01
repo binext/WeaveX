@@ -21,7 +21,7 @@ import dev.ujhhgtg.reflekt.utils.toClass
  */
 @Feature(
     name = "自动勾选实况照片",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "发图时自动勾选「实况」，默认关闭",
 )
 object AutoSelectLivePhotoOnSend : SwitchFeature() {

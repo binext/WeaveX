@@ -29,7 +29,7 @@ import com.binext.weavex.utils.android.showToast
 
 @Feature(
     name = "限制群成员昵称长度",
-    categories = ["聊天"],
+    categories = ["群聊"],
     description = "限制群聊中成员昵称的最大显示长度（不计模块注入的文本）"
 )
 object LimitGroupMemberNicknameLength : ClickableFeature(), WeChatMessageViewApi.ICreateViewListener {

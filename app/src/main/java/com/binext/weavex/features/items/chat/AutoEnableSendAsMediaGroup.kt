@@ -13,7 +13,7 @@ import com.binext.weavex.utils.WeLogger
 
 @Feature(
     name = "自动启用合并发送媒体",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "发送媒体时自动勾选「发送后合并展示」选项"
 )
 object AutoEnableSendAsMediaGroup : SwitchFeature(), IResolveDex {

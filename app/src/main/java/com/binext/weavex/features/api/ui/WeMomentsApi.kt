@@ -3,6 +3,7 @@
 package com.binext.weavex.features.api.ui
 
 import android.app.Activity
+import com.binext.weavex.features.api.core.WeApi
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -692,7 +693,41 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         val snsId: Long, val actor: String, val type: Int, val time: Long,
         val commentId: Long, val refActor: String?, val refCommentId: Long
     )
-    fun interface InteractionListener { fun onInteraction(event: InteractionEvent) }
+    fun interface InteractionListener {
+        fun onInteraction(event: InteractionEvent)
+        fun onSyncedPost(obj: SnsObject) {}
+    }
+
+    // 微信 8.0.81 (3240) 把尚未入库的新动态交给此任务，任务内部才判断是否展示红点。
+    private val methodSyncedPost by dexMethod(allowFailure = true) {
+        searchPackages("com.tencent.mm.plugin.sns.model")
+        matcher {
+            paramCount = 0
+            returnType("void")
+            usingEqStrings("run", "com.tencent.mm.plugin.sns.model.NetSceneSnsSync\$1")
+        }
+    }
+
+    private val methodDeletedPost by dexMethod(allowFailure = true) {
+        searchPackages("com.tencent.mm.plugin.sns.model")
+        matcher {
+            paramCount = 6
+            returnType("boolean")
+            usingEqStrings("processSnsDelAction", "com.tencent.mm.plugin.sns.model.NetSceneSnsSync")
+        }
+    }
+    private val methodDeletedComment by dexMethod(allowFailure = true) {
+        searchPackages("com.tencent.mm.plugin.sns.model")
+        matcher {
+            paramCount = 6
+            returnType("boolean")
+            usingEqStrings("processCommentDelAction", "com.tencent.mm.plugin.sns.model.NetSceneSnsSync")
+        }
+    }
+
+    private val removedPosts = android.util.LruCache<Pair<String, Long>, Boolean>(512)
+    internal fun receivedDelete(account: String, id: Long) = removedPosts.get(account to id) == true
+
     private val interactionListeners = CopyOnWriteArrayList<InteractionListener>()
     internal fun addInteractionListener(listener: InteractionListener) { interactionListeners.addIfAbsent(listener) }
     internal fun removeInteractionListener(listener: InteractionListener) { interactionListeners.remove(listener) }
@@ -706,11 +741,12 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }
     }
 
-    private fun interactionEvent(envelope: Any): InteractionEvent? = runCatching {
+    private fun interactionEvent(envelope: Any, expectedDelete: Int? = null): InteractionEvent? = runCatching {
         fun read(o: Any, name: String): Any? = o.reflekt().firstFieldOrNull { this.name = name }?.get()
         val current = read(envelope, "f") ?: return null
         val type = read(current, "h") as? Int ?: return null
-        if (type !in 1..2) return null
+        if (expectedDelete == null && type !in 1..2) return null
+        if (expectedDelete != null && type != expectedDelete) return null
         val id = read(envelope, "d") as? Long ?: return null
         val actor = (read(current, "d") as? String)?.takeIf { it.isNotBlank() } ?: return null
         val time = (read(current, "m") as? Int)?.toLong()?.takeIf { it > 0 } ?: return null
@@ -723,7 +759,78 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         InteractionEvent(id, actor, type, time, commentId, refActor, refId)
     }.getOrNull()
 
+    private val methodCommentResult by dexMethod(allowFailure = true) {
+        searchPackages("com.tencent.mm.plugin.sns.model")
+        matcher {
+            paramCount = 6
+            returnType("void")
+            usingEqStrings("onGYNetEnd", "com.tencent.mm.plugin.sns.model.NetSceneSnsComment")
+        }
+    }
+
+    // 3240 的普通点赞和评论共用 NetSceneSnsComment。构造时核对请求包，回调时只读错误码。
+    private fun observeReceipts3240() {
+        if (methodCommentResult.isPlaceholder) return
+        val method = methodCommentResult.method
+        val constructor = method.declaringClass.declaredConstructors.singleOrNull {
+            val p = it.parameterTypes
+            p.size == 3 && p[1] == String::class.java && p[2] == Int::class.javaPrimitiveType
+        } ?: return
+        constructor.hookAfter {
+            if (!MomentReceipts.capturing() || throwable != null) return@hookAfter
+            val scene = thisObject ?: return@hookAfter
+            val envelope = args.getOrNull(0) ?: return@hookAfter
+            runCatching {
+                fun read(obj: Any, key: String) = obj.javaClass.getField(key).get(obj)
+                val action = read(envelope, "f") ?: return@runCatching
+                MomentReceipts.bind(scene, read(action, "d") as String, read(action, "e") as String,
+                    read(envelope, "d") as Long, read(action, "h") as Int)
+            }
+        }
+        method.hookAfter {
+            val scene = thisObject ?: return@hookAfter
+            val type = args.getOrNull(1) as? Int ?: return@hookAfter
+            val code = args.getOrNull(2) as? Int ?: return@hookAfter
+            MomentReceipts.finish(scene, type, code)
+        }
+    }
+
+    internal fun deletedPostEvent(envelope: Any?, snsId: Long): InteractionEvent? =
+        envelope?.let { interactionEvent(it, 11) }?.takeIf { it.snsId == snsId }
+
+    private fun observeSync3240() {
+        if (!methodSyncedPost.isPlaceholder) methodSyncedPost.hookBefore {
+            if (interactionListeners.isEmpty()) return@hookBefore
+            val obj = runCatching {
+                thisObject?.reflekt()?.firstFieldOrNull { name = "d" }?.get() as? SnsObject
+            }.getOrNull() ?: return@hookBefore
+            interactionListeners.forEach { listener ->
+                runCatching { listener.onSyncedPost(obj) }.onFailure { WeLogger.w(TAG, "新动态同步回调失败", it) }
+            }
+        }
+        // 原生处理或防撤回确认成功后再分发，不将列表缺失视为删除。
+        for ((method, type) in listOf(methodDeletedPost to 11, methodDeletedComment to 9)) {
+            if (method.isPlaceholder) continue
+            method.hookAfter {
+                if (throwable != null || result != true) return@hookAfter
+                val envelope = args.getOrNull(0) ?: return@hookAfter
+                val event = interactionEvent(envelope, type) ?: return@hookAfter
+                if (event.snsId != args.getOrNull(2) || type == 9 && event.commentId == 0L) return@hookAfter
+                val account = WeApi.selfWxId
+                if (account.isBlank()) return@hookAfter
+                if (type == 11) removedPosts.put(account to event.snsId, true)
+                interactionListeners.forEach { listener ->
+                    runCatching { listener.onInteraction(event) }.onFailure { WeLogger.w(TAG, "删除提醒回调失败", it) }
+                }
+            }
+        }
+    }
+
     override fun onEnable() {
+        if (HostInfo.versionCode == 3240L) {
+            observeSync3240()
+            observeReceipts3240()
+        }
         if (HostInfo.versionCode in setOf(3220L, 3240L)) {
             runCatching { methodNormalInteraction.method }.getOrNull()?.hookAfter {
                 if (interactionListeners.isEmpty() || throwable != null) return@hookAfter
@@ -1205,6 +1312,27 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         }
     }
 
+    private fun snsDatabase(execSql: Method): Any? {
+        val storage = methodGetSnsInfoStorage.method.invoke(null) ?: return null
+        // SnsInfoStorage.d 持有当前朋友圈库，8.0.80 为 r2，8.0.81 为 q2。
+        return storage.reflekt().firstFieldOrNull {
+            name = "d"
+            type(execSql.declaringClass)
+        }?.get()
+    }
+
+    /** 删除同步与刷新可能并发，只有评论数据仍与读取时一致才写入标志。 */
+    internal fun markRetainedComment(info: Any, snsId: Long, execSql: Method, mark: (Any) -> Boolean) {
+        val before = attrBufFieldOf(info)?.get(info) as? ByteArray ?: return
+        val obj = parseSnsAttrBuf(before)
+        if (obj.reflekt().firstFieldOrNull { name = "Id" }?.get() != snsId) return
+        if (!obj.CommentUserList.orEmpty().any { it != null && mark(it) }) return
+        val db = snsDatabase(execSql) ?: return
+        val sql = "UPDATE SnsInfo SET attrBuf = X'${obj.toByteArray().toHexString()}' " +
+            "WHERE snsId = $snsId AND attrBuf = X'${before.toHexString()}'"
+        check(execSql.invoke(db, "SnsInfo", sql) == true)
+    }
+
     /** 回写留存动态。正文发生变化时保留宿主的新值，来源位仍可独立修复。 */
     internal fun replaceRetainedSnsFields(
         snsId: Long,
@@ -1213,12 +1341,7 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
         restoreTimeline: Boolean,
         execSql: Method,
     ): Boolean {
-        val storage = methodGetSnsInfoStorage.method.invoke(null) ?: return false
-        // 微信 8.0.80 的 SnsInfoStorage.d 持有当前朋友圈库的 r2 实例。
-        val db = storage.reflekt().firstFieldOrNull {
-            name = "d"
-            type(execSql.declaringClass)
-        }?.get() ?: return false
+        val db = snsDatabase(execSql) ?: return false
         val updates = buildList {
             if (after != null) {
                 add("content = CASE WHEN content = X'${before.toHexString()}' THEN X'${after.toHexString()}' ELSE content END")
@@ -1345,13 +1468,16 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             .putExtra("INTENT_FROMGALLERY", false).putExtra("INTENT_NEED_RPT_FEED", true)
             .apply { if (snsId != null) putExtra("INTENT_SNSID", snsId) }
 
-    internal fun momentDetailIntent(id: Long, expectedOwner: String): Intent? = runCatching {
+    internal fun momentDetailIntent(id: Long, expectedOwner: String, retained: Boolean = false): Intent? = runCatching {
         val info = getSnsInfoBySnsId(id) ?: return null
         val owner = getOwnerWxId(info)?.takeIf { it.isNotBlank() && it == expectedOwner } ?: return null
-        if (getSnsNumericId(info) != id || isAd(info) || isDieItem(info) || isWaitPost(info)) return null
+        if (getSnsNumericId(info) != id || isAd(info) || isWaitPost(info)) return null
+        if (isDieItem(info) && (!retained || getTimelineProto(info) == null)) return null
         val normalized = normalizeSnsInfo(info) ?: return null
         val localId = normalized.reflekt().firstMethodOrNull { name = "getLocalid"; parameters(); superclass() }?.invoke() as? String
-        val verified = localId?.takeIf { it.startsWith("sns_table_") } ?: "sns_table_" + java.lang.Long.toUnsignedString(id)
+        // 本地行号与服务端动态 ID 是两个字段，不能互相替代。
+        val verified = localId?.takeIf { it.startsWith("sns_table_") && (it.substringAfter("sns_table_").toLongOrNull() ?: 0L) > 0L }
+            ?: return null
         nativeMomentDetailIntent(owner, verified, id)
     }.getOrNull()
 
@@ -3192,11 +3318,6 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
             val raw = sendLikeMethod().invoke(null, normalized, LIKE_COMMENT_TYPE, null, sourceScene)
             // 原生方法返回值不稳定（void / Boolean / 其它对象都见过），因此判据从宽：
             // 只有明确返回 Boolean(false) 才算失败，其余一律视为请求已发出。
-            WeLogger.i(
-                TAG,
-                "like: native returned ${describeRaw(raw)} method=${sendLikeSignature()} " +
-                    "(scene=$sourceScene, localFlag=${runCatching { readLikeFlag(normalized) }.getOrNull()})"
-            )
             if (raw is Boolean && !raw) {
                 ActionResult(success = false, sent = false, message = "native like returned false")
             } else {
@@ -3211,29 +3332,14 @@ object WeMomentsApi : ApiFeature(), IResolveDex {
     private fun sendLikeMethod(): Method =
         runCatching { methodSendLike.method }.getOrElse { sendLikeMethod }
 
-    private fun sendLikeSignature(): String = runCatching {
-        val m = sendLikeMethod()
-        "${m.declaringClass?.name}#${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }}) -> ${m.returnType.simpleName}"
-    }.getOrElse { "resolve-failed(${it.message})" }
-
-    /** 点赞返回值的可读描述：null / Boolean(true|false) / 其它对象带类名与截断内容。 */
-    private fun describeRaw(raw: Any?): String = when (raw) {
-        null -> "null"
-        is Boolean -> "Boolean($raw)"
-        is Number -> "${raw.javaClass.simpleName}($raw)"
-        else -> "${raw.javaClass.name}(${raw.toString().take(80)})"
-    }
-
     private fun normalizeSnsInfo(snsInfo: Any?): Any? {
         if (snsInfo == null) return null
 
         return runCatching {
             if (snsInfoClass.isInstance(snsInfo)) {
-                WeLogger.d(TAG, "snsInfo is SnsInfo, returning directly")
                 return snsInfo
             }
 
-            WeLogger.d(TAG, "unwrapping snsInfo...")
             snsInfo.javaClass.reflekt()
                 .firstMethodOrNull {
                     parameterCount = 0

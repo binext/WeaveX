@@ -104,8 +104,7 @@ private fun HideContacts.installMomentsInlineEntryHook() {
     // Declared String fields, in source order, are [Username, Nickname, Content, ReplyUsername,
     // ...] — verified against a65/ha6.java (f9152d/f9153e/f9156h/f9160o) and cross-checked in
     // com/tencent/mm/plugin/sns/ui/widget/t2.java, which reads the same four fields by their real
-    // names. Selecting by declared type + ordinal (mirrors SplitGroupCall's ILinkMember lookup and
-    // HideContactsVoip.readMultiTalkInvite) survives a field rename; hardcoding "f9152d" would not.
+    // names. Selecting by declared type and position keeps this lookup valid when fields are renamed.
     val stringFields = entryClass.reflekt().fields { type = BString }.map { it.self.makeAccessible() }
     val usernameField = stringFields.getOrNull(0)
     val replyUsernameField = stringFields.getOrNull(3)

@@ -66,8 +66,15 @@ import kotlin.math.roundToInt
 object FloatingChatFooter : ClickableFeature(), ILateAttach {
 
     private const val TAG = "FloatingChatFooter"
-    private const val CHAT_CONTENT_ID = 0x7f0a0f7a
-    private const val CHAT_LIST_ID = 0x7f0a1053
+    // ss.xml 的 ChattingContent 和 MMChattingListView 动态赋给内部列表的 ID。
+    private class ChatLayoutIds(val content: Int, val list: Int)
+    private val chatLayoutIds by lazy {
+        when (HostInfo.versionCode) {
+            3220L -> ChatLayoutIds(0x7f0a0f7a, 0x7f0a1053)
+            3240L -> ChatLayoutIds(0x7f0a0f98, 0x7f0a1072)
+            else -> null
+        }
+    }
 
     private const val DEFAULT_CORNER_RADIUS = 20
     private const val DEFAULT_SIDE_MARGIN = 12
@@ -258,7 +265,7 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             if (Build.VERSION.SDK_INT < 31) return
             val parent = footer.parent as? ViewGroup
             val existingSource = backdrop?.source?.takeIf { sourceHost === parent && it.isAttachedToWindow }
-            val source = (existingSource ?: parent?.findViewById<View>(CHAT_CONTENT_ID)
+            val source = (existingSource ?: chatLayoutIds?.let { parent?.findViewById<View>(it.content) }
                 ?: parent?.findViewWhich { it.javaClass.name == "com.tencent.mm.pluginsdk.ui.chat.ChattingContent" })
                 ?.takeIf { FloatingChatBackdrop.canSample(footer, it) }
             sourceHost = parent
@@ -808,16 +815,17 @@ object FloatingChatFooter : ClickableFeature(), ILateAttach {
             state.outlineBottom = outlineBottom
             footer.invalidateOutline()
         }
-        return HostInfo.versionCode == 3220L && updateContentOverlap(footer, state, layoutTop)
+        return updateContentOverlap(footer, state, layoutTop)
     }
 
     private fun updateContentOverlap(footer: ChatFooter, state: WatchedGap, layoutTop: Int): Boolean {
+        val ids = chatLayoutIds ?: return false
         val host = footer.parent as? ChattingScrollLayout ?: return false
         val params = footer.layoutParams as? LinearLayout.LayoutParams ?: return false
-        val content = host.findViewById<ViewGroup>(CHAT_CONTENT_ID) ?: return false
+        val content = host.findViewById<ViewGroup>(ids.content) ?: return false
         if (content.parent !== host) return false
         val list = state.overlap?.list?.takeIf { it.isAttachedToWindow }
-            ?: content.findViewById<View>(CHAT_LIST_ID) ?: return false
+            ?: content.findViewById<View>(ids.list) ?: return false
         if (state.overlap?.list !== list) restoreContentOverlap(footer, state)
         val overlap = state.overlap ?: ContentOverlap(list).also { state.overlap = it }
 

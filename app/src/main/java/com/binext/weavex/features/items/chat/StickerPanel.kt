@@ -36,7 +36,7 @@ import kotlin.io.path.writeBytes
 
 @Feature(
     name = "表情面板",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "长按表情按钮打开表情面板"
 )
 object StickerPanel : SwitchFeature() { // entry implementation in ChatFooterHooks

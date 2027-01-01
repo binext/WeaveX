@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
@@ -68,7 +69,7 @@ object SendSecMsg : ClickableFeature(), IResolveDex {
     /** 被动模式: 所有自己发出的文本消息一律注入标记 */
     private const val MODE_PASSIVE = 0
 
-    /** 主动模式 (加号菜单): 长按发送按钮, 通过输入栏菜单主动发送 */
+    /** 主动模式 (长按发送): 长按发送按钮, 通过输入栏菜单主动发送 */
     private const val MODE_ACTIVE_MENU = 1
 
     /** 主动模式 (触发前缀): 以触发前缀开头的文本剥去前缀后注入标记 */
@@ -80,11 +81,17 @@ object SendSecMsg : ClickableFeature(), IResolveDex {
     // 不能带 fold-reduce 字段, 否则微信会把长文本折叠成"…更多信息"
     private const val SEC_XML = "<sec_msg_node><sfn>1</sfn><bubble-type>2</bubble-type></sec_msg_node>"
 
-    // 主动模式 (加号菜单): 点击菜单项时置位; 消息入库发生在发送 onClick 之后的
-    // 异步流程里, 由入库 hook 消费。发送失败残留的标记会污染下一条消息,
-    // 由下一次入库时 mode 判定兜底 (菜单模式下正常发送不注入)。
-    @Volatile
-    private var pendingSecSend = false
+    // 发送与入库可能跨线程。仅消费本会话、本次发送的文本，避免失败后误标下一条普通消息。
+    private data class Pending(val talker: String, val text: String, val started: Long)
+    private val pending = java.util.concurrent.atomic.AtomicReference<Pending?>(null)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun markPending(text: String) {
+        val token = Pending(com.binext.weavex.features.api.ui.WeCurrentConversationApi.value,
+            text.trim(), android.os.SystemClock.elapsedRealtime())
+        pending.set(token)
+        main.postDelayed({ pending.compareAndSet(token, null) }, 10000L)
+    }
 
     // 消息入库方法 (文本发送 NetSceneSendMsg 构造时调用)。
     // 8.0.79 = storage.f9.Nb(msgInfo, boolean) -> long（2 参，8.0.76 同族）；
@@ -109,6 +116,8 @@ object SendSecMsg : ClickableFeature(), IResolveDex {
         }
     }
 
+    internal val showSendAction get() = isActive && mode == MODE_ACTIVE_MENU
+
     private val provider = WeChatInputBarMenuApi.IActionItemsProvider {
         if (mode != MODE_ACTIVE_MENU) return@IActionItemsProvider emptyList()
 
@@ -118,15 +127,18 @@ object SendSecMsg : ClickableFeature(), IResolveDex {
                 icon = MaterialSymbols.Outlined.Lock,
                 label = ("发送安全消息"),
                 onClick = { context, chatFooter ->
-                    if (chatFooter.lastText.isEmpty()) {
+                    if (chatFooter.lastText.isBlank()) {
                         showToast(context, ("输入框内容为空"))
                         return@ActionItem
                     }
 
                     // 走用户点击发送键时的原生路径 (见 WeChatInputBarMenuApi.performSend),
                     // 保留引用、@ 等全部原生能力; 标记由异步入库流程消费
-                    pendingSecSend = true
-                    WeChatInputBarMenuApi.performSend(chatFooter)
+                    markPending(chatFooter.lastText)
+                    runCatching { WeChatInputBarMenuApi.performSend(chatFooter) }.onFailure {
+                        pending.set(null)
+                        showToast(context, "发送按钮不可用，请返回会话重试")
+                    }
                 }
             )
         )
@@ -143,12 +155,13 @@ object SendSecMsg : ClickableFeature(), IResolveDex {
             // 只处理自己发送的文本消息 (isSend=1, type=1)
             if (msgInfo.isSend != 1 || msgInfo.typeCode != 1) return@hookBefore
 
-            val shouldInject = mode == MODE_PASSIVE || pendingSecSend
-
-            // 消费标记, 避免发送失败后残留污染下一条消息
-            pendingSecSend = false
-
-            if (!shouldInject) return@hookBefore
+            if (mode != MODE_PASSIVE) {
+                val token = pending.get() ?: return@hookBefore
+                if (android.os.SystemClock.elapsedRealtime() - token.started > 10000L ||
+                    (token.talker.isNotEmpty() && token.talker != msgInfo.talker) ||
+                    token.text != msgInfo.content.trim() || !pending.compareAndSet(token, null)
+                ) return@hookBefore
+            }
 
             // z=false: 只改内存 msgsource, 随入库方法写入
             runCatching { methodMergeSecNode.method.invoke(null, raw, SEC_XML, false) }
@@ -165,23 +178,31 @@ object SendSecMsg : ClickableFeature(), IResolveDex {
             val text = chatFooter.lastText
 
             // 上一次置位可能未被消费 (发送失败), 先清除
-            pendingSecSend = false
-            if (text.isEmpty() || !text.startsWith(triggerPrefix)) return@hookBefore
+            pending.set(null)
+            val prefix = triggerPrefix.ifBlank { "#sec" }
+            if (!text.startsWith(prefix)) return@hookBefore
+            if (text.removePrefix(prefix).isBlank()) {
+                result = null
+                showToast(chatFooter.context, "请在触发前缀后输入正文")
+                return@hookBefore
+            }
 
             // 剥掉前缀, 原生发送剩余内容; 消息入库发生在该流程内, 同步消费标记
-            chatFooter.lastText = text.removePrefix(triggerPrefix)
-            pendingSecSend = true
+            chatFooter.lastText = text.removePrefix(prefix)
+            markPending(chatFooter.lastText)
         }
 
         WeChatInputBarMenuApi.addProvider(provider)
     }
 
     override fun onDisable() {
+        pending.set(null)
         WeChatInputBarMenuApi.removeProvider(provider)
     }
 
     override fun onClick(context: ComponentActivity) {
         showSettingsDialog(context) {
+            var prefix by remember { mutableStateOf(triggerPrefix.ifBlank { "#sec" }) }
             var currentMode by remember { mutableIntStateOf(mode) }
 
             AlertDialogContent(
@@ -203,7 +224,7 @@ object SendSecMsg : ClickableFeature(), IResolveDex {
                         item {
                             RadioButtonWidget(
                                 iconPlaceholder = false,
-                                title = "主动模式 (加号菜单)",
+                                title = "主动模式 (长按发送)",
                                 description = "默认不生效；长按发送按钮点击「发送安全消息」，将当前输入框内容作为安全消息发送",
                                 selected = currentMode == MODE_ACTIVE_MENU,
                                 onClick = {
@@ -216,7 +237,7 @@ object SendSecMsg : ClickableFeature(), IResolveDex {
                             RadioButtonWidget(
                                 iconPlaceholder = false,
                                 title = "主动模式 (触发前缀)",
-                                description = "仅以触发前缀开头的文本消息作为安全消息发送，发送时剥去前缀",
+                                description = "默认前缀 #sec。输入「${prefix}你好」后点发送，正文仅为「你好」。前缀须放在开头，可在下方修改。",
                                 selected = currentMode == MODE_ACTIVE_PREFIX,
                                 onClick = {
                                     currentMode = MODE_ACTIVE_PREFIX
@@ -227,8 +248,11 @@ object SendSecMsg : ClickableFeature(), IResolveDex {
                         item(key = "trigger_prefix", animatedVisibility = currentMode == MODE_ACTIVE_PREFIX) {
                             TextFieldDialogWidget(
                                 title = "触发前缀",
-                                value = triggerPrefix,
-                                onValueChange = { triggerPrefix = it },
+                                value = prefix,
+                                onValueChange = {
+                                    prefix = it.trim().ifBlank { "#sec" }
+                                    triggerPrefix = prefix
+                                },
                                 dialogTitle = "触发前缀",
                                 confirmLabel = "确定",
                                 dismissLabel = "取消",

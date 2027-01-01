@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
  */
 @Feature(
     name = "群聊管理",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "群配置中心：进退群提醒、关键词踢人、进群自动移出、群广告清理、群签到，可一键应用到所有群"
 )
 object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInfoProvider {
@@ -166,7 +166,27 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
 
-                        SectionTitle("功能开关（没开的功能，勾了群也不会生效；点一下可直接开启）")
+                        SectionTitle("单个群")
+                        ActionRow("选择一个群单独配置") {
+                            onDismiss()
+                            pickGroupThen(context) { gid ->
+                                // 先关掉总览再打开单群页，避免「弹窗套弹窗」，返回时只需按一次
+                                runCatching { closeRoot() }
+                                runCatching {
+                                    context.window?.decorView?.postDelayed({
+                                        showGroupDialog(context, gid) { onClick(context) }
+                                    }, 150L)
+                                }.onFailure {
+                                    showGroupDialog(context, gid) { onClick(context) }
+                                }
+                            }
+                        }
+                        AppearanceSettingsListItem(
+                            headlineContent = { Text("也可以在「群设置 - 群聊管理」里配置") }
+                        )
+                        SectionTitle("全局开关")
+                        Text("先开启需要的功能，再选择生效群。群内单独设置决定该群是否参与，共用规则在下方编辑。")
+
                         FeatureStateRow("进退群提醒", noticeOn) {
                             enableNoticeAll(context)
                             noticeOn = true
@@ -212,48 +232,52 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                         ActionRow("配置体检（检查勾了群却没生效的情况）") { showConfigCheckDialog(context) }
                         ActionRow("查看处理记录") { showActionLogDialog(context) }
 
-                        SectionTitle("批量应用到所有群")
-                        ActionRow("进退群提醒：全部开启") {
-                            enableNoticeAll(context)
-                            noticeOn = true
-                            reminderGroups = allGroups.toSet()
-                            showToast(context, "已对所有群开启提醒")
-                        }
-                        ActionRow("关键词踢人：全部开启") {
-                            kickGroups = allGroups.toSet()
-                            WePrefs.putStringSet(GK_GROUPS, allGroups.toSet())
-                            showToast(context, "已对 ${allGroups.size} 个群开启")
-                        }
-                        ActionRow("进群自动移出：全部开启") {
-                            autoKickGroups = allGroups.toSet()
-                            WePrefs.putStringSet(KEY_AUTOKICK, allGroups.toSet())
-                            showToast(context, "已对 ${allGroups.size} 个群开启")
-                        }
-                        ActionRow("群广告清理：全部开启") {
-                            adKickGroups = allGroups.toSet()
-                            WePrefs.putStringSet(KEY_ADKICK, allGroups.toSet())
-                            showToast(context, "已对 ${allGroups.size} 个群开启")
-                        }
-                        ActionRow("群签到：全部开启") {
-                            checkInGroups = allGroups.toSet()
-                            WePrefs.putStringSet(KEY_CHECKIN, allGroups.toSet())
-                            showToast(context, "已对 ${allGroups.size} 个群开启")
-                        }
-                        ActionRow("全部关闭") {
-                            disableNoticeAll(context)
-                            noticeOn = false
-                            reminderGroups = emptySet()
-                            kickGroups = emptySet()
-                            WePrefs.putStringSet(GK_GROUPS, emptySet())
-                            autoKickGroups = emptySet()
-                            WePrefs.putStringSet(KEY_AUTOKICK, emptySet())
-                            adKickGroups = emptySet()
-                            WePrefs.putStringSet(KEY_ADKICK, emptySet())
-                            checkInGroups = emptySet()
-                            WePrefs.putStringSet(KEY_CHECKIN, emptySet())
-                            showToast(context, "已清空所有群的自动管理")
-                        }
+                        var expandAll by remember { mutableStateOf(false) }
+                        ActionRow(if (expandAll) "收起全部群操作" else "批量管理所有群…") { expandAll = !expandAll }
+                        if (expandAll) {
+                            Text("以下操作立即应用到所有群，请谨慎选择。")
+                            ActionRow("进退群提醒：全部开启") {
+                                enableNoticeAll(context)
+                                noticeOn = true
+                                reminderGroups = allGroups.toSet()
+                                showToast(context, "已对所有群开启提醒")
+                            }
+                            ActionRow("关键词踢人：全部开启") {
+                                kickGroups = allGroups.toSet()
+                                WePrefs.putStringSet(GK_GROUPS, allGroups.toSet())
+                                showToast(context, "已对 ${allGroups.size} 个群开启")
+                            }
+                            ActionRow("进群自动移出：全部开启") {
+                                autoKickGroups = allGroups.toSet()
+                                WePrefs.putStringSet(KEY_AUTOKICK, allGroups.toSet())
+                                showToast(context, "已对 ${allGroups.size} 个群开启")
+                            }
+                            ActionRow("群广告清理：全部开启") {
+                                adKickGroups = allGroups.toSet()
+                                WePrefs.putStringSet(KEY_ADKICK, allGroups.toSet())
+                                showToast(context, "已对 ${allGroups.size} 个群开启")
+                            }
+                            ActionRow("群签到：全部开启") {
+                                checkInGroups = allGroups.toSet()
+                                WePrefs.putStringSet(KEY_CHECKIN, allGroups.toSet())
+                                showToast(context, "已对 ${allGroups.size} 个群开启")
+                            }
+                            ActionRow("全部关闭") {
+                                disableNoticeAll(context)
+                                noticeOn = false
+                                reminderGroups = emptySet()
+                                kickGroups = emptySet()
+                                WePrefs.putStringSet(GK_GROUPS, emptySet())
+                                autoKickGroups = emptySet()
+                                WePrefs.putStringSet(KEY_AUTOKICK, emptySet())
+                                adKickGroups = emptySet()
+                                WePrefs.putStringSet(KEY_ADKICK, emptySet())
+                                checkInGroups = emptySet()
+                                WePrefs.putStringSet(KEY_CHECKIN, emptySet())
+                                showToast(context, "已清空所有群的自动管理")
+                            }
 
+                        }
                         SectionTitle("提醒文案（全群共用）")
                         OutlinedTextField(
                             value = joinText,
@@ -323,24 +347,7 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        SectionTitle("单个群")
-                        ActionRow("选择一个群单独配置") {
-                            onDismiss()
-                            pickGroupThen(context) { gid ->
-                                // 先关掉总览再打开单群页，避免「弹窗套弹窗」，返回时只需按一次
-                                runCatching { closeRoot() }
-                                runCatching {
-                                    context.window?.decorView?.postDelayed({
-                                        showGroupDialog(context, gid) { onClick(context) }
-                                    }, 150L)
-                                }.onFailure {
-                                    showGroupDialog(context, gid) { onClick(context) }
-                                }
-                            }
-                        }
-                        AppearanceSettingsListItem(
-                            headlineContent = { Text("也可以在「群设置 - 群聊管理」里配置") }
-                        )
+
                     }
                 },
                 confirmButton = {

@@ -46,7 +46,7 @@ import kotlin.io.path.writeText
 
 @Feature(
     name = "显示群成员实名尾字",
-    categories = ["聊天"],
+    categories = ["群聊"],
     description = "通过转账接口获取并显示群成员的实名尾字"
 )
 object DisplayGroupMemberRealNamesLastChar : ClickableFeature(), IContactInfoProvider {

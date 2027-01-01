@@ -18,7 +18,7 @@ import com.binext.weavex.utils.android.showToast
  */
 @Feature(
     name = "朋友圈消息入口",
-    categories = ["首页右上角菜单"],
+    categories = ["界面美化"],
     description = "在首页右上角菜单加一项，直接进入朋友圈消息列表（打开即清红点）",
 )
 object OpenMomentsMessages : SwitchFeature(), WeHomeScreenPopupMenuApi.IMenuItemsProvider {

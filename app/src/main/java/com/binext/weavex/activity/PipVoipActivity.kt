@@ -80,7 +80,7 @@ class PipVoipActivity : ComponentActivity() {
             intent,
             EXTRA_RESULT_RECEIVER,
             ResultReceiver::class.java,
-        )!!
+        ) ?: run { finish(); return }
         current = this
         groupCall = intent.getBooleanExtra(EXTRA_GROUP_CALL, false)
         limited = intent.getBooleanExtra(EXTRA_LIMITED, false)
@@ -93,7 +93,12 @@ class PipVoipActivity : ComponentActivity() {
             }
         }
 
-        enterPictureInPictureMode(updatePipParams())
+        if (!runCatching { enterPictureInPictureMode(updatePipParams()) }.getOrDefault(false)) {
+            closing = true
+            android.widget.Toast.makeText(this, "请允许 WeaveX 使用画中画", android.widget.Toast.LENGTH_LONG).show()
+            receiver.send(RESULT_RESTORE, null)
+            finishAndRemoveTask()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

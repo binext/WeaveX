@@ -42,7 +42,6 @@
 /sdcard/Android/data/<宿主包名>/WeaveX/
 ├── logs/                     # 运行日志
 ├── assets/                   # 媒体资源 (需手动创建)
-├── scripts_js/               # JavaScript 脚本 (需手动创建)
 ├── scripts_java/             # Java 脚本 (需手动创建)
 ├── stickers/                 # 贴纸包 (需手动创建)
 ├── crashes/                  # 崩溃日志 (需启用「调试/崩溃拦截」)
@@ -56,10 +55,6 @@
 
 #### 脚本目录
 
-##### JavaScript
-
-JavaScript 脚本文件存放于 `<模块数据>/scripts_js/` 目录下, 脚本文件直接置入文件夹内。
-
 ##### Java
 
 Java 脚本目录存放于 `<模块数据>/scripts_java/` 目录下, 该目录下每个目录放置一个脚本, 每个脚本目录至少包含 `info.prop` `main.java`。
@@ -68,7 +63,7 @@ Java 脚本目录存放于 `<模块数据>/scripts_java/` 目录下, 该目录�
 
 贴纸存放于 `<模块数据>/stickers/` 目录下, 每个贴纸包为一个子目录。
 
-详见 [贴纸包同步](features/chat/stickers-sync.md)。
+在「聊天 → 表情面板」管理本地表情。升级后原有贴纸目录会保留。
 
 ### KV 存储
 

@@ -61,7 +61,7 @@ import kotlin.io.path.absolutePathString
 import kotlin.io.path.div
 import kotlin.io.path.exists
 
-@Feature(name = "转发收藏语音", categories = ["聊天"], description = "在聊天菜单的「收藏」中允许转发语音")
+@Feature(name = "转发收藏语音", categories = ["媒体与文件"], description = "在聊天菜单的「收藏」中允许转发语音")
 object ForwardFavoriteVoices : SwitchFeature() {
 
     @OptIn(ExperimentalSerializationApi::class)

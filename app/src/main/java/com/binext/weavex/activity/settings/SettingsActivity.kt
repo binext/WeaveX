@@ -14,8 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
@@ -25,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.pager.HorizontalPager
@@ -51,41 +48,34 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.outlined.Account_circle
-import com.composables.icons.materialsymbols.outlined.Add_circle
+import com.composables.icons.materialsymbols.outlined.Perm_media
 import com.composables.icons.materialsymbols.outlined.Article
 import com.composables.icons.materialsymbols.outlined.Bug_report
 import com.composables.icons.materialsymbols.outlined.Call
 import com.composables.icons.materialsymbols.outlined.Camera
 import com.composables.icons.materialsymbols.outlined.Chat
 import com.composables.icons.materialsymbols.outlined.Checklist
-import com.composables.icons.materialsymbols.outlined.Comedy_mask
-import com.composables.icons.materialsymbols.outlined.Contact_page
+import com.composables.icons.materialsymbols.outlined.Groups
 import com.composables.icons.materialsymbols.outlined.Contacts
 import com.composables.icons.materialsymbols.outlined.Home
 import com.composables.icons.materialsymbols.outlined.Imagesearch_roller
-import com.composables.icons.materialsymbols.outlined.Movie
 import com.composables.icons.materialsymbols.outlined.Newspaper
 import com.composables.icons.materialsymbols.outlined.Notifications
 import com.composables.icons.materialsymbols.outlined.Package_2
 import com.composables.icons.materialsymbols.outlined.Payments
 import com.composables.icons.materialsymbols.outlined.Settings
-import com.composables.icons.materialsymbols.outlined.Terminal
 import com.composables.icons.materialsymbols.outlined.Tune
 import com.composables.icons.materialsymbols.outlined.Wand_stars
 import com.composables.icons.materialsymbols.outlinedfilled.Article
 import com.composables.icons.materialsymbols.outlinedfilled.Home
 import com.composables.icons.materialsymbols.outlinedfilled.Settings
 import com.composables.icons.materialsymbols.outlinedfilled.Tune
-import com.binext.weavex.features.core.BaseFeature
-import com.binext.weavex.features.core.ClickableFeature
-import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.preferences.WePrefs
 import com.binext.weavex.ui.content.FloatingBottomBar
 import com.binext.weavex.ui.content.FloatingBottomBarDefaults
@@ -97,24 +87,18 @@ import com.binext.weavex.ui.style.AtmosphereBackground
 import com.binext.weavex.ui.style.GradientIcon
 import com.binext.weavex.ui.style.WxPalette
 import com.binext.weavex.ui.utils.theme.ModuleTheme
-import com.binext.weavex.utils.WeLogger
-import com.binext.weavex.utils.android.showToast
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -139,7 +123,8 @@ class SettingsActivity : ComponentActivity() {
                 LocalContext provides context,
                 LocalResources provides resources,
                 LocalActivity provides this,
-                LocalComponentActivity provides this
+                LocalComponentActivity provides this,
+                LocalFeatureStatistics provides rememberFeatureStatistics(),
             ) {
                 ModuleTheme {
                     SettingsRoot(onFinish = { finish() })
@@ -155,23 +140,21 @@ class SettingsActivity : ComponentActivity() {
 
 val FEATURE_CATEGORIES = listOf(
     "聊天" to MaterialSymbols.Outlined.Chat,
-    "联系人与群组" to MaterialSymbols.Outlined.Contacts,
-    "红包与支付" to MaterialSymbols.Outlined.Payments,
+    "联系人" to MaterialSymbols.Outlined.Contacts,
+    "群聊" to MaterialSymbols.Outlined.Groups,
     "朋友圈" to MaterialSymbols.Outlined.Camera,
-    "系统与隐私" to MaterialSymbols.Outlined.Wand_stars,
+    "红包与支付" to MaterialSymbols.Outlined.Payments,
+    "媒体与文件" to MaterialSymbols.Outlined.Perm_media,
+    "公众号与视频号" to MaterialSymbols.Outlined.Newspaper,
+    "小程序" to MaterialSymbols.Outlined.Package_2,
     "音视频通话" to MaterialSymbols.Outlined.Call,
     "通知" to MaterialSymbols.Outlined.Notifications,
     "界面美化" to MaterialSymbols.Outlined.Imagesearch_roller,
-    "公众号" to MaterialSymbols.Outlined.Newspaper,
-    "小程序" to MaterialSymbols.Outlined.Package_2,
-    "视频号" to MaterialSymbols.Outlined.Movie,
     "个人资料" to MaterialSymbols.Outlined.Account_circle,
-    "调试" to MaterialSymbols.Outlined.Bug_report,
-    "娱乐" to MaterialSymbols.Outlined.Comedy_mask,
     "批量操作" to MaterialSymbols.Outlined.Checklist,
-    "首页右上角菜单" to MaterialSymbols.Outlined.Add_circle,
-    "联系人详情页面" to MaterialSymbols.Outlined.Contact_page,
-    // 「密友功能」刻意放在列表**最后**（隐蔽入口，不显眼）；搜索页会排除该分类。
+    "系统与隐私" to MaterialSymbols.Outlined.Wand_stars,
+    "调试" to MaterialSymbols.Outlined.Bug_report,
+    // 密友总开关控制双入口，搜索继续排除所有密友项。
     "密友功能" to MaterialSymbols.Outlined.Contacts,
 )
 
@@ -182,7 +165,7 @@ val FEATURE_CATEGORIES = listOf(
 /** Navigation targets for the Settings activity's stack. */
 internal sealed interface SettingsNavTarget {
     data object Main : SettingsNavTarget
-    data class Category(val name: String) : SettingsNavTarget
+    data class Category(val name: String, val target: String?) : SettingsNavTarget
     data object License : SettingsNavTarget
     data object Acknowledgements : SettingsNavTarget
     data object HiddenContactsDiagnostics : SettingsNavTarget
@@ -194,7 +177,6 @@ internal sealed interface SettingsNavTarget {
 
 /**
  * 功能对象（在 Compose 之外）点击后要进子页面时的投递口。
- * 例如「界面美化 → 主题」：ThemeStore.onClick 只能拿到 Activity，拿不到导航栈。
  */
 internal object SettingsNavigation {
     val pending = mutableStateOf<SettingsNavTarget?>(null)
@@ -204,7 +186,7 @@ internal object SettingsNavigation {
 private fun SettingsRoot(onFinish: () -> Unit) {
     val stack = remember { mutableStateListOf<SettingsNavTarget>(SettingsNavTarget.Main) }
 
-    // 接住功能对象的导航请求，避免「点了主题只弹对话框」这种割裂体验。
+    // 接住功能对象的导航请求。
     val navRequest = SettingsNavigation.pending.value
     LaunchedEffect(navRequest) {
         if (navRequest != null) {
@@ -217,7 +199,17 @@ private fun SettingsRoot(onFinish: () -> Unit) {
     // 1) Hchat 脚本设置浮层开着 → 先关浮层；
     // 2) 停在子页面（分类详情/自检/日志等）→ 逐级 pop；
     // 3) 已在主页 → 交给 MainPagerScreen 内层的 BackHandler（先回 pager 第 0 页再退出）。
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val rootActivity = LocalComponentActivity.current
+    // 工具栏返回和预测性返回都由导航器直接弹栈。
+    LaunchedEffect(stack.size) { refreshFeatureStatistics() }
+    DisposableEffect(rootActivity) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refreshFeatureStatistics()
+        }
+        rootActivity.lifecycle.addObserver(observer)
+        onDispose { rootActivity.lifecycle.removeObserver(observer) }
+    }
     androidx.activity.compose.BackHandler {
         if (runCatching { h.Hchat.ui.miuix.MiuixSettingsPage.closeIfOpen(rootActivity) }.getOrDefault(false)) {
             return@BackHandler
@@ -240,7 +232,10 @@ private fun SettingsRoot(onFinish: () -> Unit) {
     ) { screen, push, pop ->
         when (screen) {
             SettingsNavTarget.Main -> MainPagerScreen(
-                onOpenCategory = { push(SettingsNavTarget.Category(it)) },
+                onOpenCategory = { name, target ->
+                    focusManager.clearFocus()
+                    push(SettingsNavTarget.Category(name, target))
+                },
                 onOpenAi = { push(SettingsNavTarget.Ai) },
                 onOpenLicense = { push(SettingsNavTarget.License) },
                 onOpenAcknowledgements = { push(SettingsNavTarget.Acknowledgements) },
@@ -256,6 +251,7 @@ private fun SettingsRoot(onFinish: () -> Unit) {
 
             is SettingsNavTarget.Category -> CategoryDetailScreen(
                 categoryName = screen.name,
+                target = screen.target,
                 onBack = pop,
                 onOpenHiddenContactsDiagnostics = { push(SettingsNavTarget.HiddenContactsDiagnostics) },
             )
@@ -293,7 +289,7 @@ private fun SettingsRoot(onFinish: () -> Unit) {
 
 @Composable
 private fun MainPagerScreen(
-    onOpenCategory: (String) -> Unit,
+    onOpenCategory: (String, String?) -> Unit,
     onOpenAi: () -> Unit,
     onOpenLicense: () -> Unit,
     onOpenAcknowledgements: () -> Unit,
@@ -581,109 +577,3 @@ fun Modifier.groupedCardItem(index: Int, count: Int): Modifier {
             bottomStart = if (bottom) r else z,
         )
 }
-
-// ---------------------------------------------------------------------------
-//  Shared feature row (miuix) — used by category detail and search
-// ---------------------------------------------------------------------------
-
-@Composable
-fun FeatureRow(
-    item: BaseFeature,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val context = LocalComponentActivity.current
-    val configKey = item.name
-
-    // API 服务 / 常驻常开功能等无开关项（非 SwitchFeature）：仅展示信息行，不注册开关
-    if (item !is SwitchFeature) {
-        BasicComponent(onClick = null) {
-            Text(
-                text = item.displayName,
-                fontSize = MiuixTheme.textStyles.headline1.fontSize,
-                fontWeight = FontWeight.Medium,
-                color = BasicComponentDefaults.titleColor().color,
-            )
-            Text(
-                text = item.description,
-                fontSize = MiuixTheme.textStyles.body2.fontSize,
-                color = BasicComponentDefaults.summaryColor().color,
-            )
-        }
-        return
-    }
-
-    DisposableEffect(configKey) {
-        item.setToggleCompletionCallback { onCheckedChange(item.isEnabled) }
-        onDispose {}
-    }
-
-    fun toggle(requested: Boolean) {
-        item as SwitchFeature
-        // 当前微信版本已不支持该功能时直接拒绝开启并说明原因，而不是让用户开了发现没反应。
-        val unavailable = if (requested) item.unavailableReason else null
-        if (unavailable != null) {
-            WeLogger.w("SettingsActivity", "拒绝开启 ${item.displayName}：$unavailable")
-            showToast(unavailable)
-            return
-        }
-        if (item.onBeforeToggle(requested, context)) {
-            WePrefs.putBool(configKey, requested)
-            item.isEnabled = requested
-            onCheckedChange(requested)
-        }
-    }
-
-    when (item) {
-        is ClickableFeature -> BasicComponent(
-            onClick = {
-                runCatching { item.onClick(context) }
-                    .onFailure { WeLogger.e("SettingsActivity", "onClick failed for ${item.displayName}", it) }
-            },
-            endActions = {
-                if (!item.noSwitchWidget) {
-                    Switch(checked = checked, onCheckedChange = { toggle(it) })
-                }
-            },
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = item.name,
-                    fontSize = MiuixTheme.textStyles.headline1.fontSize,
-                    fontWeight = FontWeight.Medium,
-                    color = BasicComponentDefaults.titleColor().color,
-                )
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    imageVector = MaterialSymbols.Outlined.Settings,
-                    contentDescription = "Configurable",
-                    modifier = Modifier
-                        .padding(end = if (!item.noSwitchWidget) 8.dp else 0.dp)
-                        .size(20.dp),
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            Text(
-                text = item.description,
-                fontSize = MiuixTheme.textStyles.body2.fontSize,
-                color = BasicComponentDefaults.summaryColor().color,
-            )
-        }
-
-        is SwitchFeature -> SwitchPreference(
-            title = item.name,
-            summary = item.description,
-            checked = checked,
-            onCheckedChange = { toggle(it) },
-        )
-    }
-}
-
-
-
-
-
-
-
-
-

@@ -5,7 +5,9 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ListItem
@@ -126,7 +128,7 @@ object CustomSourceApp : ClickableFeature(), IResolveDex {
                         )
 
                         Button(onClick = {
-                            showSourceAppPicker(context) { sourceApp ->
+                            showSourceAppPicker(context, appIdInput) { sourceApp ->
                                 appIdInput = sourceApp.appId
                                 appNameInput = sourceApp.appName
                             }
@@ -144,15 +146,22 @@ object CustomSourceApp : ClickableFeature(), IResolveDex {
         }
     }
 
-    private fun showSourceAppPicker(context: Context, onSelect: (SourceApp) -> Unit) {
+    private fun showSourceAppPicker(context: Context, currentId: String, onSelect: (SourceApp) -> Unit) {
         showComposeDialog(context) {
             var keyword by remember { mutableStateOf("") }
+            val sorted = remember {
+                val collator = java.text.Collator.getInstance(java.util.Locale.CHINA)
+                sourceApps.distinct().sortedWith { a, b ->
+                    val order = collator.compare(a.appName, b.appName)
+                    if (order != 0) order else a.appId.compareTo(b.appId)
+                }
+            }
             val filteredApps = remember(keyword) {
                 val query = keyword.trim()
                 if (query.isEmpty()) {
-                    sourceApps
+                    sorted
                 } else {
-                    sourceApps.filter {
+                    sorted.filter {
                         it.appId.contains(query, ignoreCase = true) || it.appName.contains(query, ignoreCase = true)
                     }
                 }
@@ -170,20 +179,37 @@ object CustomSourceApp : ClickableFeature(), IResolveDex {
                             modifier = Modifier.fillMaxWidth(),
                         )
 
+                        Text("按中文名称排序 · ${filteredApps.size} 项", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (filteredApps.isEmpty()) Text("没有匹配的应用，请换个名称或 ID")
+                        val state = androidx.compose.foundation.lazy.rememberLazyListState()
+                        androidx.compose.runtime.LaunchedEffect(keyword) { state.scrollToItem(0) }
                         LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(420.dp)
+                            state = state,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
                         ) {
                             items(filteredApps) { sourceApp ->
+                                val selected = currentId == sourceApp.appId
                                 ListItem(
+                                    leadingContent = {
+                                        androidx.compose.material3.Surface(shape = MaterialTheme.shapes.medium,
+                                            color = MaterialTheme.colorScheme.secondaryContainer) {
+                                            Text(sourceApp.appName.take(1), Modifier.padding(10.dp))
+                                        }
+                                    },
+                                    trailingContent = { if (selected) Text("当前", color = MaterialTheme.colorScheme.primary) },
+                                    colors = androidx.compose.material3.ListItemDefaults.colors(
+                                        containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceContainerLow
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
                                             onSelect(sourceApp)
                                             onDismiss()
                                         },
-                                    supportingContent = { Text(sourceApp.appId) },
+                                    supportingContent = { Text(sourceApp.appId, style = MaterialTheme.typography.bodySmall) },
                                     headlineContent = { Text(sourceApp.appName) },
                                 )
                             }

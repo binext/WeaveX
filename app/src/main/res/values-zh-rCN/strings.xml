@@ -306,8 +306,6 @@
     <string name="extensions_screen_title">扩展包</string>
     <string name="extensions_pack_script_deps_name">Java 脚本依赖</string>
     <string name="extensions_pack_script_deps_desc">供 Java 脚本引擎使用的未混淆 fastjson2 与 okhttp DEX</string>
-    <string name="extensions_pack_monet_generator_name">莫奈模块生成器</string>
-    <string name="extensions_pack_monet_generator_desc">用于生成零运行时损耗微信莫奈 RRO 模块的构建器、签名器与资源</string>
     <string name="extensions_pack_cloudflared_name">Cloudflared</string>
     <string name="extensions_pack_cloudflared_desc">已读追踪内置服务器模式的 Cloudflare Tunnel 桥接库</string>
     <string name="extensions_pack_archlinux_name">Arch Linux ARM64</string>
@@ -468,23 +466,21 @@
     <string name="licenses_license_names">许可：%1$s</string>
     <!-- Feature categories -->
     <string name="feature_category_chat_title">聊天</string>
-    <string name="feature_category_contacts_groups_title">联系人与群组</string>
+    <string name="feature_category_contacts_title">联系人</string>
+    <string name="feature_category_group_chats_title">群聊</string>
     <string name="feature_category_payment_title">红包与支付</string>
     <string name="feature_category_moments_title">朋友圈</string>
     <string name="feature_category_system_privacy_title">系统与隐私</string>
     <string name="feature_category_voip_title">音视频通话</string>
     <string name="feature_category_notifications_title">通知</string>
     <string name="feature_category_beautify_title">界面美化</string>
-    <string name="feature_category_official_accounts_title">公众号</string>
+    <string name="feature_category_official_accounts_channels_title">公众号与视频号</string>
     <string name="feature_category_miniapps_title">小程序</string>
-    <string name="feature_category_channels_title">视频号</string>
     <string name="feature_category_profile_title">个人资料</string>
     <string name="feature_category_debug_title">调试</string>
     <string name="feature_category_scripting_java_title">脚本 (Java)</string>
-    <string name="feature_category_entertain_title">娱乐</string>
     <string name="feature_category_batch_title">批量操作</string>
     <string name="feature_category_home_screen_menu_title">首页右上角菜单</string>
-    <string name="feature_category_contact_details_title">联系人详情页面</string>
     <string name="feature_category_api_title">API</string>
     <string name="feature_category_new_features_title">新功能</string>
     <string name="feature_category_enabled_title">已启用功能</string>
@@ -514,8 +510,6 @@
     <string name="feature_beautify_activity_transition_animation_description">将部分活动过渡动画替换为默认过渡或元素级共享动画 (没做完)</string>
     <string name="feature_beautify_conversation_list_name">美化对话列表</string>
     <string name="feature_beautify_conversation_list_description">为主页会话列表提供卡片布局、未读突出和分隔线设置</string>
-    <string name="feature_beautify_view_press_effect_name">美化组件按下效果</string>
-    <string name="feature_beautify_view_press_effect_description">将 View 的背景替换为 RippleDrawable (没写完)</string>
     <string name="feature_center_profile_card_name">资料卡居中</string>
     <string name="feature_center_profile_card_description">居中「我」界面的资料卡</string>
     <string name="feature_custom_message_bubbles_name">自定义消息气泡</string>
@@ -528,18 +522,6 @@
     <string name="feature_hide_other_devices_banner_description">隐藏主页顶部其他设备已登录横幅</string>
     <string name="feature_monet_engine_name">莫奈引擎</string>
     <string name="feature_monet_engine_description">根据模块设置的自定义配色为微信原生组件上色</string>
-    <string name="feature_monet_module_generator_name">莫奈引擎（模块）</string>
-    <string name="feature_monet_module_generator_description">生成可通过 Root 管理器安装、零运行时损耗的微信莫奈 RRO 模块。需要 Android 12+ 与莫奈模块生成器扩展包。</string>
-    <string name="monet_generator_unsupported">需要 Android 12 或更高版本。</string>
-    <string name="monet_generator_preparing">正在准备扩展包资源…</string>
-    <string name="monet_generator_building">正在为当前微信版本生成资源覆盖…</string>
-    <string name="monet_generator_signing">正在签名资源覆盖…</string>
-    <string name="monet_generator_packaging">正在打包 Root 模块…</string>
-    <string name="monet_generator_pack_invalid">莫奈模块生成器扩展包已损坏或不兼容，请删除后重新下载。</string>
-    <string name="monet_generator_failed">在%1$s阶段生成失败：%2$s</string>
-    <string name="monet_generator_output">模块已生成至：\n%1$s</string>
-    <string name="monet_generator_counts">共覆盖 %1$d 项资源（保留 %2$d、新增 %3$d、裁剪 %4$d）。</string>
-    <string name="monet_generator_install_hint">请通过 Magisk、KernelSU、APatch 或其衍生 Root 管理器安装此 ZIP，随后重启。KernelSU/APatch 用户还需在微信的 App Profile 中允许模块作用于微信。</string>
     <string name="feature_replace_navigation_bar_name">美化首页底部导航栏</string>
     <string name="feature_replace_navigation_bar_description">将首页底栏替换为 Material Design 或 Backdrop 风格</string>
     <string name="feature_themes_name">主题</string>
@@ -557,7 +539,7 @@
     <string name="feature_auto_enable_send_as_media_group_name">自动启用合并发送媒体</string>
     <string name="feature_auto_enable_send_as_media_group_description">发送媒体时自动勾选「发送后合并展示」选项</string>
     <string name="feature_auto_enable_send_original_media_name">自动启用发送原图</string>
-    <string name="feature_auto_enable_send_original_media_description">发送媒体时自动勾选发送原图选项</string>
+    <string name="feature_auto_enable_send_original_media_description">聊天选图时默认勾选「原图」，可手动取消</string>
     <string name="feature_auto_speech_to_text_name">自动语音转文字</string>
     <string name="feature_auto_speech_to_text_description">自动将语音消息转为文字</string>
     <string name="feature_auto_view_original_media_name">自动查看原图</string>
@@ -608,8 +590,6 @@
     <string name="feature_download_images_to_local_storage_description">在图片消息菜单添加保存按钮, 允许将图片文件缓存并保存到本地</string>
     <string name="feature_emoji_game_control_name">表情游戏控制</string>
     <string name="feature_emoji_game_control_description">自定义猜拳和骰子的结果</string>
-    <string name="feature_external_sharing_evolved_name">分享进化</string>
-    <string name="feature_external_sharing_evolved_description">让微信的系统分享菜单更易用 (没写完)</string>
     <string name="feature_fabricate_chat_history_message_name">伪造聊天记录消息</string>
     <string name="feature_fabricate_chat_history_message_description">创建伪造的聊天记录并生成卡片消息 XML</string>
     <string name="feature_fake_voice_duration_name">伪装语音时长</string>
@@ -648,8 +628,6 @@
     <string name="feature_quick_remove_quote_description">在输入退格时若输入框无文字自动清除引用</string>
     <string name="feature_quick_revoke_and_edit_name">一键撤回并重新编辑</string>
     <string name="feature_quick_revoke_and_edit_description">向消息长按菜单添加菜单项, 可快捷撤回消息并将文本内容加入输入框</string>
-    <string name="feature_quoted_message_direct_jump_name">引用消息直达</string>
-    <string name="feature_quoted_message_direct_jump_description">点击被引用消息时直接跳转至对应消息</string>
     <string name="feature_read_receipts_name">已读追踪</string>
     <string name="feature_read_receipts_description">追踪文本消息已读人数, 并在自己发送的消息上实时显示"已读 x 人"</string>
     <string name="feature_redirect_download_path_name">重定向文件下载路径</string>
@@ -676,8 +654,6 @@
     <string name="feature_stickers_manager_enhancements_description">在「整理」界面底栏的添加更多功能</string>
     <string name="feature_super_conversation_pinning_name">超级对话置顶</string>
     <string name="feature_super_conversation_pinning_description">在首页对话列表长按菜单设置优先级, 置顶和非置顶对话分别按优先级排序</string>
-    <string name="feature_swipe_conversation_operations_name">左划对话菜单</string>
-    <string name="feature_swipe_conversation_operations_description">在主页对话列表向左滑动展开菜单, 可对对话执行隐藏或删除等操作\n点击配置可选择启用「置顶」和「免打扰」快捷按钮</string>
     <string name="feature_swipe_message_operations_name">滑动消息快捷操作</string>
     <string name="feature_swipe_message_operations_description">在消息上滑动以引用, 并可选复读或编辑为次要操作</string>
     <string name="feature_view_sticker_as_image_name">表情消息以图片打开</string>
@@ -707,16 +683,12 @@
     <string name="feature_anti_sec_msg_description">无视自己或别人发送的消息中的安全属性，长按消息始终显示正常、完整菜单</string>
     <string name="feature_anti_read_receipts_name">反已读追踪</string>
     <string name="feature_anti_read_receipts_description">拦截嵌入视频号缩略图链接中的追踪像素请求</string>
-    <string name="feature_auto_add_nearby_friends_name">自动添加附近的人</string>
-    <string name="feature_auto_add_nearby_friends_description">在附近的人菜单中添加菜单项, 可全自动向附近的人按模板发送消息 (没写完)</string>
     <string name="feature_auto_dnd_after_join_group_name">加入群聊自动免打扰</string>
     <string name="feature_auto_dnd_after_join_group_description">加入新的群聊后自动开启消息免打扰</string>
     <string name="feature_auto_remark_new_friends_name">添加自动备注</string>
     <string name="feature_auto_remark_new_friends_description">添加好友时自动备注</string>
     <string name="feature_custom_local_friend_avatars_name">自定义好友本地头像</string>
     <string name="feature_custom_local_friend_avatars_description">为指定联系人或群组使用本地图片替换显示的头像</string>
-    <string name="feature_delete_fake_groups_name">删除假群组</string>
-    <string name="feature_delete_fake_groups_description">彻底清除假群组 (仅清除本地数据库，不影响原群)。</string>
     <string name="feature_detect_deleted_friends_name">检测单向删除好友</string>
     <string name="feature_detect_deleted_friends_description">批量扫描全部好友, 检测是否被对方单向删除</string>
     <string name="feature_display_group_member_messages_name">查看群成员消息历史</string>
@@ -729,8 +701,6 @@
     <string name="feature_limit_group_member_nickname_length_description">限制群聊中成员昵称的最大显示长度（不计模块注入的文本）</string>
     <string name="feature_modify_friends_count_name">修改好友数量</string>
     <string name="feature_modify_friends_count_description">修改联系人页显示的好友数量，不会改变实际联系人数据</string>
-    <string name="feature_open_conversation_name">跳转对话</string>
-    <string name="feature_open_conversation_description">打开指定微信 ID 的对话/好友主页/好友设置界面</string>
     <string name="feature_quick_open_moments_name">快捷打开朋友圈</string>
     <string name="feature_quick_open_moments_description">在首页对话列表长按菜单添加菜单项, 可点击一键跳转到朋友圈</string>
     <string name="feature_remove_group_member_nickname_control_characters_name">移除群成员昵称控制字符</string>
@@ -743,10 +713,6 @@
     <string name="feature_round_avatars_description">自定义微信全局头像渲染的圆角弧度</string>
     <string name="feature_show_wx_id_in_contact_details_name">显示微信 ID</string>
     <string name="feature_show_wx_id_in_contact_details_description">在联系人与群组详情页面显示微信 ID</string>
-    <string name="feature_split_group_call_name">分裂群组通话</string>
-    <string name="feature_split_group_call_description">随机生成假群 ID, 并发起群通话或实时对讲后终止推送到他人手机</string>
-    <string name="feature_split_group_chats_name">分裂群组</string>
-    <string name="feature_split_group_chats_description">让群聊一分为二; 在假群聊中发送的红包即为假红包</string>
     <string name="feature_hide_contacts_notifications_name">隐藏联系人通知抑制</string>
     <string name="feature_hide_contacts_notifications_description">在 push 进程内抑制被隐藏联系人的新消息通知 (随「隐藏联系人」开关自动生效)</string>
     <string name="feature_copy_we_chat_debug_info_name">复制调试信息</string>
@@ -771,20 +737,12 @@
     <string name="feature_trigger_crash_description">没事别点</string>
     <string name="feature_clear_profile_details_name">清空资料信息</string>
     <string name="feature_clear_profile_details_description">清空当前用户的地区与性别等资料信息</string>
-    <string name="feature_image_rotation_name">图片旋转</string>
-    <string name="feature_image_rotation_description">让微信中的图片持续旋转</string>
-    <string name="feature_rainbow_text_name">彩虹文本</string>
-    <string name="feature_rainbow_text_description">让微信中的文字显示为动态彩虹渐变</string>
-    <string name="feature_troll_ban_name">防止封号</string>
-    <string name="feature_troll_ban_description">你 被 骗 了</string>
     <string name="feature_kill_host_process_name">强行停止</string>
     <string name="feature_kill_host_process_description">在首页右上角菜单添加「强行停止」选项</string>
     <string name="feature_mark_all_as_read_name">清空未读</string>
     <string name="feature_mark_all_as_read_description">在首页右上角菜单添加「清空未读」选项</string>
     <string name="feature_module_settings_name">模块设置</string>
     <string name="feature_module_settings_description">在首页右上角菜单添加「WeKit」选项</string>
-    <string name="feature_open_conversation_menu_name">跳转对话菜单</string>
-    <string name="feature_open_conversation_menu_description">在首页右上角菜单添加「跳转对话」选项</string>
     <string name="feature_toggle_all_conversations_visibility_name">显隐全部对话</string>
     <string name="feature_toggle_all_conversations_visibility_description">在首页右上角菜单添加菜单项, 可显示或隐藏全部对话</string>
     <string name="feature_bypass_underage_gaming_limit_name">绕过防沉迷</string>
@@ -851,8 +809,6 @@
     <string name="feature_use_legacy_official_accounts_view_description">!!! 仅适用于旧版本微信 !!!\n新版本已在代码中移除旧 UI, 无法继续使用本功能</string>
     <string name="feature_use_multi_web_view_for_official_accounts_name">允许公众号网页多开</string>
     <string name="feature_use_multi_web_view_for_official_accounts_description">为公众号时间线预加载网页启用多任务</string>
-    <string name="feature_allow_private_chat_receive_outgoing_red_packets_name">允许领取私聊红包</string>
-    <string name="feature_allow_private_chat_receive_outgoing_red_packets_description">允许打开私聊中自己发出的红包\n可能导致发送红包提示「请求不成功」</string>
     <string name="feature_auto_accept_transfers_name">自动接收转账</string>
     <string name="feature_auto_accept_transfers_description">监听消息并自动接收转账</string>
     <string name="feature_auto_open_red_packets_name">自动抢红包</string>
@@ -989,8 +945,6 @@
     <string name="feature_we_transfer_api_description">提供转账相关发包能力</string>
     <string name="feature_we_packet_dispatcher_name">数据包拦截与篡改服务</string>
     <string name="feature_we_packet_dispatcher_description">响应数据包拦截与篡改</string>
-    <string name="feature_we_alert_dialog_api_name">对话框 API</string>
-    <string name="feature_we_alert_dialog_api_description">提供显示微信自带对话框的能力</string>
     <string name="feature_we_chat_input_bar_api_name">聊天输入栏监听服务</string>
     <string name="feature_we_chat_input_bar_api_description">提供聊天输入栏文本变化的监听能力</string>
     <string name="feature_we_chat_input_bar_menu_api_name">聊天输入栏增强 API</string>
@@ -2100,24 +2054,6 @@
     <string name="chat_swipe_edit_description">启用后，次要划动操作变为「编辑」（仅文字消息）；关闭时为「复读」</string>
     <string name="chat_swipe_swap">对调左右划</string>
     <string name="chat_swipe_swap_description">启用后，左划%1$s，右划引用</string>
-    <string name="chat_swipe_conversation_config">左划菜单配置</string>
-    <string name="chat_swipe_conversation_pin_description">在「隐藏」左侧显示置顶快捷按钮</string>
-    <string name="chat_swipe_conversation_pin_toggle">置顶 / 取消置顶</string>
-    <string name="chat_swipe_conversation_mute_description">在「隐藏」左侧显示免打扰快捷按钮</string>
-    <string name="chat_swipe_conversation_mute_toggle">免打扰 / 取消免打扰</string>
-    <string name="chat_conversation_pin">置顶</string>
-    <string name="chat_conversation_unpin">取消置顶</string>
-    <string name="chat_conversation_mute">免打扰</string>
-    <string name="chat_conversation_unmute">取消免打扰</string>
-    <string name="chat_conversation_hide">隐藏</string>
-    <string name="chat_conversation_delete_title">删除对话</string>
-    <string name="chat_conversation_delete_message">确定删除该对话？此操作将同时删除所有消息记录</string>
-    <string name="chat_conversation_deleted">已删除</string>
-    <string name="chat_conversation_hidden">已隐藏</string>
-    <string name="chat_conversation_pinned">已置顶</string>
-    <string name="chat_conversation_unpinned">已取消置顶</string>
-    <string name="chat_conversation_muted">已开启免打扰</string>
-    <string name="chat_conversation_unmuted">已关闭免打扰</string>
     <string name="chat_sticker_manager_select_all">全选</string>
     <string name="chat_sticker_manager_select_none">全不选</string>
     <string name="chat_sticker_manager_invert">反选</string>
@@ -2738,18 +2674,12 @@
         <item quantity="other">已群发到 %1$d/%2$d 个对象</item>
     </plurals>
     <!-- Task 5 group 1: contacts -->
-    <string name="contacts_auto_add_nearby_menu">自动加好友</string>
     <string name="contacts_auto_remark_format">备注格式</string>
     <string name="contacts_auto_remark_insert_placeholder">点击插入占位符：</string>
     <string name="contacts_auto_remark_time_format">时间格式</string>
     <string name="contacts_modify_count_hide">隐藏好友数量</string>
     <string name="contacts_modify_count_display">显示数量</string>
-    <string name="contacts_wechat_id">微信 ID</string>
-    <string name="contacts_wechat_id_empty">微信 ID 为空！</string>
     <string name="contacts_wechat_id_value">微信 ID：%1$s</string>
-    <string name="contacts_open_homepage">好友主页</string>
-    <string name="contacts_open_settings">好友设置</string>
-    <string name="contacts_open_chat">对话</string>
     <string name="contacts_open_moments">朋友圈</string>
     <string name="contacts_round_avatar_radius">圆角弧度</string>
     <string name="contacts_nickname_max_characters">最大字符数</string>
@@ -2758,21 +2688,6 @@
     <string name="contacts_copied">已复制</string>
     <string name="contacts_copy">复制</string>
     <string name="contacts_group_message_history">查看群消息历史</string>
-    <string name="contacts_delete_fake_none">未发现假群组！</string>
-    <plurals name="contacts_delete_fake_select_title">
-        <item quantity="one">删除假群组（共 %1$d 个）</item>
-        <item quantity="other">删除假群组（共 %1$d 个）</item>
-    </plurals>
-    <string name="contacts_delete_fake_select_one">请选择至少一个假群</string>
-    <string name="contacts_delete_fake_confirm_title">确认删除</string>
-    <plurals name="contacts_delete_fake_confirm_message">
-        <item quantity="one">确定要删除选中的 %1$d 个假群组吗？此操作不可逆，原群不受影响。</item>
-        <item quantity="other">确定要删除选中的 %1$d 个假群组吗？此操作不可逆，原群不受影响。</item>
-    </plurals>
-    <plurals name="contacts_delete_fake_done">
-        <item quantity="one">已清除 %1$d 个假群组</item>
-        <item quantity="other">已清除 %1$d 个假群组</item>
-    </plurals>
     <string name="contacts_custom_avatar_add">添加自定义头像</string>
     <string name="contacts_custom_avatar_change">更换自定义头像</string>
     <string name="contacts_custom_avatar_title">自定义头像</string>
@@ -2874,24 +2789,10 @@
     <string name="contacts_schedule_once_deleted">单次任务触发后会自动删除</string>
     <string name="contacts_schedule_past_time">该时间已过，请选择一个将来的时间</string>
     <string name="contacts_schedule_conflict">已有定时任务会在同一时间触发，请换一个时间</string>
-    <string name="contacts_split_call_voip_mode">发起假群通话并挂断</string>
-    <string name="contacts_split_call_walkie_talkie_mode">发起假群实时对讲机并终止</string>
-    <string name="contacts_split_call_repeat_count">重复次数</string>
-    <string name="contacts_split_call_invalid_repeat">请输入大于 0 的重复次数</string>
-    <string name="contacts_split_call_already_running">已有分裂群组通话任务正在执行</string>
-    <plurals name="contacts_split_call_done_cleaned">
-        <item quantity="one">任务结束：成功 %1$d 次，失败 %2$d 次，已自动清理 %3$d 个假群</item>
-        <item quantity="other">任务结束：成功 %1$d 次，失败 %2$d 次，已自动清理 %3$d 个假群</item>
-    </plurals>
-    <plurals name="contacts_split_call_done_cleanup_failed">
-        <item quantity="one">任务结束：成功 %1$d 次，失败 %2$d 次，自动清理 %3$d 个假群失败</item>
-        <item quantity="other">任务结束：成功 %1$d 次，失败 %2$d 次，自动清理 %3$d 个假群失败</item>
-    </plurals>
     <!-- Task 5 group 1: home-screen menu -->
     <string name="home_menu_force_stop">强行停止</string>
     <string name="home_menu_mark_all_read">清空未读</string>
     <string name="home_menu_all_marked_read">已将全部未读消息标为已读</string>
-    <string name="home_menu_open_conversation">跳转对话</string>
     <string name="home_menu_show_conversations">显示对话</string>
     <string name="home_menu_hide_conversations">隐藏对话</string>
     <!-- Task 5 group 2: 界面美化 -->
@@ -3630,9 +3531,6 @@
     <string name="clear_profile_details_server_response_code">服务器返回码：%1$s</string>
     <string name="clear_profile_details_send_failure">发送失败</string>
     <string name="clear_profile_details_send_failure_details">类型：%1$s，代码：%2$s，消息：%3$s</string>
-    <string name="image_rotation_only_avatars">只对头像生效</string>
-    <string name="image_rotation_period_milliseconds">旋转周期（毫秒）</string>
-    <string name="image_rotation_period_requirement">请输入大于 0 的毫秒数</string>
     <string name="java_scripts_dialog_title">Java 脚本</string>
     <string name="java_scripts_empty">暂无脚本</string>
     <string name="java_script_status_enabled">已启用</string>

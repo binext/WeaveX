@@ -20,7 +20,7 @@ import org.luckypray.dexkit.DexKitBridge
  */
 @Feature(
     name = "解除风险文件拦截",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "绕过“此文件已被用户投诉并核实存在安全风险，无法接收/无法打开”的提示，允许正常接收和打开被标记的文件"
 )
 object BypassRiskFileBlocking : SwitchFeature(), IResolveDex {

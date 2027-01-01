@@ -27,7 +27,7 @@ import java.util.Locale
 
 @Feature(
     name = "加入群聊自动免打扰",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "加入新的群聊后自动开启消息免打扰"
 )
 object AutoDndAfterJoinGroup : SwitchFeature(), IResolveDex {

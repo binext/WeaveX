@@ -15,7 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-@Feature(name = "语音保存到本地", categories = ["聊天"], description = "在语音消息菜单添加保存按钮, 允许将语音文件保存到本地")
+@Feature(name = "语音保存到本地", categories = ["媒体与文件"], description = "在语音消息菜单添加保存按钮, 允许将语音文件保存到本地")
 object SaveVoicesToLocalStorage : SwitchFeature(), WeChatMessageContextMenuApi.IMenuItemsProvider {
 
     private const val TAG = "SaveVoicesToLocalStorage"

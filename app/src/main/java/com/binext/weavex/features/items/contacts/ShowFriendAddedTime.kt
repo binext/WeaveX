@@ -14,7 +14,7 @@ import java.time.temporal.ChronoUnit
 
 @Feature(
     name = "显示添加时间",
-    categories = ["联系人与群组"],
+    categories = ["联系人"],
     description = "在联系人详情页显示添加好友的日期与已添加天数；微信没记录时按最早聊天记录估算",
 )
 object ShowFriendAddedTime : SwitchFeature(), WeContactHeaderApi.Provider {

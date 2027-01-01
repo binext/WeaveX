@@ -16,7 +16,7 @@ import com.binext.weavex.utils.WeLogger
 import org.luckypray.dexkit.DexKitBridge
 import java.util.WeakHashMap
 
-@Feature(name = "自动查看原图", categories = ["聊天"], description = "在打开图片和视频时自动点击查看原图")
+@Feature(name = "自动查看原图", categories = ["媒体与文件"], description = "在打开图片和视频时自动点击查看原图")
 object AutoViewOriginalMedia : SwitchFeature(), IResolveDex {
 
     private const val TAG = "AutoViewOriginalMedia"
@@ -37,26 +37,33 @@ object AutoViewOriginalMedia : SwitchFeature(), IResolveDex {
 
     private class ImageClick(val page: Int, val time: Long)
 
-    // 这些字段和方法只对微信 8.0.80 的这个构建核验过。
+    // 只绑定已逐项核对的 3220 / 3240 操作层。
     private val galleryImageControls by lazy {
-        if (HostInfo.versionCode != 3220L) return@lazy null
+        val v81 = HostInfo.versionCode == 3240L
+        if (!v81 && HostInfo.versionCode != 3220L) return@lazy null
         runCatching {
-            GalleryImageControls(HostInfo.application.classLoader.loadClass(GALLERY_CLASS))
+            GalleryImageControls(HostInfo.application.classLoader.loadClass(GALLERY_CLASS), v81)
         }.onFailure { WeLogger.w(TAG, "读取图片预览的原图控件失败", it) }.getOrNull()
     }
 
-    private class GalleryImageControls(gallery: Class<*>) {
-        val updateOverlay = gallery.getDeclaredMethod("M7", Int::class.javaPrimitiveType)
-        private val currentPage = gallery.getDeclaredMethod("v8")
-        private val footerButton = gallery.getDeclaredField("O1")
-        private val videoFooterButton = gallery.getDeclaredField("P")
-        private val overlays = gallery.getDeclaredField("q3")
+    private class GalleryImageControls(gallery: Class<*>, v81: Boolean) {
+        val updateOverlay = gallery.getDeclaredMethod(if (v81) "h8" else "M7", Int::class.javaPrimitiveType)
+        private val currentPage = gallery.getDeclaredMethod(if (v81) "Q8" else "v8")
+        private val footerButton = gallery.getDeclaredField(if (v81) "Q1" else "O1")
+        private val videoFooterButton = gallery.getDeclaredField(if (v81) "Q" else "P")
+        private val overlays = gallery.getDeclaredField(if (v81) "s3" else "q3")
         private val overlayAt = overlays.type.getDeclaredMethod("e", Int::class.javaPrimitiveType)
         private val binding = overlayAt.returnType.getDeclaredField("a")
         private val imageFooter = binding.type.getDeclaredField("u")
         private val overlayButton = imageFooter.type.getDeclaredField("b")
         private val videoControls = binding.type.getDeclaredField("v")
         private val videoOverlayButton = videoControls.type.getDeclaredField("c")
+
+        init {
+            listOf(currentPage, footerButton, videoFooterButton, overlays, overlayAt,
+                binding, imageFooter, overlayButton, videoControls, videoOverlayButton)
+                .forEach { it.isAccessible = true }
+        }
 
         fun page(gallery: Activity): Int? =
             runCatching { currentPage.invoke(gallery) as? Int }.getOrNull()
@@ -110,10 +117,13 @@ object AutoViewOriginalMedia : SwitchFeature(), IResolveDex {
                 val gallery = thisObject as? Activity ?: return@hookAfter
                 val page = args.getOrNull(0) as? Int ?: return@hookAfter
                 // 等微信更新完当前图片的操作层，再检查按钮是否可点击。
-                mainHandler.post {
+                // 首帧可能尚未取得焦点。延迟检查仍需核对当前页，快速翻页不能点到上一页。
+                val checkPage = Runnable {
                     clickCurrentOriginalMedia(gallery, page, imageViews, video = false)
                     clickCurrentOriginalMedia(gallery, page, imageViews, video = true, allowFooter = false)
                 }
+                mainHandler.post(checkPage)
+                mainHandler.postDelayed(checkPage, 450L)
             }
         }
 
@@ -143,18 +153,14 @@ object AutoViewOriginalMedia : SwitchFeature(), IResolveDex {
             }
         }
 
-        // 8.0.81：原来依赖的 ImageGalleryUI.xa()/p8() 已没有任何调用者（死代码，
-        // dex 全量扫描 0 命中），自动点原图永远不会触发。ImageGalleryUI 自己没有
-        // onResume（继承基类），这里直接 hook Activity.onResume，只在图片查看页
-        // 扫一次视图树找「查看原图 / 查看原视频」按钮并点击——不依赖任何内部锚点。
+        // 已绑定操作层时无需全局监听 Activity，旧版继续使用页面扫描兜底。
+        if (imageViews != null) return
         runCatching {
             val onResume = Activity::class.java.getDeclaredMethod("onResume")
             onResume.hookAfter {
                 val activity = thisObject as? Activity ?: return@hookAfter
                 if (activity.javaClass.name != GALLERY_CLASS) return@hookAfter
                 val decor = activity.window?.decorView ?: return@hookAfter
-                // 已按当前页绑定控件的版本由宿主更新回调处理。
-                if (imageViews != null) return@hookAfter
                 decor.post { if (isActive) scan(activity) }
                 decor.postDelayed({ if (isActive) scan(activity) }, 800L)
             }

@@ -38,7 +38,7 @@ import org.luckypray.dexkit.DexKitBridge
 
 @Feature(
     name = "表情消息以图片打开",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "点击聊天中的贴纸时使用微信原生图片查看器打开"
 )
 object ViewStickerAsImage : SwitchFeature(), IResolveDex {

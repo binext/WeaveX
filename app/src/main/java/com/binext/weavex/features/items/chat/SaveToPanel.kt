@@ -28,7 +28,7 @@ import kotlin.io.path.name
 
 @Feature(
     name = "保存到面板",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "在表情或语音消息菜单添加保存按钮, 可选择对应面板中的目标包",
 )
 object SaveToPanel : SwitchFeature(), WeChatMessageContextMenuApi.IMenuItemsProvider {

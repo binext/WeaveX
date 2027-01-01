@@ -36,7 +36,7 @@ import java.io.FileWriter
  */
 @Feature(
     name = "群成员导出",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "把指定群的成员名单导出为 CSV 文件"
 )
 object GroupMemberExport : ClickableFeature() {

@@ -68,7 +68,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 @Feature(
     name = "群公告快捷发布",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "选择群聊并输入公告内容, 一键把公告广播到选中的群（当前版本以群消息形式发布）"
 )
 object GroupNoticePublisher : ClickableFeature() {

@@ -2,6 +2,8 @@ package com.binext.weavex.features.items.moments
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
+import com.binext.weavex.ui.content.SettingsTabs
+import com.binext.weavex.ui.content.SettingsSurfaces
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,7 +24,6 @@ import com.binext.weavex.ui.content.SettingsValueEntry
 import com.binext.weavex.ui.content.Button
 import com.binext.weavex.ui.content.CompactTimePickerDialog
 import com.binext.weavex.ui.content.TextButton
-import com.binext.weavex.ui.style.WxPalette
 import com.binext.weavex.ui.utils.showSettingsDialog
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -48,29 +49,89 @@ internal fun MomentsSwitch(title: String, checked: Boolean, enabled: Boolean = t
     AppearanceSettingsSwitch(title, checked, description, enabled, change)
 
 @Composable
-internal fun MomentsTypes(selected: Set<String>, change: (Set<String>) -> Unit) {
-    val options = MomentsInteractionRules.typeOptions
+internal fun MomentsTitle(title: String, records: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (selected.isEmpty()) "朋友圈类型 · 不限" else "朋友圈类型 · 已选 ${selected.size} 种", Modifier.weight(1f),
-            style = MaterialTheme.typography.bodyMedium)
-        TextButton({ change(if (selected.containsAll(options.map { it.name })) emptySet() else options.map { it.name }.toSet()) }) {
-            Text(if (selected.containsAll(options.map { it.name })) "清空" else "全选")
+        Text(title, Modifier.weight(1f))
+        TextButton(records) { Text("记录", style = MaterialTheme.typography.labelLarge) }
+    }
+}
+
+/** 分栏只切换显示内容。草稿由上层持有，整页保存一次，切换时重置滚动位置。 */
+@Composable
+internal fun MomentsPages(labels: List<String>, content: @Composable ColumnScope.(Int) -> Unit) {
+    var page by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsTabs(labels, page) { page = it }
+        Box(Modifier.weight(1f)) {
+            key(page) { MomentsSettingsColumn { content(page) } }
         }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val minWidth = (72f * LocalDensity.current.fontScale).dp
-        val columns = ((maxWidth + 6.dp) / (minWidth + 6.dp)).toInt().coerceIn(1, 3)
-        Column {
-            options.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { kind ->
-                        MomentsChoice(kind.label, kind.name in selected, Modifier.weight(1f)) {
-                            change(if (kind.name in selected) selected - kind.name else selected + kind.name)
+}
+
+internal fun audienceHint(white: Boolean, count: Int): String? = when {
+    count != 0 -> null
+    white -> "白名单为空，暂不处理任何好友"
+    else -> "黑名单为空，所有符合条件的好友都在范围内"
+}
+
+@Composable
+internal fun MomentsTypes(context: ComponentActivity, selected: Set<String>, change: (Set<String>) -> Unit) {
+    val options = MomentsInteractionRules.typeOptions
+    val chosen = options.filter { it.name in selected }
+    val summary = when (chosen.size) {
+        0 -> "不限"
+        1 -> chosen.first().label
+        else -> "已选 ${chosen.size} 种"
+    }
+    val hint = if (chosen.size < 2) null else chosen.take(3).joinToString("、") { it.label } +
+        if (chosen.size > 3) "等" else ""
+    MomentsEntry("动态类型", summary, hint) {
+        showSettingsDialog(context) {
+            var draft by remember { mutableStateOf(selected) }
+            val groups = listOf(
+                "日常发布" to setOf("TEXT", "IMAGE", "LIVE_PHOTO", "VIDEO"),
+                "分享与转发" to setOf("LINK", "ARTICLE", "SINGLE_PAGE", "VIDEO_LINK", "MUSIC", "AUDIO", "FINDER", "LIVE", "NOTE")
+            )
+            val other = options.map { it.name }.toSet() - groups.flatMap { it.second }.toSet()
+            AlertDialogContent(title = { Text("动态类型") }, text = {
+                Column {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (draft.isEmpty()) "不限类型" else "已选 ${draft.size} 种", Modifier.weight(1f),
+                            color = SettingsSurfaces.secondary(), style = MaterialTheme.typography.bodySmall)
+                        TextButton({ draft = emptySet() }, enabled = draft.isNotEmpty()) { Text("不限") }
+                        TextButton({ draft = options.map { it.name }.toSet() }) { Text("全选") }
+                    }
+                    Box(Modifier.weight(1f, fill = false)) {
+                        MomentsSettingsColumn {
+                            for ((label, names) in groups + listOf("其他" to other)) {
+                                val items = options.filter { it.name in names }
+                                if (items.isEmpty()) continue
+                                MomentsSection(label) {
+                                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                        val minWidth = (104f * LocalDensity.current.fontScale).dp
+                                        val columns = ((maxWidth + 6.dp) / (minWidth + 6.dp)).toInt().coerceIn(1, 3)
+                                        Column {
+                                            items.chunked(columns).forEach { row ->
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    row.forEach { kind ->
+                                                        val checked = kind.name in draft
+                                                        MomentsChoice(kind.label, checked, Modifier.weight(1f)) {
+                                                            draft = if (checked) draft - kind.name else draft + kind.name
+                                                        }
+                                                    }
+                                                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-            }
+            }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
+                Button({ change(draft); onDismiss() }) { Text(if (draft.isEmpty()) "确定不限" else "确定") }
+            })
         }
     }
 }
@@ -118,8 +179,8 @@ internal fun MomentsTimeEntry(context: ComponentActivity, start: String, end: St
 
 @Composable
 internal fun MomentsNumberEntry(context: ComponentActivity, title: String, value: String, unit: String,
-    max: Long, presets: List<Long>, change: (String) -> Unit) {
-    val display = value.toLongOrNull()?.takeIf { it > 0 }?.let { "$it $unit" } ?: "不限"
+    max: Long, presets: List<Long>, change: (String) -> Unit, zero: String = "不限", minimum: Long = 0L) {
+    val display = value.toLongOrNull()?.takeIf { it > 0 }?.let { "$it $unit" } ?: zero
     MomentsEntry(title, display) {
         showSettingsDialog(context) {
             var input by remember { mutableStateOf(value.ifBlank { "0" }) }
@@ -129,18 +190,18 @@ internal fun MomentsNumberEntry(context: ComponentActivity, title: String, value
                     presets.chunked(3).forEach { group ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             group.forEach { p ->
-                                MomentsChoice(if (p == 0L) "不限" else "$p $unit", n == p, Modifier.weight(1f), singleChoice = true) { input = p.toString() }
+                                MomentsChoice(if (p == 0L) zero else "$p $unit", n == p, Modifier.weight(1f), singleChoice = true) { input = p.toString() }
                             }
                             repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                     OutlinedTextField(input, { input = it.filter(Char::isDigit).take(9) }, label = { Text("自定义（$unit）") },
                         singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        isError = n == null || n !in 0..max)
-                    Text("0 表示不限，最大 $max $unit。", style = MaterialTheme.typography.bodySmall)
+                        isError = n == null || n !in minimum..max)
+                    Text(if (minimum == 0L) "0 表示${zero}，最大 $max $unit。" else "可设置 $minimum 到 $max $unit", style = MaterialTheme.typography.bodySmall)
                 }
             }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
-                Button({ if (n != null && n in 0..max) { change(n.toString()); onDismiss() } }, enabled = n != null && n in 0..max) { Text("确定") }
+                Button({ if (n != null && n in minimum..max) { change(n.toString()); onDismiss() } }, enabled = n != null && n in minimum..max) { Text("确定") }
             })
         }
     }
@@ -149,11 +210,18 @@ internal fun MomentsNumberEntry(context: ComponentActivity, title: String, value
 @Composable
 internal fun MomentsFrequency(context: ComponentActivity, start: String, end: String, changeTime: (String, String) -> Unit,
     age: String, changeAge: (String) -> Unit, limit: String, changeLimit: (String) -> Unit,
-    delay: String, changeDelay: (String) -> Unit, milliseconds: Boolean) {
+    delay: String, changeDelay: (String) -> Unit, milliseconds: Boolean,
+    discovery: String, changeDiscovery: (String) -> Unit) {
     MomentsSection("时间与频率", style = SettingsGroupStyle.Grouped) {
         MomentsTimeEntry(context, start, end, changeTime)
         MomentsNumberEntry(context, "朋友圈有效期", age, "小时", 99999, listOf(0, 1, 6, 12, 24, 48), changeAge)
         MomentsNumberEntry(context, "单人每日上限", limit, "次", 99999, listOf(0, 1, 3, 5, 10), changeLimit)
+        MomentsNumberEntry(context, "发现后延迟", discovery, "分钟", 1440, listOf(0, 1, 5, 10, 20, 30),
+            changeDiscovery, "不延迟")
+        val wait = discovery.toIntOrNull() ?: 0
+        val schedule = if (wait == 0) "首条不延迟" else "每条动态分别等待 ${wait} 分钟"
+        Text("$schedule，提醒不受影响。操作间隔只约束连续请求。", style = MaterialTheme.typography.bodySmall,
+            color = SettingsSurfaces.secondary())
         MomentsNumberEntry(context, if (milliseconds) "点赞操作间隔" else "评论间隔", delay,
             if (milliseconds) "毫秒" else "秒", if (milliseconds) 300000 else 300,
             listOf(0L, 3L, 5L, 10L, 30L).map { if (milliseconds) it * 1000 else it }, changeDelay)
@@ -161,22 +229,25 @@ internal fun MomentsFrequency(context: ComponentActivity, start: String, end: St
 }
 
 @Composable
-internal fun MomentsKeywordEntry(context: ComponentActivity, title: String, value: String, change: (String) -> Unit) {
+internal fun MomentsKeywordEntry(context: ComponentActivity, title: String, value: String, defaults: String? = null, change: (String) -> Unit) {
     val count = value.split(Regex("[\\r\\n,，;；]+")).count { it.isNotBlank() }
     MomentsEntry(title, if (count == 0) "未设置" else "$count 个关键词") {
         showSettingsDialog(context) {
             var input by remember { mutableStateOf(value) }
             AlertDialogContent(title = { Text(title) }, text = {
-                OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth(), label = { Text("逗号或换行分隔") }, minLines = 3)
+                Column {
+                    OutlinedTextField(input, { input = it }, modifier = Modifier.fillMaxWidth(), label = { Text("逗号或换行分隔") }, minLines = 3)
+                    if (defaults != null) TextButton({ input = defaults }) { Text("恢复默认关键词") }
+                }
             }, dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
                 Button({ change(input); onDismiss() }) { Text("确定") }
             })
         }
     }
 }
-internal fun confirmMomentsClear(context: ComponentActivity, title: String, clear: () -> Unit) {
+internal fun confirmMomentsClear(context: ComponentActivity, title: String, range: String, count: Int, clear: () -> Unit) {
     showSettingsDialog(context) {
-        AlertDialogContent(title = { Text("清空$title") }, text = { Text("确定清空全部记录？此操作不可恢复，但不会清除防重复记录、统计次数或启用水位。") },
+        AlertDialogContent(title = { Text("清空$title") }, text = { Text("确定清空「$range」中的 $count 条记录？此操作不可恢复。清空记录不会取消排队任务，也不会重置去重信息和统计次数。") },
             dismissButton = { TextButton(onDismiss) { Text("取消") } }, confirmButton = {
                 Button({ clear(); onDismiss() }) { Text("确认清空") }
             })

@@ -8,7 +8,7 @@ import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.ui.utils.CheckCircleIcon
 import com.binext.weavex.utils.android.showToast
 
-@Feature(name = "清空未读", categories = ["首页右上角菜单"], description = "在首页右上角菜单添加「清空未读」选项")
+@Feature(name = "清空未读", categories = ["界面美化"], description = "在首页右上角菜单添加「清空未读」选项")
 object MarkAllAsRead : SwitchFeature(), WeHomeScreenPopupMenuApi.IMenuItemsProvider {
 
     override fun onEnable() {

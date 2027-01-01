@@ -75,7 +75,7 @@ internal val EDGE_TTS_VOICES = listOf(
 
 @Feature(
     name = "语音面板",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "长按语音按钮打开语音面板",
 )
 object VoicePanel : SwitchFeature() { // entry implementation in ChatFooterHooks

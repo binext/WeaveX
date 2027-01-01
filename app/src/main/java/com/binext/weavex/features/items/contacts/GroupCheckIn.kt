@@ -48,7 +48,7 @@ import java.util.Locale
  */
 @Feature(
     name = "群签到",
-    categories = ["联系人与群组"],
+    categories = ["群聊"],
     description = "群成员发送关键词打卡，自动回复本月签到次数"
 )
 object GroupCheckIn : ClickableFeature(), WeDatabaseListenerApi.IInsertListener {

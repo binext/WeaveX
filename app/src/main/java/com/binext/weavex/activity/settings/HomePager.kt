@@ -40,7 +40,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -239,7 +238,7 @@ private fun safeOpenUrl(context: Context, url: String) {
 fun HomePager(
     onOpenFeatures: () -> Unit,
     onOpenModuleHealth: () -> Unit,
-    onOpenCategory: (String) -> Unit = {},
+    onOpenCategory: (String, String?) -> Unit = { _, _ -> },
     singlePageMode: Boolean = false,
     onToggleSinglePage: (Boolean) -> Unit = {},
     onOpenLogs: () -> Unit = {},
@@ -247,15 +246,12 @@ fun HomePager(
     onOpenScript: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val allItems = VisibleHookItems
+    val stats = LocalFeatureStatistics.current
     // 单页模式：功能搜索（分类网格上方）——输入即过滤，点结果直达所属分类
     var featureQuery by remember { mutableStateOf("") }
     val searchGroups = rememberFeatureSearchGroups(featureQuery)
-    val featureSearchStates = remember { mutableStateMapOf<String, Boolean>() }
-    val enabledCount = remember {
-        allItems.count { WePrefs.getBoolOrFalse(it.name) }
-    }
-    val totalCount = remember { allItems.size }
+    val enabledCount = stats.enabled.size
+    val totalCount = stats.all.size
 
     // 点「已启用 / 全部功能」时弹出的清单（就地展示，不跳功能页）
     var quickListKind by remember { mutableStateOf<String?>(null) }
@@ -410,10 +406,10 @@ fun HomePager(
                             },
                             value = if (com.binext.weavex.ui.style.AnimFx.enabled())
                                 rememberGrowNumber(
-                                    allItems.mapNotNull { it.categories.firstOrNull() }.distinct().size.toFloat(),
+                                    FEATURE_CATEGORIES.size.toFloat(),
                                 ).roundToInt().toString()
                             else remember {
-                                allItems.mapNotNull { it.categories.firstOrNull() }.distinct().size
+                                FEATURE_CATEGORIES.size
                             }.toString(),
                             label = "分类",
                             onClick = onOpenFeatures,
@@ -442,9 +438,9 @@ fun HomePager(
                 )
             }
             if (featureQuery.isBlank()) {
-                item { CategoryGrid(onOpenCategory = onOpenCategory) }
+                item { CategoryGrid(stats) { onOpenCategory(it, null) } }
             } else {
-                featureSearchResults(searchGroups, featureSearchStates, onOpenCategory)
+                featureSearchResults(searchGroups, featureQuery, stats.checked, onOpenCategory)
             }
         }
 
@@ -551,15 +547,16 @@ fun HomePager(
         if (kind != null) {
             FeatureQuickListOverlay(
                 title = if (kind == QUICK_LIST_ENABLED) "已启用功能" else "全部功能",
+                stats = stats,
                 items = if (kind == QUICK_LIST_ENABLED) {
-                    allItems.filter { WePrefs.getBoolOrFalse(it.name) }
+                    stats.all.filter { it.name in stats.enabled }
                 } else {
-                    allItems
+                    stats.all
                 },
                 onDismiss = { quickListKind = null },
                 onPick = { feature ->
                     quickListKind = null
-                    onOpenCategory(feature.categories.firstOrNull() ?: "未分类")
+                    onOpenCategory(stats.categoryOf(feature), feature.name)
                 },
             )
         }
@@ -854,15 +851,9 @@ private fun FeatureSearchBox(
     }
 }
 
-/**
- * 单页模式的功能搜索结果：**直接带开关**（与「功能」页一致），点左侧标题进所属分类。
- *
- * 之前单页模式只给一行文字、点了只能跳分类，想开一个功能得先进分类再翻；
- * 这里把开关直接放到结果行上，搜到就能开/关。
- */
 /** 功能分类网格（单页模式）：4 列彩色圆图标 + 名称 + 启用比例，点进分类详情。 */
 @Composable
-private fun CategoryGrid(onOpenCategory: (String) -> Unit) {
+private fun CategoryGrid(stats: FeatureStatistics, onOpenCategory: (String) -> Unit) {
     SoftCard(contentPadding = 14) {
         FEATURE_CATEGORIES.chunked(4).forEach { row ->
             Row(
@@ -872,10 +863,7 @@ private fun CategoryGrid(onOpenCategory: (String) -> Unit) {
                 row.forEach { entry ->
                     val colorIndex = FEATURE_CATEGORIES.indexOfFirst { it.first == entry.first }
                     val tint = CATEGORY_COLORS[colorIndex.coerceAtLeast(0) % CATEGORY_COLORS.size]
-                    val stat = runCatching {
-                        val all = VisibleHookItems.filter { entry.first in it.categories }
-                        all.count { WePrefs.getBoolOrFalse(it.name) } to all.size
-                    }.getOrDefault(0 to 0)
+                    val stat = stats.counts.getValue(entry.first)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -1195,6 +1183,7 @@ private const val QUICK_LIST_ALL = "all"
 @Composable
 private fun FeatureQuickListOverlay(
     title: String,
+    stats: FeatureStatistics,
     items: List<BaseFeature>,
     onDismiss: () -> Unit,
     onPick: (BaseFeature) -> Unit,
@@ -1250,7 +1239,7 @@ private fun FeatureQuickListOverlay(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(items, key = { it.name }) { feature ->
-                    val on = WePrefs.getBoolOrFalse(feature.name)
+                    val on = feature.name in stats.enabled
                     val rowShape = RoundedCornerShape(14.dp)
                     Row(
                         modifier = Modifier
@@ -1278,7 +1267,7 @@ private fun FeatureQuickListOverlay(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = feature.categories.firstOrNull() ?: "未分类",
+                                text = stats.categoryOf(feature),
                                 fontSize = 11.sp,
                                 color = WxPalette.textSecondary(),
                                 maxLines = 1,

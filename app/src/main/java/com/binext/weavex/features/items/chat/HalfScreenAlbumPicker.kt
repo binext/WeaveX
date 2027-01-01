@@ -43,9 +43,36 @@ import com.binext.weavex.utils.hookBeforeDirectly
 import com.binext.weavex.utils.reflection.bool
 import com.binext.weavex.utils.reflection.int
 
+/**
+ * `query_source_type` values the chat "+" panel passes, both from ChattingFooterEventImpl.c(1):
+ *
+ *  - **3** — ordinary conversations, `l7.g(fragment, requestCode, 9, 3, …)`.
+ *  - **12** — the branch for `@app` conversations (`z3.z3(talker)`, i.e. the talker ends with
+ *    "@app"), `l7.g(fragment, requestCode, 9, 12, 1, …)`. Still a chat with ChattingUI behind
+ *    it, and 12 occurs at that single call site in the whole APK.
+ *
+ * AlbumPreviewUI is shared by ~15 entry points and only the chat ones have a conversation
+ * behind them worth revealing. The others are well clear of these two values: Moments 9,
+ * emoji editor 11, notes 13, contacts/avatar 19, webview chooseImage 7/8/43, appbrand 45.
+ * (Finder's picker is a different activity, FinderAlbumUI, so it never reaches this gate.)
+ *
+ * These must always be read with a default that is *not* one of them. WeChat's own reads use
+ * `getIntExtra("query_source_type", 3)`, so a route that never sets the extra still looks like
+ * the chat one to WeChat; reading with -1 keeps this gate to the routes that set a value
+ * explicitly.
+ *
+ * The legacy `gallery == "0"` fallback path is deliberately still not covered — it passes 0
+ * and is dead on modern builds.
+ */
+internal fun Intent.isChatGallerySource(): Boolean =
+    when (getIntExtra("query_source_type", -1)) {
+        3, 12 -> true
+        else -> false
+    }
+
 @Feature(
     name = "半屏相册选择器",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "将聊天「+」面板的相册选择器、图片预览和搜索页显示为半屏卡片, 上方可看到聊天内容 (图片编辑器保持全屏)"
 )
 object HalfScreenAlbumPicker : ClickableFeature() {
@@ -72,29 +99,6 @@ object HalfScreenAlbumPicker : ClickableFeature() {
      *    [hookOrientationRequests] for why skipping matters.
      */
     private val PUSHED_SHEETS = setOf(IMAGE_PREVIEW_UI, SMART_GALLERY_UI)
-
-    /**
-     * `query_source_type` values the chat "+" panel passes, both from ChattingFooterEventImpl.c(1):
-     *
-     *  - **3** — ordinary conversations, `l7.g(fragment, requestCode, 9, 3, …)`.
-     *  - **12** — the branch for `@app` conversations (`z3.z3(talker)`, i.e. the talker ends with
-     *    "@app"), `l7.g(fragment, requestCode, 9, 12, 1, …)`. Still a chat with ChattingUI behind
-     *    it, and 12 occurs at that single call site in the whole APK.
-     *
-     * AlbumPreviewUI is shared by ~15 entry points and only the chat ones have a conversation
-     * behind them worth revealing. The others are well clear of these two values: Moments 9,
-     * emoji editor 11, notes 13, contacts/avatar 19, webview chooseImage 7/8/43, appbrand 45.
-     * (Finder's picker is a different activity, FinderAlbumUI, so it never reaches this gate.)
-     *
-     * These must always be read with a default that is *not* one of them. WeChat's own reads use
-     * `getIntExtra("query_source_type", 3)`, so a route that never sets the extra still looks like
-     * the chat one to WeChat; reading with -1 keeps this gate to the routes that set a value
-     * explicitly.
-     *
-     * The legacy `gallery == "0"` fallback path is deliberately still not covered — it passes 0
-     * and is dead on modern builds.
-     */
-    private val CHAT_QUERY_SOURCE_TYPES = setOf(3, 12)
 
     /**
      * WeChat's generic close-animation extras, read by MMActivity.finish():
@@ -366,8 +370,7 @@ object HalfScreenAlbumPicker : ClickableFeature() {
         // search entry checks only permissions and a device blacklist, with no route check at all,
         // so SmartGalleryUI is reachable from every picker route — Moments, favorites, webview
         // chooseImage, emoji, avatars. Only the chat ones set a query_source_type we accept.
-        val sourceType = activity.intent?.getIntExtra("query_source_type", -1) ?: return false
-        return sourceType in CHAT_QUERY_SOURCE_TYPES
+        return activity.intent?.isChatGallerySource() == true
     }
 
     /**
@@ -404,7 +407,7 @@ object HalfScreenAlbumPicker : ClickableFeature() {
             // they keep WeChat's stock launch.
             val targetClass = intent.component?.className ?: return@hookBefore
             if (targetClass !in SHEET_ACTIVITIES) return@hookBefore
-            if (intent.getIntExtra("query_source_type", -1) !in CHAT_QUERY_SOURCE_TYPES) {
+            if (!intent.isChatGallerySource()) {
                 return@hookBefore
             }
 

@@ -106,6 +106,7 @@ internal fun PageScaffold(
     @Suppress("UNUSED_PARAMETER") scrollBehavior: Any? = null,
     onBack: (() -> Unit)? = null,
     subtitle: String? = null,
+    actions: @Composable (() -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Column(
@@ -147,6 +148,7 @@ internal fun PageScaffold(
                     )
                 }
             }
+            actions?.invoke()
         }
         content(PaddingValues(0.dp))
     }

@@ -53,7 +53,7 @@ import com.binext.weavex.utils.reflection.bool
  */
 @Feature(
     name = "语音消息播放逻辑优化",
-    categories = ["聊天"],
+    categories = ["媒体与文件"],
     description = "优化语音消息听筒/扬声器自动切换: 完全禁用自动切换, 或切换后继承播放进度不再从头重播"
 )
 object VoiceMessagePlaybackOptimization : ClickableFeature(), IResolveDex {

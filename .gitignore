@@ -37,3 +37,7 @@ local.properties
 /app/src/main/java/com/binext/weavex/features/items/debug/LoadWeChatXDex.kt
 /app/src/main/java/com/binext/weavex/features/items/debug/MTH7851.kt
 dist/
+
+/.idea/copilot.data.migration.*.xml
+/.trae-html-share-packages/
+/libs/common/annotation-scanner/bin/
