@@ -134,14 +134,14 @@ fun FeaturesPager(onOpenCategory: (String, String?) -> Unit, backEnabled: Boolea
 
         if (!searching) {
             item {
-                val total = stats.all.size
-                val enabled = stats.enabled.size
+                val total = stats.switches.size
+                val enabled = stats.checked.size
                 val ratio = if (total > 0) enabled.toFloat() / total else 0f
                 Column(modifier = Modifier.padding(top = 10.dp)) {
                     SoftCard(contentPadding = 16, glow = true) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("已启用功能", fontSize = 12.sp, color = WxPalette.textSecondary())
+                                Text("已选开关", fontSize = 12.sp, color = WxPalette.textSecondary())
                                 Row(verticalAlignment = Alignment.Bottom) {
                                     Text(
                                         text = enabled.toString(),
@@ -204,19 +204,19 @@ fun FeaturesPager(onOpenCategory: (String, String?) -> Unit, backEnabled: Boolea
                         .border(1.dp, WxPalette.cardBorderBrush(), shape),
                 ) {
                     FEATURE_CATEGORIES.forEachIndexed { index, entry ->
-                        val name = entry.first
+                        val name = entry.title
                         val stat = stats.counts[name]
                         val enabledCount = stat?.first ?: 0
                         val totalCount = stat?.second ?: 0
                         CategoryRow(
-                            icon = entry.second,
+                            icon = entry.icon,
                             title = name,
-                            subtitle = if (totalCount > 0) {
-                                "已启用 " + enabledCount + "/" + totalCount
-                            } else {
-                                "暂无功能"
+                            subtitle = when {
+                                entry == FeatureCategory.AI -> stats.aiStatus
+                                totalCount == 0 -> "${stats.members.getValue(name).size} 个入口"
+                                else -> "开关已选 $enabledCount/$totalCount"
                             },
-                            tint = CATEGORY_COLORS[index % CATEGORY_COLORS.size],
+                            tint = entry.tint,
                             progress = rememberGrowNumber(
                                 if (totalCount > 0) enabledCount.toFloat() / totalCount else 0f,
                                 durationMs = 600 + index * 60,
@@ -317,9 +317,8 @@ fun CategoryDetailScreen(
     onOpenHiddenContactsDiagnostics: () -> Unit,
 ) {
     val stats = LocalFeatureStatistics.current
-    val registeredItems = remember(categoryName, stats.available) {
-        stats.available.filter { categoryName in it.categories }
-    }
+    val registeredItems = stats.members[categoryName].orEmpty()
+    val anchor = registeredItems.firstOrNull { it.technicalId == target || it.name == target }?.technicalId
     val sections = remember(categoryName, registeredItems) {
         FeatureDisplayOrder.sections(categoryName, registeredItems)
     }
@@ -328,21 +327,18 @@ fun CategoryDetailScreen(
     val offsets = remember(sections, isMasterSwitchCategory) {
         sectionOffsets(sections, isMasterSwitchCategory)
     }
-    val start = remember(target, sections) {
+    val start = remember(anchor, sections) {
         sections.indices.firstNotNullOfOrNull { i ->
-            val row = sections[i].items.indexOfFirst { it.name == target }
+            val row = sections[i].items.indexOfFirst { it.technicalId == anchor }
             if (row < 0) null else offsets[i] + 1 + row
         } ?: 0
     }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = start)
     val scope = rememberCoroutineScope()
 
-    val enabledCount = stats.counts[categoryName]?.first ?: 0
-    val accent = CATEGORY_COLORS[
-        (FEATURE_CATEGORIES.indexOfFirst { it.first == categoryName }.takeIf { it >= 0 } ?: 0) % CATEGORY_COLORS.size
-    ]
-
-    // 在页面层播放一次，列表项离屏后重新进入时不会重复闪烁。
+    val (enabledCount, switchCount) = stats.counts[categoryName] ?: (0 to 0)
+    val accent = FeatureCategory.resolve(categoryName)?.tint ?: WxPalette.Primary
+    val summary = if (switchCount == 0) "${items.size} 个入口" else "开关已选 $enabledCount/$switchCount"
     val flash = remember(target) { Animatable(0f) }
     LaunchedEffect(target, start) {
         if (start == 0) return@LaunchedEffect
@@ -354,7 +350,7 @@ fun CategoryDetailScreen(
     PageScaffold(
         title = categoryName,
         largeTitle = categoryName,
-        subtitle = if (items.isEmpty()) "本分类暂无功能" else "$enabledCount/${items.size} 已启用",
+        subtitle = if (items.isEmpty()) "本分类暂无功能" else summary,
         onBack = onBack,
         actions = {
             if (sections.size >= 4 && items.size >= 20) {
@@ -393,13 +389,13 @@ fun CategoryDetailScreen(
                                 color = WxPalette.textPrimary(),
                             )
                             Text(
-                                text = if (items.isEmpty()) "暂无功能" else "已启用 $enabledCount · 共 ${items.size} 项",
+                                text = if (items.isEmpty()) "暂无功能" else "$summary · 共 ${items.size} 项",
                                 fontSize = 12.sp,
                                 color = WxPalette.textSecondary(),
                             )
                         }
-                        if (items.isNotEmpty()) {
-                            val growPct = rememberGrowNumber(if (items.isEmpty()) 0f else enabledCount * 100f / items.size)
+                        if (switchCount > 0) {
+                            val growPct = rememberGrowNumber(enabledCount * 100f / switchCount)
                             Text(
                                 text = "${growPct.roundToInt()}%",
                                 fontSize = 20.sp,
@@ -421,7 +417,7 @@ fun CategoryDetailScreen(
                                 modifier = Modifier
                                     .fillMaxWidth(
                                         rememberGrowNumber(
-                                            if (items.isEmpty()) 0f else enabledCount.toFloat() / items.size,
+                                            if (switchCount == 0) 0f else enabledCount.toFloat() / switchCount,
                                         )
                                     )
                                     .fillMaxHeight()
@@ -510,10 +506,10 @@ fun CategoryDetailScreen(
                 } else {
                     item { Spacer(Modifier.height(16.dp)) }
                 }
-                itemsIndexed(section.items, key = { _, feature -> feature.name }) { index, feature ->
+                itemsIndexed(section.items, key = { _, feature -> feature.technicalId }) { index, feature ->
                     val row = Modifier.groupedCardItem(index, section.items.size)
-                    Column(modifier = if (feature.name == target) row.background(accent.copy(alpha = flash.value)) else row) {
-                        CatRow(feature, feature.name in stats.checked)
+                    Column(modifier = if (feature.technicalId == anchor) row.background(accent.copy(alpha = flash.value)) else row) {
+                        CatRow(feature, feature.technicalId in stats.checked)
                         if (index != section.items.lastIndex) {
                             SoftDivider(modifier = Modifier.padding(start = 14.dp))
                         }
@@ -558,7 +554,7 @@ internal fun CatRow(
     onLocate: (() -> Unit)? = null,
 ) {
     val context = LocalComponentActivity.current
-    val configKey = item.name
+    val configKey = item.technicalId
     val description = if (item === GroupMemberChangeEntry) {
         GroupNoticeState.observe(context)?.summary ?: "无法读取提醒状态，点击查看设置"
     } else item.description
@@ -655,7 +651,7 @@ internal fun CatRow(
                 )
             }
         }
-        if (!(item is ClickableFeature && item.noSwitchWidget)) {
+        if (item.hasSettingsSwitch) {
             Spacer(Modifier.width(10.dp))
             Switch(checked = checked, onCheckedChange = { toggle(it) })
         }

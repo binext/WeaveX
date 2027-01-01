@@ -1127,6 +1127,13 @@ fun SingleContactSelector(
     )
 }
 
+/** 只有预先按选择器相同规则排过序的列表可以跳过首帧排序。 */
+internal class PreparedContacts(contacts: List<IWeContact>) : AbstractList<IWeContact>() {
+    private val sorted = sortContactsByDisplayName(contacts)
+    override val size get() = sorted.size
+    override fun get(index: Int) = sorted[index]
+}
+
 @Composable
 fun ContactsSelector(
     title: String,
@@ -1147,7 +1154,9 @@ fun ContactsSelector(
     var searchQuery by remember { mutableStateOf("") }
     var selectedWxIds by remember { mutableStateOf(initialSelectedWxIds) }
 
-    val sortedContacts = remember(contacts) { sortContactsByDisplayName(contacts) }
+    val sortedContacts = remember(contacts) {
+        if (contacts is PreparedContacts) contacts else sortContactsByDisplayName(contacts)
+    }
 
     val filteredContacts = remember(searchQuery, sortedContacts) {
         filterSortedContacts(sortedContacts, searchQuery)

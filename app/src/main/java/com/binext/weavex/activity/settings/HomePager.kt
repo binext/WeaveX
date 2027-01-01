@@ -248,10 +248,10 @@ fun HomePager(
     // 单页模式：功能搜索（分类网格上方）——输入即过滤，点结果直达所属分类
     var featureQuery by remember { mutableStateOf("") }
     val searchGroups = rememberFeatureSearchGroups(featureQuery)
-    val enabledCount = stats.enabled.size
+    val enabledCount = stats.checked.size
     val totalCount = stats.all.size
 
-    // 点「已启用 / 全部功能」时弹出的清单（就地展示，不跳功能页）
+    // 点「已选 / 普通功能」时弹出的清单（就地展示，不跳功能页）
     var quickListKind by remember { mutableStateOf<String?>(null) }
 
     var latestVersion by remember { mutableStateOf<String?>(null) }
@@ -351,7 +351,7 @@ fun HomePager(
             ActivationCard(latestVersion, isLatest, isChecking, onRefresh = ::checkUpdateNow)
         }
 
-        // ---- 统计：三格彩灯（已启用 / 全部 / 分类），前两格点击弹清单，第三格跳功能页 ----
+        // ---- 统计：三格彩灯（已选 / 全部 / 分类），前两格点击弹清单，第三格跳功能页 ----
         item {
             Spacer(Modifier.height(8.dp))
             SoftCard {
@@ -372,7 +372,7 @@ fun HomePager(
                         value = if (com.binext.weavex.ui.style.AnimFx.enabled())
                             rememberGrowNumber(enabledCount.toFloat()).roundToInt().toString()
                         else enabledCount.toString(),
-                        label = "已启用",
+                        label = "已选开关",
                         onClick = { quickListKind = QUICK_LIST_ENABLED },
                     )
                     CountTile(
@@ -388,7 +388,7 @@ fun HomePager(
                         value = if (com.binext.weavex.ui.style.AnimFx.enabled())
                             rememberGrowNumber(totalCount.toFloat()).roundToInt().toString()
                         else totalCount.toString(),
-                        label = "全部功能",
+                        label = "普通功能",
                         onClick = { quickListKind = QUICK_LIST_ALL },
                     )
                     if (!singlePageMode) {
@@ -536,17 +536,17 @@ fun HomePager(
         val kind = quickListKind
         if (kind != null) {
             FeatureQuickListOverlay(
-                title = if (kind == QUICK_LIST_ENABLED) "已启用功能" else "全部功能",
+                title = if (kind == QUICK_LIST_ENABLED) "已选开关" else "普通功能",
                 stats = stats,
                 items = if (kind == QUICK_LIST_ENABLED) {
-                    stats.all.filter { it.name in stats.enabled }
+                    stats.all.filter { it.technicalId in stats.checked }
                 } else {
                     stats.all
                 },
                 onDismiss = { quickListKind = null },
                 onPick = { feature ->
                     quickListKind = null
-                    onOpenCategory(stats.categoryOf(feature), feature.name)
+                    onOpenCategory(stats.categoryOf(feature), feature.technicalId)
                 },
             )
         }
@@ -851,14 +851,13 @@ private fun CategoryGrid(stats: FeatureStatistics, onOpenCategory: (String) -> U
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 row.forEach { entry ->
-                    val colorIndex = FEATURE_CATEGORIES.indexOfFirst { it.first == entry.first }
-                    val tint = CATEGORY_COLORS[colorIndex.coerceAtLeast(0) % CATEGORY_COLORS.size]
-                    val stat = stats.counts.getValue(entry.first)
+                    val tint = entry.tint
+                    val stat = stats.counts.getValue(entry.title)
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onOpenCategory(entry.first) }
+                            .clickable { onOpenCategory(entry.title) }
                             .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -870,7 +869,7 @@ private fun CategoryGrid(stats: FeatureStatistics, onOpenCategory: (String) -> U
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = entry.second,
+                                imageVector = entry.icon,
                                 contentDescription = null,
                                 tint = tint,
                                 modifier = Modifier.size(20.dp),
@@ -878,7 +877,7 @@ private fun CategoryGrid(stats: FeatureStatistics, onOpenCategory: (String) -> U
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = entry.first,
+                            text = entry.title,
                             fontSize = 10.sp,
                             color = WxPalette.textPrimary(),
                             maxLines = 1,
@@ -886,7 +885,11 @@ private fun CategoryGrid(stats: FeatureStatistics, onOpenCategory: (String) -> U
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = stat.first.toString() + "/" + stat.second,
+                            text = when {
+                                entry == FeatureCategory.AI -> stats.aiStatus
+                                stat.second == 0 -> "${stats.members.getValue(entry.title).size} 项"
+                                else -> "${stat.first}/${stat.second}"
+                            },
                             fontSize = 9.sp,
                             color = WxPalette.TextSecondary,
                         )
@@ -1164,7 +1167,7 @@ private fun InfoRow(
 }
 
 // ---------------------------------------------------------------------------
-//  功能清单浮层：点「已启用 / 全部功能」原地展开，再点某项直接跳到该分类页
+//  功能清单浮层：点「已选 / 普通功能」原地展开，再点某项直接跳到该分类页
 // ---------------------------------------------------------------------------
 
 private const val QUICK_LIST_ENABLED = "enabled"
@@ -1228,8 +1231,8 @@ private fun FeatureQuickListOverlay(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(items, key = { it.name }) { feature ->
-                    val on = feature.name in stats.enabled
+                items(items, key = { it.technicalId }) { feature ->
+                    val on = feature.technicalId in stats.checked
                     val rowShape = RoundedCornerShape(14.dp)
                     Row(
                         modifier = Modifier
@@ -1264,7 +1267,7 @@ private fun FeatureQuickListOverlay(
                             )
                         }
                         Text(
-                            text = if (on) "已启用" else "关闭",
+                            text = stats.status(feature),
                             fontSize = 11.sp,
                             color = if (on) Color(0xFF12D18E) else WxPalette.textSecondary(),
                         )
