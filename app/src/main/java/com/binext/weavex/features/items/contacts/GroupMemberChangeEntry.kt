@@ -18,6 +18,10 @@ import com.binext.weavex.utils.android.showToast
 )
 object GroupMemberChangeEntry : ClickableFeature() {
 
+    // 旧的同名偏好不代表任何实际提醒，尤其不能作为群内发送授权。
+    override val noSwitchWidget = true
+    internal override val savedSelection: Boolean get() = false
+
     private const val TAG = "GroupMemberChangeEntry"
 
     /** Hchat 的平台侧 id（GroupLeaveMonitorFeature.ID）。 */

@@ -364,10 +364,17 @@ private fun repairFlow(): List<DiagStep> {
     )
 }
 
+private fun enableHiddenContacts() {
+    if (!Preferences.hiddenContactsMasterEnabled) setHiddenContactsMaster(true)
+    HideContacts.applyToggle(true)
+    refreshFeatureStatistics()
+    check(HideContacts.savedSelection && HideContacts.isActive)
+}
+
 private fun repairSteps(): List<DiagStep> = listOf(
     DiagStep("开启总开关与功能") {
-        val master = runCatching { Preferences.hiddenContactsMasterEnabled = true }.isSuccess
-        val enabled = runCatching { HideContacts.isEnabled = true }.isSuccess
+        val master = runCatching { setHiddenContactsMaster(true) }.isSuccess
+        val enabled = master && runCatching { enableHiddenContacts() }.isSuccess
         listOf(
             DiagRow(
                 "总开关与功能", "修复",
@@ -407,7 +414,7 @@ private fun masterRows(): List<DiagRow> {
         actionLabel = if (master) null else "开启",
         action = if (master) null else {
             {
-                Preferences.hiddenContactsMasterEnabled = true
+                setHiddenContactsMaster(true)
                 "总开关已开启"
             }
         },
@@ -420,7 +427,7 @@ private fun masterRows(): List<DiagRow> {
         actionLabel = if (enabled) null else "启用",
         action = if (enabled) null else {
             {
-                HideContacts.isEnabled = true
+                enableHiddenContacts()
                 "隐藏联系人已启用"
             }
         },

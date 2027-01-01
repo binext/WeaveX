@@ -59,7 +59,7 @@ import com.binext.weavex.features.core.FeaturesProvider
 import com.binext.weavex.features.core.SwitchFeature
 import com.binext.weavex.features.items.contacts.HideContacts
 import com.binext.weavex.features.items.moments.BatchDeleteMoments
-import com.binext.weavex.preferences.WePrefs
+import com.binext.weavex.features.core.BaseFeature
 import com.binext.weavex.utils.android.showToast
 import com.binext.weavex.utils.crash.ExitReasonRecorder
 import com.binext.weavex.utils.MainThreadWatchdog
@@ -822,8 +822,9 @@ private fun featureOverview(): List<HealthItem> {
     val items = FeaturesProvider.ALL_HOOK_ITEMS.filter { it.unavailableReason == null }
     val out = mutableListOf<HealthItem>()
     val byCategory = items.groupBy { it.categories.firstOrNull() ?: "未分类" }.toSortedMap()
-    val enabledTotal = items.count { WePrefs.getBoolOrFalse(it.name) }
-    val activeCats = byCategory.filterValues { list -> list.any { WePrefs.getBoolOrFalse(it.name) } }
+    fun selected(item: BaseFeature) = item is SwitchFeature && item.allowedByMaster && item.savedSelection
+    val enabledTotal = items.count { selected(it) }
+    val activeCats = byCategory.filterValues { list -> list.any { selected(it) } }
 
     // 只输出「总数 + 有启用的分类 + 其余合并一行」，
     // 否则 300 多个功能按分类铺开会把自检页拉成十几行（用户实测反馈太长）。
@@ -837,13 +838,13 @@ private fun featureOverview(): List<HealthItem> {
             append("各分类明细（功能数 / 已启用）：\n")
             byCategory.forEach { (cat, list) ->
                 append("· ").append(cat).append('：').append(list.size).append(" / ")
-                    .append(list.count { WePrefs.getBoolOrFalse(it.name) }).append('\n')
+                    .append(list.count { selected(it) }).append('\n')
             }
         },
     )
 
     activeCats.forEach { (category, list) ->
-        val on = list.count { WePrefs.getBoolOrFalse(it.name) }
+        val on = list.count { selected(it) }
         out += HealthItem(
             "分类·" + category, section,
             list.size.toString() + " 个，已启用 " + on,
@@ -851,7 +852,7 @@ private fun featureOverview(): List<HealthItem> {
             buildString {
                 append("该分类共 ").append(list.size).append(" 个功能，已启用 ").append(on).append(" 个。\n\n")
                 list.forEach { item ->
-                    val e = WePrefs.getBoolOrFalse(item.name)
+                    val e = selected(item)
                     append(if (e) "✅ " else "⬜ ").append(item.name)
                     if (!e) append("（未启用）")
                     append('\n')
