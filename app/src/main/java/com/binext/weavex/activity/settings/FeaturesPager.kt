@@ -49,6 +49,8 @@ import com.composables.icons.materialsymbols.outlined.Arrow_back
 import com.composables.icons.materialsymbols.outlined.Close
 import com.composables.icons.materialsymbols.outlined.Search
 import com.binext.weavex.features.core.SwitchFeature
+import com.binext.weavex.features.items.contacts.GroupMemberChangeEntry
+import com.binext.weavex.features.items.contacts.GroupNoticeState
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -557,6 +559,9 @@ internal fun CatRow(
 ) {
     val context = LocalComponentActivity.current
     val configKey = item.name
+    val description = if (item === GroupMemberChangeEntry) {
+        GroupNoticeState.observe(context)?.summary ?: "无法读取提醒状态，点击查看设置"
+    } else item.description
 
     // 非 SwitchFeature：纯信息行（API 服务/常驻项），无开关
     if (item !is com.binext.weavex.features.core.SwitchFeature) {
@@ -577,9 +582,9 @@ internal fun CatRow(
                 fontWeight = FontWeight.SemiBold,
                 color = WxPalette.textPrimary(),
             )
-            if (item.description.isNotBlank()) {
+            if (description.isNotBlank()) {
                 androidx.compose.material3.Text(
-                    text = highlighted(item.description, query),
+                    text = highlighted(description, query),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = WxPalette.textSecondary(),
@@ -641,9 +646,9 @@ internal fun CatRow(
                     )
                 }
             }
-            if (item.description.isNotBlank()) {
+            if (description.isNotBlank()) {
                 androidx.compose.material3.Text(
-                    text = highlighted(item.description, query),
+                    text = highlighted(description, query),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     color = WxPalette.textSecondary(),

@@ -128,13 +128,13 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
         showSettingsDialog(context) {
             val closeRoot: () -> Unit = onDismiss
             var allGroups by remember { mutableStateOf<List<String>>(emptyList()) }
-            var noticeOn by remember { mutableStateOf(noticeEnabled(context)) }
+            val notices = GroupNoticeState.observe(context)
+            val noticeOn = notices?.leave == true
             var kickOnState by remember { mutableStateOf(KeywordKickMember.isEnabled) }
             var autoKickOnState by remember { mutableStateOf(GroupAutoKick.isEnabled) }
             var adKickOnState by remember { mutableStateOf(GroupAdKick.isEnabled) }
             var checkInOnState by remember { mutableStateOf(GroupCheckIn.isEnabled) }
             var cmdOnState by remember { mutableStateOf(GroupAdminCommand.isEnabled) }
-            var reminderGroups by remember { mutableStateOf(noticeGroups(context)) }
             var kickGroups by remember { mutableStateOf(kickSet()) }
             var autoKickGroups by remember { mutableStateOf(autoKickSet()) }
             var adKickGroups by remember { mutableStateOf(adKickSet()) }
@@ -162,7 +162,7 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                 text = {
                     DefaultColumn(scrollable = true) {
                         Text(
-                            "共 ${allGroups.size} 个群 · 提醒 ${if (noticeOn) "全部" else "${reminderGroups.size} 个"} · 踢人 ${kickGroups.size} · 自动移出 ${autoKickGroups.size} · 广告清理 ${adKickGroups.size} · 签到 ${checkInGroups.size}",
+                            "共 ${allGroups.size} 个群 · 退群消息 ${if (noticeOn) notices?.scope else "关"} · 踢人 ${kickGroups.size} · 自动移出 ${autoKickGroups.size} · 广告清理 ${adKickGroups.size} · 签到 ${checkInGroups.size}",
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
 
@@ -187,10 +187,11 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                         SectionTitle("全局开关")
                         Text("先开启需要的功能，再选择生效群。群内单独设置决定该群是否参与，共用规则在下方编辑。")
 
-                        FeatureStateRow("进退群提醒", noticeOn) {
-                            enableNoticeAll(context)
-                            noticeOn = true
-                            reminderGroups = allGroups.toSet()
+                        Text(notices?.summary ?: "无法读取提醒状态")
+                        Text("退群消息与邀请详情共用群范围。群内真实回复须在「群成员变动提醒」中单独设置。")
+                        if (notices != null) FeatureStateRow("退群系统消息", noticeOn) {
+                            // 此处仅开退群消息，保留指定群范围，避免扩大邀请详情的生效范围。
+                            monitorPrefs(context).edit().putBoolean(GroupLeaveMonitorSettings.KEY_ENABLE, true).apply()
                         }
                         FeatureStateRow("关键词踢人", kickOnState) {
                             runCatching { KeywordKickMember.applyToggle(true) }.onFailure {
@@ -236,10 +237,8 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                         ActionRow(if (expandAll) "收起全部群操作" else "批量管理所有群…") { expandAll = !expandAll }
                         if (expandAll) {
                             Text("以下操作立即应用到所有群，请谨慎选择。")
-                            ActionRow("进退群提醒：全部开启") {
+                            ActionRow("退群消息：全部开启（邀请详情范围同步为全部群）") {
                                 enableNoticeAll(context)
-                                noticeOn = true
-                                reminderGroups = allGroups.toSet()
                                 showToast(context, "已对所有群开启提醒")
                             }
                             ActionRow("关键词踢人：全部开启") {
@@ -262,10 +261,8 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                                 WePrefs.putStringSet(KEY_CHECKIN, allGroups.toSet())
                                 showToast(context, "已对 ${allGroups.size} 个群开启")
                             }
-                            ActionRow("全部关闭") {
+                            ActionRow("关闭退群消息并清空管理名单") {
                                 disableNoticeAll(context)
-                                noticeOn = false
-                                reminderGroups = emptySet()
                                 kickGroups = emptySet()
                                 WePrefs.putStringSet(GK_GROUPS, emptySet())
                                 autoKickGroups = emptySet()
@@ -274,7 +271,7 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                                 WePrefs.putStringSet(KEY_ADKICK, emptySet())
                                 checkInGroups = emptySet()
                                 WePrefs.putStringSet(KEY_CHECKIN, emptySet())
-                                showToast(context, "已清空所有群的自动管理")
+                                showToast(context, "已关闭退群消息并清空管理名单，邀请详情和真实回复保持原设置")
                             }
 
                         }
@@ -292,7 +289,7 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text("%userName% 昵称 · %userWxid% 微信号 · %time% 时间")
-                        SwitchRow("显示邀请人", inviteDetail) { inviteDetail = it }
+                        SwitchRow("邀请详情（共用群范围）", inviteDetail) { inviteDetail = it }
                         OutlinedTextField(
                             value = delayText,
                             onValueChange = { v -> delayText = v.filter { it.isDigit() }.take(3) },
@@ -424,7 +421,7 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                         })
 
                         SectionTitle("提醒")
-                        SwitchRow("进退群提醒", remindOn) { remindOn = it }
+                        SwitchRow("退群系统消息", remindOn) { remindOn = it }
                         if (remindOn) {
                             OutlinedTextField(
                                 value = joinText,
@@ -438,7 +435,7 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
                                 label = { Text("退群（全群共用）") },
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            SwitchRow("显示邀请人", inviteDetail) { inviteDetail = it }
+                            SwitchRow("邀请详情（共用群范围）", inviteDetail) { inviteDetail = it }
                             OutlinedTextField(
                                 value = delayText,
                                 onValueChange = { v -> delayText = v.filter { it.isDigit() }.take(3) },
@@ -600,8 +597,9 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
             issues += "群签到：签到词为空，不会触发"
         }
 
-        if (noticeGroups(context).isNotEmpty() && !noticeEnabled(context)) {
-            issues += "进退群提醒：已指定 ${noticeGroups(context).size} 个群，但提醒总开关关闭"
+        val notices = runCatching { GroupNoticeState.read(monitorPrefs(context)) }.getOrNull()
+        if (notices != null && !notices.allGroups && notices.specified.isNotEmpty() && !notices.leave && !notices.invite) {
+            issues += "已指定 ${notices.specified.size} 个群，退群系统消息与邀请详情均关闭"
         }
 
         val mods = GroupModerators.unifiedModerators()
@@ -718,28 +716,10 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
     private fun monitorPrefs(context: Context) =
         HchatStorage.preferences(context, GroupLeaveMonitorSettings.PREFS_NAME)
 
-    private fun noticeEnabled(context: Context): Boolean = runCatching {
-        monitorPrefs(context).getBoolean(GroupLeaveMonitorSettings.KEY_ENABLE, false)
-    }.getOrDefault(false)
+    private fun noticeGroups(context: Context) = GroupNoticeState.read(monitorPrefs(context)).specified
 
-    private fun noticeScope(context: Context): String = runCatching {
-        monitorPrefs(context).getString(
-            GroupLeaveMonitorSettings.KEY_NOTICE_SCOPE,
-            GroupLeaveMonitorSettings.NOTICE_SCOPE_ALL
-        ).orEmpty()
-    }.getOrDefault(GroupLeaveMonitorSettings.NOTICE_SCOPE_ALL)
-
-    private fun noticeGroups(context: Context): Set<String> = runCatching {
-        monitorPrefs(context).getString(GroupLeaveMonitorSettings.KEY_NOTICE_GROUPS, "").orEmpty()
-            .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-    }.getOrDefault(emptySet())
-
-    /** 该群当前是否在提醒范围内 */
-    private fun groupInNotice(context: Context, groupId: String): Boolean {
-        if (!noticeEnabled(context)) return false
-        if (noticeScope(context) == GroupLeaveMonitorSettings.NOTICE_SCOPE_ALL) return true
-        return groupId in noticeGroups(context)
-    }
+    private fun groupInNotice(context: Context, groupId: String): Boolean =
+        runCatching { GroupNoticeState.read(monitorPrefs(context)).includes(groupId) }.getOrDefault(false)
 
     /** 单群开启/关闭提醒：开启会把范围切成「指定群」并确保总开关打开 */
     private fun setGroupNotice(context: Context, groupId: String, on: Boolean) {
@@ -887,7 +867,7 @@ object GroupChatManage : ClickableFeature(), WeContactPrefsScreenApi.IContactInf
         kickWords: String, autoKickWords: String, adWarnLimit: String, checkInWords: String
     ) {
         runCatching {
-            setGroupNotice(context, groupId, remindOn)
+            if (remindOn != groupInNotice(context, groupId)) setGroupNotice(context, groupId, remindOn)
 
             toggleSet(GK_GROUPS, groupId, kickOn)
             toggleSet(KEY_AUTOKICK, groupId, autoKickOn)

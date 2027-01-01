@@ -17,7 +17,7 @@ abstract class SwitchFeature : BaseFeature() {
     protected open val defaultEnabled: Boolean = false
 
     /** 保留未设置和显式关闭的差别。读取缺省值不改写存储。 */
-    internal val savedSelection: Boolean
+    internal open val savedSelection: Boolean
         get() = WePrefs.getBoolOrDef(name, defaultEnabled)
 
     internal val allowedByMaster: Boolean
