@@ -1004,6 +1004,10 @@ object MiuixSettingsPage {
         val provider = UIRegistry.get().getAllProviders()
             .firstOrNull { it.featureId() == featureId }
             ?: return false
+        if (featureId == GroupLeaveMonitorFeature.ID) {
+            com.binext.weavex.features.items.contacts.showGroupNoticeSettings(context)
+            return true
+        }
         show(context, DetailPage.Feature(provider), floatingAgent = false)
         return true
     }
@@ -1032,8 +1036,7 @@ object MiuixSettingsPage {
         val hostTag = SettingsPageHostTag(floatingAgent)
         val owner = EmbeddedComposeOwner()
         // WCX 直接打开功能时导航栈只有初始页，不会触发 NavDisplay 的入栈动画。
-        val animateRuleEntry = (initialPage as? DetailPage.Feature)?.provider?.featureId() in
-            setOf(AutoRedPacketFeature.ID, GroupLeaveMonitorFeature.ID)
+        val animateRuleEntry = (initialPage as? DetailPage.Feature)?.provider?.featureId() == AutoRedPacketFeature.ID
         val detailBackStack = navBackStackOf(SettingsNavKey(initialPage))
         fun currentDetail(): DetailPage? = (detailBackStack.lastOrNull() as? SettingsNavKey)?.page
         fun openDetail(page: DetailPage?) {
@@ -3659,16 +3662,6 @@ internal sealed class MessageBlockRoute {
     data class GroupMemberPicker(val request: GroupMemberPickerRequest) : MessageBlockRoute()
 }
 
-internal sealed class GroupLeaveRoute {
-    object Main : GroupLeaveRoute()
-    object GroupManager : GroupLeaveRoute()
-    object TemplateManager : GroupLeaveRoute()
-    object BatchTemplateBinding : GroupLeaveRoute()
-    data class TemplateEditor(val request: GroupLeaveTemplateEditorRequest) : GroupLeaveRoute()
-    data class GroupEditor(val groupId: String, val label: String) : GroupLeaveRoute()
-    data class ContactPicker(val request: ContactPickerRequest) : GroupLeaveRoute()
-    data class FavoritePicker(val request: FavoritePickerRequest) : GroupLeaveRoute()
-}
 
 internal sealed class GroupChatLabelRoute {
     object Main : GroupChatLabelRoute()
@@ -3856,17 +3849,6 @@ internal fun MessageBlockRoute.depth(): Int = when (this) {
     is MessageBlockRoute.BatchBindingEditor,
     is MessageBlockRoute.ContactPicker,
     is MessageBlockRoute.GroupMemberPicker -> 2
-}
-
-internal fun GroupLeaveRoute.depth(): Int = when (this) {
-    GroupLeaveRoute.Main -> 0
-    GroupLeaveRoute.GroupManager,
-    GroupLeaveRoute.TemplateManager,
-    GroupLeaveRoute.BatchTemplateBinding,
-    is GroupLeaveRoute.ContactPicker,
-    is GroupLeaveRoute.FavoritePicker -> 1
-    is GroupLeaveRoute.TemplateEditor,
-    is GroupLeaveRoute.GroupEditor -> 2
 }
 
 internal fun ScheduledTaskRoute.depth(): Int = when (this) {
@@ -4248,7 +4230,10 @@ internal fun FeatureSettingsPage(
         CustomFriendAvatarFeature.ID -> CustomFriendAvatarMiuixPage(context, provider, onBack)
         MessageBlockFeature.ID -> MessageBlockMiuixPage(context, provider, onBack)
         GroupChatLabelFeature.ID -> GroupChatLabelMiuixPage(context, provider, onBack)
-        GroupLeaveMonitorFeature.ID -> WcxRulePage { GroupLeaveMonitorMiuixPage(context, provider, onBack) }
+        GroupLeaveMonitorFeature.ID -> LaunchedEffect(provider) {
+            onBack()
+            com.binext.weavex.features.items.contacts.showGroupNoticeSettings(context)
+        }
         GroupRenameMonitorFeature.ID -> GroupRenameMonitorMiuixPage(context, provider, onBack)
         MomentsAutoLikeFeature.ID -> MomentsAutoLikeMiuixPage(context, provider, onBack)
         MomentsAutoCommentFeature.ID -> MomentsAutoCommentPage(context, provider, onBack)
