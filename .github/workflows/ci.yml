@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - dev
+      - test/phase8-settings
     paths-ignore:
       - '**/*.md'
       - '**/*.txt'
