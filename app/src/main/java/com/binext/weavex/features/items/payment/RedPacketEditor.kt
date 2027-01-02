@@ -67,18 +67,15 @@ private fun RedPacketEditor(
 ) {
     val sp = remember(context) { RedPacketSwitch.preferences(context) }
     val engineEnabled = observePreferences(sp, RedPacketSwitch::enabled)
-    var templates by remember {
-        mutableStateOf(
-            RedPacketRuleConfig.parseTemplates(sp.getString(RedPacketRuleConfig.KEY_TEMPLATES, "") ?: "")
-        )
+    var templateSource by remember(sp) {
+        mutableStateOf(sp.getString(RedPacketRuleConfig.KEY_TEMPLATES, "").orEmpty())
     }
-    var bindings by remember {
-        mutableStateOf(
-            RedPacketRuleConfig.parseBindings(sp.getString(RedPacketRuleConfig.KEY_BINDINGS, "") ?: "")
-        )
+    var templates by remember(sp) { mutableStateOf(RedPacketRuleConfig.parseTemplates(templateSource)) }
+    var bindings by remember(sp) {
+        mutableStateOf(RedPacketRuleConfig.parseBindings(sp.getString(RedPacketRuleConfig.KEY_BINDINGS, "").orEmpty()))
     }
-    var defaultTemplateId by remember {
-        mutableStateOf(sp.getString(RedPacketRuleConfig.KEY_DEFAULT_TEMPLATE_ID, "") ?: "")
+    var defaultTemplateId by remember(sp) {
+        mutableStateOf(sp.getString(RedPacketRuleConfig.KEY_DEFAULT_TEMPLATE_ID, "").orEmpty())
     }
     var draft by remember { mutableStateOf(RedPacketDraft.read(sp)) }
     var notifySoundUri by remember { mutableStateOf(sp.getString(PacketPreferences.KEY_NOTIFY_SOUND_URI, "") ?: "") }
@@ -115,46 +112,63 @@ private fun RedPacketEditor(
         detail = null
     }
     var managedTemplateId by remember { mutableStateOf<String?>(null) }
-    var persistedBindings by remember { mutableStateOf(bindings) }
     val detailListStates = remember { mutableMapOf<PacketDetail?, LazyListState>() }
     val templateList = rememberLazyListState()
-    val chatList = rememberLazyListState()
+    val chatList = remember(managedTemplateId) { PacketChatListState() }
     fun persistRules(
         nextTemplates: List<RedPacketRuleTemplate> = templates,
         nextBindings: List<RedPacketRuleBinding> = bindings,
         nextDefaultTemplateId: String = defaultTemplateId,
-        deletedTemplateId: String? = null
+        deletedTemplateId: String? = null,
+        selectedIds: Set<String> = emptySet(),
     ): Boolean {
         return synchronized(RedPacketRuleConfig.RULE_WRITE_LOCK) {
-            val before = persistedBindings.associateBy { it.targetId }
+            val before = bindings.associateBy { it.targetId }
             val after = nextBindings.associateBy { it.targetId }
             val changed = (before.keys + after.keys).filter { before[it] != after[it] }
             val latest = RedPacketRuleConfig.parseBindings(sp.getString(RedPacketRuleConfig.KEY_BINDINGS, "").orEmpty())
                 .associateByTo(linkedMapOf()) { it.targetId }
+            // 只允许合并未选中的聊天变化。新群保护或其他入口修改了本次目标时需重新确认。
+            val affectedIds = (changed + selectedIds).toMutableSet()
+            if (deletedTemplateId != null) {
+                for (binding in before.values + latest.values) {
+                    if (!binding.customRules && binding.templateId == deletedTemplateId) affectedIds += binding.targetId
+                }
+            }
+            if (affectedIds.any { before[it] != latest[it] } ||
+                sp.getString(RedPacketRuleConfig.KEY_TEMPLATES, "").orEmpty() != templateSource ||
+                sp.getString(RedPacketRuleConfig.KEY_DEFAULT_TEMPLATE_ID, "").orEmpty() != defaultTemplateId
+            ) {
+                Toast.makeText(context, "规则已变化，请重新打开核对", Toast.LENGTH_LONG).show()
+                return@synchronized false
+            }
             changed.forEach { id ->
                 val replacement = after[id]
                 if (replacement == null) latest.remove(id) else latest[id] = replacement
             }
-            // 主动删除模板时仅解除该模板的绑定；明确关闭的聊天（含新群保护）保持关闭。
-            // 非主动删除导致的缺失模板仍按异常处理。
-            val valid = nextTemplates.mapTo(hashSetOf()) { it.id }
+            // 仅主动删除时解除绑定。保留禁用状态和无关的失效模板，避免误启用。
             val merged = latest.values.map {
-                when {
-                    !it.customRules && deletedTemplateId != null && it.templateId == deletedTemplateId ->
-                        it.copy(templateId = "")
-                    it.templateId.isNotBlank() && it.templateId !in valid && !it.customRules ->
-                        it.copy(enabled = false, templateId = "")
-                    else -> it
-                }
+                if (deletedTemplateId != null && !it.customRules && it.templateId == deletedTemplateId)
+                    it.copy(templateId = "") else it
             }
-            val ok = sp.edit()
-                .putString(RedPacketRuleConfig.KEY_TEMPLATES, RedPacketRuleConfig.encodeTemplates(nextTemplates))
-                .putString(RedPacketRuleConfig.KEY_BINDINGS, RedPacketRuleConfig.encodeBindings(merged))
-                .putString(RedPacketRuleConfig.KEY_DEFAULT_TEMPLATE_ID, nextDefaultTemplateId)
-                .commit()
+            val writes = mutableMapOf<String, String>()
+            if (nextTemplates != templates) {
+                writes[RedPacketRuleConfig.KEY_TEMPLATES] = RedPacketRuleConfig.encodeTemplates(nextTemplates)
+            }
+            if (changed.isNotEmpty() || merged != latest.values.toList()) {
+                writes[RedPacketRuleConfig.KEY_BINDINGS] = RedPacketRuleConfig.encodeBindings(merged)
+            }
+            if (nextDefaultTemplateId != defaultTemplateId) {
+                writes[RedPacketRuleConfig.KEY_DEFAULT_TEMPLATE_ID] = nextDefaultTemplateId
+            }
+            val ok = writes.isEmpty() || runCatching {
+                val editor = sp.edit()
+                writes.forEach { (key, value) -> editor.putString(key, value) }
+                editor.commit() && writes.all { (key, value) -> sp.getString(key, null) == value }
+            }.getOrDefault(false)
             if (ok) {
                 bindings = merged
-                persistedBindings = merged
+                writes[RedPacketRuleConfig.KEY_TEMPLATES]?.let { templateSource = it }
                 templates = nextTemplates
                 defaultTemplateId = nextDefaultTemplateId
             } else Toast.makeText(context, "规则保存失败，请重新打开并核对", Toast.LENGTH_LONG).show()
@@ -173,8 +187,7 @@ private fun RedPacketEditor(
         else -> RedPacketRoute.Main
     }
 
-    // 子路由（模板/绑定/选择器）注册内部返回处理：手势返回先回上一级，
-    // 不会直接关掉整个浮层。
+    // 手势返回和点击外部都只退出当前编辑层。
     val innerRouteBack: (() -> Unit)? = when {
         templateEditor != null -> ({ templateEditor = null })
         bindingEditor != null -> ({ bindingEditor = null })
@@ -235,7 +248,7 @@ private fun RedPacketEditor(
                             } else defaultTemplateId
                             if (!persistRules(nextTemplates = next, nextDefaultTemplateId = nextDefault,
                                     deletedTemplateId = deletedId)) return@deleteTemplate
-                            Toast.makeText(context, "规则已删除，原绑定聊天跟随默认设置", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "规则已删除，原已关闭的聊天仍保持关闭", Toast.LENGTH_SHORT).show()
                         }
                         templateEditor = null
                     }
@@ -262,7 +275,9 @@ private fun RedPacketEditor(
                         val changedIds = replacements.mapTo(hashSetOf()) { it.targetId }
                         val explicit = replacements.filter { !it.enabled || it.templateId.isNotBlank() || it.customRules }
                         val next = upsertRedPacketBindings(bindings.filterNot { it.targetId in changedIds }, explicit)
-                        if (persistRules(nextBindings = next)) {
+                        if (persistRules(nextBindings = next, selectedIds = changedIds)) {
+                            chatList.selectedIds.value = emptySet()
+                            chatList.batchMode.value = false
                             Toast.makeText(context, "已更新 ${targets.size} 个聊天规则", Toast.LENGTH_SHORT).show()
                             bindingEditor = null
                         }
@@ -316,7 +331,7 @@ private fun RedPacketEditor(
                         showListManager = true
                     },
                     onBack = { showTemplateManager = false },
-                    onOpenTemplate = { index, template ->
+                    onOpenTemplate = { _, template ->
                         templateEditor = RedPacketTemplateEditorRequest(templates.indexOfFirst { it.id == template.id }, template, canDelete = true)
                     },
                     onAddTemplate = {
@@ -330,7 +345,7 @@ private fun RedPacketEditor(
             }
             RedPacketRoute.ListManager -> {
                 RedPacketBindingListPage(
-                    listState = chatList,
+                    state = chatList,
                     bindings = bindings,
                     templates = templates,
                     defaultTemplateId = defaultTemplateId,
@@ -429,65 +444,65 @@ private fun RedPacketEditor(
                     )
                 }
             ) {
-                    if (detail == null) {
-                        item { StatsCard(sp) }
-                        item { SettingsSectionTitle(text = "基础设置 · 即时生效") }
-                        item {
-                            PacketSection {
-                                SettingsSwitch(engineEnabled, "自动抢红包", "开启需确认，关闭立即生效。模板修改须另行保存") {
-                                    RedPacketSwitch.request(context, it)
-                                }
-                                SettingsDivider()
-                                InstantPacketSwitch(sp, PacketPreferences.KEY_BLOCK_NEW_GROUP_ENABLE, "新群保护", "新进群明确关闭领取，恢复默认需手动选择", false)
-                                SettingsDivider()
-                                InstantPacketSwitch(sp, PacketPreferences.KEY_AUTO_CLOSE, "自动关闭页面", "抢完或失败后自动收起红包页", false)
+                if (detail == null) {
+                    item { StatsCard(sp) }
+                    item { SettingsSectionTitle(text = "基础设置 · 即时生效") }
+                    item {
+                        PacketSection {
+                            SettingsSwitch(engineEnabled, "自动抢红包", "开启需确认，关闭立即生效。模板修改须另行保存") {
+                                RedPacketSwitch.request(context, it)
                             }
-                        }
-                        item { SettingsSectionTitle(text = "默认抢包设置") }
-                        item {
-                            PacketSection {
-                                if (compatibilityTemplate == null) {
-                                    InstantPacketChoice(sp, PacketPreferences.KEY_GRAB_MODE, "抢包方式",
-                                        optionItems("打开红包页面" to 0, "静默抢包（后台）" to 1), PacketPreferences.DEFAULT_GRAB_MODE)
-                                    SettingsDivider()
-                                    InstantPacketSwitch(sp, PacketPreferences.KEY_SKIP_SELF, "跳过自己的红包", "不会抢自己发出的红包", false)
-                                } else {
-                                    SettingsEntry("默认策略配置", "单独保存，原个性化规则不变") {
-                                        val original = compatibilityTemplate
-                                        val isSnapshot = original.id.startsWith("weavex_default_snapshot_")
-                                        val templateDraft = if (isSnapshot) original else original.copy(
-                                            id = "weavex_default_snapshot_" + System.currentTimeMillis(), name = "默认抢包设置"
-                                        )
-                                        templateEditor = RedPacketTemplateEditorRequest(
-                                            if (isSnapshot) templates.indexOfFirst { it.id == original.id } else templates.size,
-                                            templateDraft, canDelete = false, editingDefault = true
-                                        )
-                                    }
-                                }
-                                SettingsDivider()
-                                ScopedDelayRows("私聊红包延迟", privateDelay) { privateDelay = it }
-                                SettingsDivider()
-                                ScopedDelayRows("群聊红包延迟", groupDelay) { groupDelay = it }
-                                SettingsDivider()
-                                SettingsEntry("过滤与限制", when (draft.listMode) { 1 -> "白名单"; 2 -> "黑名单"; else -> "全部聊天" }) { openDetail(PacketDetail.Filters) }
-                                SettingsDivider()
-                                SettingsEntry("领取后回复", if (effectiveDefault.replyMode != RedPacketRuleConfig.REPLY_OFF || draft.replyEnabled) "已配置" else "未配置") { openDetail(PacketDetail.Replies) }
-                                SettingsDivider()
-                                SettingsEntry("通知与播报", "领取结果、铃声与播报") { openDetail(PacketDetail.Notifications) }
-                            }
-                        }
-                        item { SettingsSectionTitle(text = "个性化设置") }
-                        item {
-                            PacketSection {
-                                SettingsEntry("个性化规则", "${templates.count { !it.id.startsWith("weavex_default_snapshot_") }} 条规则") { showTemplateManager = true }
-                                SettingsDivider()
-                                SettingsEntry("聊天规则管理", "查看全部好友、群聊及有效规则") { showListManager = true }
-                                SettingsDivider()
-                                SettingsEntry("其他高级设置", "兼容选项") { openDetail(PacketDetail.Other) }
-                            }
+                            SettingsDivider()
+                            InstantPacketSwitch(sp, PacketPreferences.KEY_BLOCK_NEW_GROUP_ENABLE, "新群保护", "新进群明确关闭领取，恢复默认需手动选择", false)
+                            SettingsDivider()
+                            InstantPacketSwitch(sp, PacketPreferences.KEY_AUTO_CLOSE, "自动关闭页面", "抢完或失败后自动收起红包页", false)
                         }
                     }
-                    if (detail == PacketDetail.Filters) {
+                    item { SettingsSectionTitle(text = "默认抢包设置") }
+                    item {
+                        PacketSection {
+                            if (compatibilityTemplate == null) {
+                                InstantPacketChoice(sp, PacketPreferences.KEY_GRAB_MODE, "抢包方式",
+                                    optionItems("打开红包页面" to 0, "静默抢包（后台）" to 1), PacketPreferences.DEFAULT_GRAB_MODE)
+                                SettingsDivider()
+                                InstantPacketSwitch(sp, PacketPreferences.KEY_SKIP_SELF, "跳过自己的红包", "不会抢自己发出的红包", false)
+                            } else {
+                                SettingsEntry("默认策略配置", "单独保存，原个性化规则不变") {
+                                    val original = compatibilityTemplate
+                                    val isSnapshot = original.id.startsWith("weavex_default_snapshot_")
+                                    val templateDraft = if (isSnapshot) original else original.copy(
+                                        id = "weavex_default_snapshot_" + System.currentTimeMillis(), name = "默认抢包设置"
+                                    )
+                                    templateEditor = RedPacketTemplateEditorRequest(
+                                        if (isSnapshot) templates.indexOfFirst { it.id == original.id } else templates.size,
+                                        templateDraft, canDelete = false, editingDefault = true
+                                    )
+                                }
+                            }
+                            SettingsDivider()
+                            ScopedDelayRows("私聊红包延迟", privateDelay) { privateDelay = it }
+                            SettingsDivider()
+                            ScopedDelayRows("群聊红包延迟", groupDelay) { groupDelay = it }
+                            SettingsDivider()
+                            SettingsEntry("过滤与限制", when (draft.listMode) { 1 -> "白名单"; 2 -> "黑名单"; else -> "全部聊天" }) { openDetail(PacketDetail.Filters) }
+                            SettingsDivider()
+                            SettingsEntry("领取后回复", if (effectiveDefault.replyMode != RedPacketRuleConfig.REPLY_OFF || draft.replyEnabled) "已配置" else "未配置") { openDetail(PacketDetail.Replies) }
+                            SettingsDivider()
+                            SettingsEntry("通知与播报", "领取结果、铃声与播报") { openDetail(PacketDetail.Notifications) }
+                        }
+                    }
+                    item { SettingsSectionTitle(text = "个性化设置") }
+                    item {
+                        PacketSection {
+                            SettingsEntry("个性化规则", "${templates.count { !it.id.startsWith("weavex_default_snapshot_") }} 条规则") { showTemplateManager = true }
+                            SettingsDivider()
+                            SettingsEntry("聊天规则管理", "查看全部好友、群聊及有效规则") { showListManager = true }
+                            SettingsDivider()
+                            SettingsEntry("其他高级设置", "兼容选项") { openDetail(PacketDetail.Other) }
+                        }
+                    }
+                }
+                if (detail == PacketDetail.Filters) {
                     if (compatibilityTemplate != null) item { SettingsHint("名单是全局限制；默认策略中覆盖的关键词以默认策略配置为准。") }
                     item { SettingsSectionTitle(text = "过滤规则") }
                     item {
@@ -541,8 +556,8 @@ private fun RedPacketEditor(
                             }
                         }
                     }
-                    }
-                    if (detail == PacketDetail.Replies) {
+                }
+                if (detail == PacketDetail.Replies) {
                     if (compatibilityTemplate != null) item { SettingsHint("此处为共享回复基础值，默认策略若已覆盖回复，请在默认策略配置中修改。") }
                     item { SettingsSectionTitle(text = "模板变量") }
                     item {
@@ -590,8 +605,10 @@ private fun RedPacketEditor(
                             }
                         }
                     }
-                    }
-                    if (detail == PacketDetail.Notifications) {
+                }
+                if (detail == PacketDetail.Notifications) {
+                    val multipleMessages = listOf(draft.notifySystemEnabled, draft.notifyToastEnabled,
+                        draft.announceEnabled, draft.notifyFailedSystemEnabled, draft.notifyFailedToastEnabled).count { it } > 1
                     if (compatibilityTemplate != null) item { SettingsHint("此处为共享通知基础值，默认策略已覆盖的通知请在默认策略配置中修改。") }
                     item { SettingsSectionTitle(text = "通知提醒") }
                     item {
@@ -606,6 +623,7 @@ private fun RedPacketEditor(
                                     summary = "支持下方变量",
                                     value = draft.notifyText,
                                     variables = redPacketTemplateVariables,
+                                    multipleFields = multipleMessages,
                                     onValueChange = { draft = draft.copy(notifyText = it) }
                                 )
                             }
@@ -620,6 +638,7 @@ private fun RedPacketEditor(
                                     summary = "支持下方变量",
                                     value = draft.notifyToastText,
                                     variables = redPacketTemplateVariables,
+                                    multipleFields = multipleMessages,
                                     onValueChange = { draft = draft.copy(notifyToastText = it) }
                                 )
                             }
@@ -683,6 +702,7 @@ private fun RedPacketEditor(
                                     summary = "支持下方变量",
                                     value = draft.announceText,
                                     variables = redPacketTemplateVariables,
+                                    multipleFields = multipleMessages,
                                     onValueChange = { draft = draft.copy(announceText = it) }
                                 )
                             }
@@ -697,6 +717,7 @@ private fun RedPacketEditor(
                                     summary = "支持下方变量",
                                     value = draft.failText,
                                     variables = redPacketTemplateVariables,
+                                    multipleFields = multipleMessages,
                                     onValueChange = { draft = draft.copy(failText = it) }
                                 )
                             }
@@ -711,13 +732,14 @@ private fun RedPacketEditor(
                                     summary = "支持下方变量",
                                     value = draft.failToastText,
                                     variables = redPacketTemplateVariables,
+                                    multipleFields = multipleMessages,
                                     onValueChange = { draft = draft.copy(failToastText = it) }
                                 )
                             }
                         }
                     }
-                    }
-                    if (detail == PacketDetail.Other) {
+                }
+                if (detail == PacketDetail.Other) {
                     item { SettingsSectionTitle(text = "假红包兼容") }
                     item {
                         PacketSection {
@@ -726,7 +748,7 @@ private fun RedPacketEditor(
                             InstantPacketSwitch(sp, PacketPreferences.KEY_FAKE_PACKET_RECEIVE_ENABLE, "领取假红包", "收到异常群 ID 红包时尝试修正", false)
                         }
                     }
-                    }
+                }
             }
         }
     }

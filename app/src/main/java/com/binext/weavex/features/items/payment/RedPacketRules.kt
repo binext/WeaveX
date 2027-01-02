@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -43,27 +42,36 @@ internal fun RedPacketTemplateListPage(
             )
         }
     ) {
-            item { SettingsSectionTitle(text = "模板") }
-            if (templates.isEmpty()) item {
-                PacketSection { SettingsHint("暂无模板。新增后可分配适用聊天。") }
+        item { SettingsSectionTitle(text = "模板") }
+        if (templates.isEmpty()) item {
+            PacketSection { SettingsHint("暂无模板。新增后可分配适用聊天。") }
+        }
+        items(templates, key = { it.id }) { template ->
+            PacketSection(modifier = Modifier.padding(vertical = 4.dp)) {
+                SettingsEntry(
+                    title = template.name.ifBlank { "未命名模板" },
+                    summary = describeRedPacketTemplate(template) + " · 直接绑定 " + bindings.count { it.templateId == template.id } + " 个聊天",
+                    onClick = { onOpenTemplate(templates.indexOf(template), template) }
+                )
+                SettingsDivider()
+                SettingsEntry("管理适用聊天", "查看、添加或移除绑定") { onManageChats(template.id) }
             }
-            items(templates, key = { it.id }) { template ->
-                PacketSection(modifier = Modifier.padding(vertical = 4.dp)) {
-                    SettingsEntry(
-                        title = template.name.ifBlank { "未命名模板" },
-                        summary = describeRedPacketTemplate(template) + " · 直接绑定 " + bindings.count { it.templateId == template.id } + " 个聊天",
-                        onClick = { onOpenTemplate(templates.indexOf(template), template) }
-                    )
-                    SettingsDivider()
-                    SettingsEntry("管理适用聊天", "查看、添加或移除绑定") { onManageChats(template.id) }
-                }
-            }
+        }
     }
+}
+
+internal class PacketChatListState {
+    val list = LazyListState()
+    val category = mutableStateOf(ConversationRuleCategory.ALL)
+    val status = mutableStateOf("all")
+    val query = mutableStateOf("")
+    val batchMode = mutableStateOf(false)
+    val selectedIds = mutableStateOf<Set<String>>(emptySet())
 }
 
 @Composable
 internal fun RedPacketBindingListPage(
-    listState: LazyListState,
+    state: PacketChatListState,
     bindings: List<RedPacketRuleBinding>,
     templates: List<RedPacketRuleTemplate>,
     defaultTemplateId: String,
@@ -74,11 +82,12 @@ internal fun RedPacketBindingListPage(
     filterTemplateId: String? = null
 ) {
     val context = LocalContext.current
-    var category by remember { mutableStateOf(ConversationRuleCategory.ALL) }
-    var status by remember { mutableStateOf("all") }
-    var query by rememberSaveable { mutableStateOf("") }
-    var batchMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val listState = state.list
+    var category by state.category
+    var status by state.status
+    var query by state.query
+    var batchMode by state.batchMode
+    var selectedIds by state.selectedIds
     var contacts by remember { mutableStateOf(emptyList<ContactOption>()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
@@ -169,29 +178,29 @@ internal fun RedPacketBindingListPage(
             )
         }
     ) {
-            item {
-                PacketSection {
-                    ConversationRuleCategoryTabs(category, { category = it }, includeOfficial = false)
-                    SettingsDivider()
-                    SettingsMenu("规则状态", "${visible.size} / ${scopedRows.size} 个聊天",
-                        listOf(PopupChoice("全部", "all"), PopupChoice("跟随默认", "default"),
-                            PopupChoice("个性化", "custom"), PopupChoice("已关闭", "off"), PopupChoice("异常", "invalid")),
-                        status, { status = it })
-                    SettingsDivider()
-                    SettingsInputField("搜索聊天", "昵称、备注、ID 或规则名称", query) { query = it }
+        item {
+            PacketSection {
+                ConversationRuleCategoryTabs(category, { category = it }, includeOfficial = false)
+                SettingsDivider()
+                SettingsMenu("规则状态", "${visible.size} / ${scopedRows.size} 个聊天",
+                    listOf(PopupChoice("全部", "all"), PopupChoice("跟随默认", "default"),
+                        PopupChoice("个性化", "custom"), PopupChoice("已关闭", "off"), PopupChoice("异常", "invalid")),
+                    status, { status = it })
+                SettingsDivider()
+                SettingsInputField("搜索聊天", "昵称、备注、ID 或规则名称", query) { query = it }
+            }
+        }
+        if (loading) item { SettingsHint("正在读取联系人…") }
+        if (error.isNotBlank()) item { SettingsHint("联系人读取失败：$error，仍显示已保存的规则") }
+        if (!loading && visible.isEmpty()) item { SettingsHint("没有匹配的聊天") }
+        items(visible, key = { it.second.targetId }) { (contact, binding) ->
+            PacketSection(modifier = Modifier.padding(vertical = 2.dp)) {
+                ContactRow(contact.copy(extraSummary = summary(binding)), binding.targetId in selectedIds, batchMode) {
+                    if (batchMode) selectedIds = if (binding.targetId in selectedIds) selectedIds - binding.targetId else selectedIds + binding.targetId
+                    else onOpenBinding(listOf(binding))
                 }
             }
-            if (loading) item { SettingsHint("正在读取联系人…") }
-            if (error.isNotBlank()) item { SettingsHint("联系人读取失败：$error，仍显示已保存的规则") }
-            if (!loading && visible.isEmpty()) item { SettingsHint("没有匹配的聊天") }
-            items(visible, key = { it.second.targetId }) { (contact, binding) ->
-                PacketSection(modifier = Modifier.padding(vertical = 2.dp)) {
-                    ContactRow(contact.copy(extraSummary = summary(binding)), binding.targetId in selectedIds, batchMode) {
-                        if (batchMode) selectedIds = if (binding.targetId in selectedIds) selectedIds - binding.targetId else selectedIds + binding.targetId
-                        else onOpenBinding(listOf(binding))
-                    }
-                }
-            }
+        }
     }
 }
 
@@ -371,6 +380,8 @@ internal fun RedPacketTemplatePage(
         )
     }
     var editingReplyStepsForGroup by remember(request) { mutableStateOf<Boolean?>(null) }
+    val multipleMessages = listOf(notifySystemEnabled, notifyToastEnabled, announceEnabled,
+        notifyFailedSystemEnabled, notifyFailedToastEnabled).count { it } > 1
     var confirmDelete by remember(request) { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
@@ -378,97 +389,97 @@ internal fun RedPacketTemplatePage(
     key(editingReplyStepsForGroup) {
         val group = editingReplyStepsForGroup
         if (group != null) {
-        RedPacketReplyStepsPage(
-            context = context,
-            title = if (group) "群红包回复" else "私聊红包回复",
-            initialSteps = if (group) groupReplySteps else privateReplySteps,
-            onBack = { editingReplyStepsForGroup = null },
-            onSave = { steps ->
-                if (group) groupReplySteps = steps else privateReplySteps = steps
-                editingReplyStepsForGroup = null
-                Toast.makeText(context, "回复步骤已更新", Toast.LENGTH_SHORT).show()
-            }
-        )
-        } else SettingsListPanel(
-        title = if (request.editingDefault) "默认抢包设置" else name.ifBlank { "红包规则" },
-        state = listState,
-        hint = "规则单独保存，返回放弃本页修改",
-        actions = {
-            SettingsPanelActions(
-                primaryText = "保存",
-                onPrimaryClick = saveRule@{
-                    val min = randomMinMs.toLongOrNull()
-                    val max = randomMaxMs.toLongOrNull()
-                    val valid = when (delayMode) {
-                        RedPacketRuleConfig.DELAY_CUSTOM -> delayMs.toLongOrNull()?.let { it in 0L..600000L } == true
-                        RedPacketRuleConfig.DELAY_RANDOM -> min != null && max != null && min in 0L..600000L && max in min..600000L
-                        else -> true
-                    }
-                    if ((request.editingDefault || "delay" !in inheritFields) && !valid) {
-                        Toast.makeText(context, "延迟应为 0 至 600000 ms，最大值不能小于最小值", Toast.LENGTH_LONG).show()
-                        return@saveRule
-                    }
-                    val customDelay = if (delayMode == RedPacketRuleConfig.DELAY_CUSTOM) {
-                        delayMs.toLongOrNull()?.coerceIn(0L, 600000L) ?: 0L
-                    } else {
-                        0L
-                    }
-                    val minDelay = randomMinMs.toLongOrNull()?.coerceIn(0L, 600000L) ?: 0L
-                    val maxDelay = randomMaxMs.toLongOrNull()?.coerceIn(minDelay, 600000L) ?: minDelay
-                    val cleanPrivateReplySteps = cleanRedPacketReplySteps(privateReplySteps)
-                    val cleanGroupReplySteps = cleanRedPacketReplySteps(groupReplySteps)
-                    val firstReply = cleanPrivateReplySteps.firstOrNull()
-                    onSave(
-                        RedPacketRuleTemplate(
-                            id = request.template.id,
-                            name = name.trim().ifBlank { "模板 ${request.index + 1}" },
-                            enabled = enabled,
-                            grabMode = grabMode,
-                            delayMode = delayMode,
-                            delayMs = customDelay,
-                            randomMinMs = minDelay,
-                            randomMaxMs = maxDelay,
-                            skipSelf = skipSelf,
-                            listMode = request.template.listMode,
-                            whitelist = request.template.whitelist,
-                            blacklist = request.template.blacklist,
-                            keywordMode = keywordMode,
-                            keywords = if (keywordMode == 0) "" else keywords.trim(),
-                            quietEnabled = quietEnabled,
-                            quietStartSecond = parseRedPacketSecond(quietStart, request.template.quietStartSecond),
-                            quietEndSecond = parseRedPacketSecond(quietEnd, request.template.quietEndSecond),
-                            replyMode = firstReply?.mode ?: RedPacketRuleConfig.REPLY_OFF,
-                            replyText = firstReply?.content.orEmpty(),
-                            replyDelayMs = firstReply?.delayMs ?: 0L,
-                            replyRandom = firstReply?.random ?: false,
-                            replySteps = cleanPrivateReplySteps,
-                            groupReplySteps = cleanGroupReplySteps,
-                            notificationConfigured = true,
-                            notifySystemEnabled = notifySystemEnabled,
-                            notifyToastEnabled = notifyToastEnabled,
-                            notifySoundEnabled = notifySoundEnabled,
-                            notifySoundMode = notifySoundMode,
-                            notifyVibrateEnabled = notifyVibrateEnabled,
-                            notifySoundUri = notifySoundUri.trim(),
-                            notifyText = notifyText,
-                            notifyToastText = notifyToastText,
-                            notifyFailedSystemEnabled = notifyFailedSystemEnabled,
-                            notifyFailedToastEnabled = notifyFailedToastEnabled,
-                            notifyFailedText = notifyFailedText,
-                            notifyFailedToastText = notifyFailedToastText,
-                            announceEnabled = announceEnabled,
-                            announceText = announceText,
-                            inheritFields = inheritFields
-                        )
-                    )
-                },
-                secondaryText = "返回",
-                onSecondaryClick = onBack,
-                middleText = if (request.canDelete) "删除" else null,
-                onMiddleClick = if (request.canDelete) ({ confirmDelete = true }) else null
+            RedPacketReplyStepsPage(
+                context = context,
+                title = if (group) "群红包回复" else "私聊红包回复",
+                initialSteps = if (group) groupReplySteps else privateReplySteps,
+                onBack = { editingReplyStepsForGroup = null },
+                onSave = { steps ->
+                    if (group) groupReplySteps = steps else privateReplySteps = steps
+                    editingReplyStepsForGroup = null
+                    Toast.makeText(context, "回复步骤已更新", Toast.LENGTH_SHORT).show()
+                }
             )
-        }
-    ) {
+        } else SettingsListPanel(
+            title = if (request.editingDefault) "默认抢包设置" else name.ifBlank { "红包规则" },
+            state = listState,
+            hint = "规则单独保存，返回放弃本页修改",
+            actions = {
+                SettingsPanelActions(
+                    primaryText = "保存",
+                    onPrimaryClick = saveRule@{
+                        val min = randomMinMs.toLongOrNull()
+                        val max = randomMaxMs.toLongOrNull()
+                        val valid = when (delayMode) {
+                            RedPacketRuleConfig.DELAY_CUSTOM -> delayMs.toLongOrNull()?.let { it in 0L..600000L } == true
+                            RedPacketRuleConfig.DELAY_RANDOM -> min != null && max != null && min in 0L..600000L && max in min..600000L
+                            else -> true
+                        }
+                        if ((request.editingDefault || "delay" !in inheritFields) && !valid) {
+                            Toast.makeText(context, "延迟应为 0 至 600000 ms，最大值不能小于最小值", Toast.LENGTH_LONG).show()
+                            return@saveRule
+                        }
+                        val customDelay = if (delayMode == RedPacketRuleConfig.DELAY_CUSTOM) {
+                            delayMs.toLongOrNull()?.coerceIn(0L, 600000L) ?: 0L
+                        } else {
+                            0L
+                        }
+                        val minDelay = randomMinMs.toLongOrNull()?.coerceIn(0L, 600000L) ?: 0L
+                        val maxDelay = randomMaxMs.toLongOrNull()?.coerceIn(minDelay, 600000L) ?: minDelay
+                        val cleanPrivateReplySteps = cleanRedPacketReplySteps(privateReplySteps)
+                        val cleanGroupReplySteps = cleanRedPacketReplySteps(groupReplySteps)
+                        val firstReply = cleanPrivateReplySteps.firstOrNull()
+                        onSave(
+                            RedPacketRuleTemplate(
+                                id = request.template.id,
+                                name = name.trim().ifBlank { "模板 ${request.index + 1}" },
+                                enabled = enabled,
+                                grabMode = grabMode,
+                                delayMode = delayMode,
+                                delayMs = customDelay,
+                                randomMinMs = minDelay,
+                                randomMaxMs = maxDelay,
+                                skipSelf = skipSelf,
+                                listMode = request.template.listMode,
+                                whitelist = request.template.whitelist,
+                                blacklist = request.template.blacklist,
+                                keywordMode = keywordMode,
+                                keywords = if (keywordMode == 0) "" else keywords.trim(),
+                                quietEnabled = quietEnabled,
+                                quietStartSecond = parseRedPacketSecond(quietStart, request.template.quietStartSecond),
+                                quietEndSecond = parseRedPacketSecond(quietEnd, request.template.quietEndSecond),
+                                replyMode = firstReply?.mode ?: RedPacketRuleConfig.REPLY_OFF,
+                                replyText = firstReply?.content.orEmpty(),
+                                replyDelayMs = firstReply?.delayMs ?: 0L,
+                                replyRandom = firstReply?.random ?: false,
+                                replySteps = cleanPrivateReplySteps,
+                                groupReplySteps = cleanGroupReplySteps,
+                                notificationConfigured = true,
+                                notifySystemEnabled = notifySystemEnabled,
+                                notifyToastEnabled = notifyToastEnabled,
+                                notifySoundEnabled = notifySoundEnabled,
+                                notifySoundMode = notifySoundMode,
+                                notifyVibrateEnabled = notifyVibrateEnabled,
+                                notifySoundUri = notifySoundUri.trim(),
+                                notifyText = notifyText,
+                                notifyToastText = notifyToastText,
+                                notifyFailedSystemEnabled = notifyFailedSystemEnabled,
+                                notifyFailedToastEnabled = notifyFailedToastEnabled,
+                                notifyFailedText = notifyFailedText,
+                                notifyFailedToastText = notifyFailedToastText,
+                                announceEnabled = announceEnabled,
+                                announceText = announceText,
+                                inheritFields = inheritFields
+                            )
+                        )
+                    },
+                    secondaryText = "返回",
+                    onSecondaryClick = onBack,
+                    middleText = if (request.canDelete) "删除" else null,
+                    onMiddleClick = if (request.canDelete) ({ confirmDelete = true }) else null
+                )
+            }
+        ) {
             item { SettingsSectionTitle(text = "模板") }
             item {
                 PacketSection {
@@ -655,6 +666,7 @@ internal fun RedPacketTemplatePage(
                             summary = "支持下方变量",
                             value = notifyText,
                             variables = redPacketTemplateVariables,
+                            multipleFields = multipleMessages,
                             onValueChange = { notifyText = it }
                         )
                     }
@@ -672,6 +684,7 @@ internal fun RedPacketTemplatePage(
                             summary = "支持下方变量",
                             value = notifyToastText,
                             variables = redPacketTemplateVariables,
+                            multipleFields = multipleMessages,
                             onValueChange = { notifyToastText = it }
                         )
                     }
@@ -741,6 +754,7 @@ internal fun RedPacketTemplatePage(
                             summary = "支持下方变量",
                             value = announceText,
                             variables = redPacketTemplateVariables,
+                            multipleFields = multipleMessages,
                             onValueChange = { announceText = it }
                         )
                     }
@@ -758,6 +772,7 @@ internal fun RedPacketTemplatePage(
                             summary = "支持下方变量",
                             value = notifyFailedText,
                             variables = redPacketTemplateVariables,
+                            multipleFields = multipleMessages,
                             onValueChange = { notifyFailedText = it }
                         )
                     }
@@ -775,13 +790,14 @@ internal fun RedPacketTemplatePage(
                             summary = "支持下方变量",
                             value = notifyFailedToastText,
                             variables = redPacketTemplateVariables,
+                            multipleFields = multipleMessages,
                             onValueChange = { notifyFailedToastText = it }
                         )
                     }
                 }
             }
             }
-    }
+        }
     }
     if (confirmDelete) {
         WcxRuleConfirmDialog(
@@ -836,62 +852,67 @@ internal fun RedPacketBindingPage(
             SettingsPanelActions(
                 primaryText = if (isBatch) "保存并应用" else "保存聊天",
                 onPrimaryClick = {
-                    if (choice == null) Toast.makeText(context, "请选择要应用的规则", Toast.LENGTH_SHORT).show()
-                    else confirm = true
+                    val selected = choice
+                    when {
+                        selected == null -> Toast.makeText(context, "请选择要应用的规则", Toast.LENGTH_SHORT).show()
+                        selected.startsWith("template:") && templates.none { it.id == selected.removePrefix("template:") } ->
+                            Toast.makeText(context, "原规则已失效，请重新选择", Toast.LENGTH_SHORT).show()
+                        else -> confirm = true
+                    }
                 },
                 secondaryText = "返回",
                 onSecondaryClick = onBack
             )
         }
     ) {
-            item { SettingsSectionTitle(text = if (isBatch) "聊天（" + request.batch.size + " 个）" else "聊天") }
-            item {
-                PacketSection {
-                    if (isBatch) {
-                        request.batch.take(4).forEachIndexed { i, item ->
-                            if (i > 0) SettingsDivider()
-                            InfoRow("名称", item.label.ifBlank { item.targetId })
-                        }
-                        if (request.batch.size > 4) {
-                            SettingsDivider()
-                            InfoRow("其他", "还有 " + (request.batch.size - 4) + " 个聊天")
-                        }
-                    } else {
-                        InfoRow("名称", targetTitle)
-                        SettingsDivider()
-                        InfoRow("ID", request.binding.targetId)
+        item { SettingsSectionTitle(text = if (isBatch) "聊天（" + request.batch.size + " 个）" else "聊天") }
+        item {
+            PacketSection {
+                if (isBatch) {
+                    request.batch.take(4).forEachIndexed { i, item ->
+                        if (i > 0) SettingsDivider()
+                        InfoRow("名称", item.label.ifBlank { item.targetId })
                     }
+                    if (request.batch.size > 4) {
+                        SettingsDivider()
+                        InfoRow("其他", "还有 " + (request.batch.size - 4) + " 个聊天")
+                    }
+                } else {
+                    InfoRow("名称", targetTitle)
+                    SettingsDivider()
+                    InfoRow("ID", request.binding.targetId)
                 }
             }
-            item { SettingsSectionTitle(text = "生效规则") }
-            item {
-                PacketSection {
-                    OptionChoiceRow(
-                        item = OptionItem("跟随默认设置", -1, "移除独立绑定，按私聊或群聊默认策略执行"),
-                        selected = choice == "default",
-                        onClick = { choice = "default" }
-                    )
+        }
+        item { SettingsSectionTitle(text = "生效规则") }
+        item {
+            PacketSection {
+                OptionChoiceRow(
+                    item = OptionItem("跟随默认设置", -1, "移除独立绑定，按私聊或群聊默认策略执行"),
+                    selected = choice == "default",
+                    onClick = { choice = "default" }
+                )
+                SettingsDivider()
+                OptionChoiceRow(
+                    item = OptionItem("禁止抢红包", -2, "明确关闭所选聊天，不影响其他聊天"),
+                    selected = choice == "off",
+                    onClick = { choice = "off" }
+                )
+                if (!isBatch && request.binding.customRules) {
+                    SettingsDivider()
+                    OptionChoiceRow(OptionItem("保留原专属设置", -3), choice == "legacy") { choice = "legacy" }
+                }
+                templates.forEachIndexed { index, template ->
                     SettingsDivider()
                     OptionChoiceRow(
-                        item = OptionItem("禁止抢红包", -2, "明确关闭所选聊天，不影响其他聊天"),
-                        selected = choice == "off",
-                        onClick = { choice = "off" }
+                        item = OptionItem(template.name.ifBlank { "规则 ${index + 1}" }, index,
+                            if (template.enabled) describeRedPacketTemplate(template) else "规则已停用 · 不会领取"),
+                        selected = choice == "template:" + template.id,
+                        onClick = { choice = "template:" + template.id }
                     )
-                    if (!isBatch && request.binding.customRules) {
-                        SettingsDivider()
-                        OptionChoiceRow(OptionItem("保留原专属设置", -3), choice == "legacy") { choice = "legacy" }
-                    }
-                    templates.forEachIndexed { index, template ->
-                        SettingsDivider()
-                        OptionChoiceRow(
-                            item = OptionItem(template.name.ifBlank { "规则 ${index + 1}" }, index,
-                                if (template.enabled) describeRedPacketTemplate(template) else "规则已停用 · 不会领取"),
-                            selected = choice == "template:" + template.id,
-                            onClick = { choice = "template:" + template.id }
-                        )
-                    }
                 }
             }
+        }
     }
     if (confirm) {
         WcxRuleConfirmDialog(
