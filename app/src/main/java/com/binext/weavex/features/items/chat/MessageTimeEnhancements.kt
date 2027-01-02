@@ -1,6 +1,5 @@
 package com.binext.weavex.features.items.chat
 
-import com.binext.weavex.ui.content.WeColorField
 import android.graphics.Color
 import android.util.TypedValue
 import android.view.Gravity
@@ -8,33 +7,7 @@ import android.view.View
 import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import com.binext.weavex.ui.content.TextField
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import androidx.core.view.isVisible
 import de.robv.android.xposed.XC_MethodHook
@@ -44,10 +17,6 @@ import com.binext.weavex.features.api.ui.WeChatMessageViewApi
 import com.binext.weavex.features.core.ClickableFeature
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.preferences.WePrefs.Companion.prefOption
-import com.binext.weavex.ui.content.AlertDialogContent
-import com.binext.weavex.ui.content.Button
-import com.binext.weavex.ui.content.DefaultColumn
-import com.binext.weavex.ui.content.TextButton
 import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.isDarkMode
 import com.binext.weavex.utils.android.showToast
@@ -281,158 +250,47 @@ object MessageTimeEnhancements : ClickableFeature(),
         }
     }
 
+    private fun snapshot() = MessageTimeSettings(
+        template = displayFormat, pattern = timeFormat, size = textSize,
+        centered = isAlwaysCentered, keep = keepNative, every = isAlwaysVisible,
+        light = textColorLight, dark = textColorDark,
+    )
+
+    private fun applyChanges(next: MessageTimeSettings): String? {
+        val failures = mutableListOf<String>()
+        fun <T> update(label: String, value: T, read: () -> T, write: (T) -> Unit) {
+            val ok = runCatching {
+                if (read() != value) write(value)
+                read() == value
+            }.getOrDefault(false)
+            if (!ok) failures += label
+        }
+        update("显示模板", next.template, { displayFormat }) { displayFormat = it }
+        update("时间格式", next.pattern, { timeFormat }) { timeFormat = it }
+        update("字号", next.size, { textSize }) { textSize = it }
+        update("增强时间居中", next.centered, { isAlwaysCentered }) { isAlwaysCentered = it }
+        update("保留原生时间", next.keep, { keepNative }) { keepNative = it }
+        update("每条显示", next.every, { isAlwaysVisible }) { isAlwaysVisible = it }
+        update("浅色颜色", next.light, { textColorLight }) { textColorLight = it }
+        update("深色颜色", next.dark, { textColorDark }) { textColorDark = it }
+        return failures.takeIf { it.isNotEmpty() }?.joinToString("、")
+    }
+
     override fun onClick(context: ComponentActivity) {
         showSettingsDialog(context) {
-            var displayFormatInput by remember { mutableStateOf(TextFieldValue(displayFormat)) }
-            var timeFormatInput by remember { mutableStateOf(timeFormat) }
-            var textSizeInputRaw by remember { mutableStateOf(textSize.toString()) }
-            var isAlwaysCenteredInput by remember { mutableStateOf(isAlwaysCentered) }
-            var keepInput by remember { mutableStateOf(keepNative) }
-            var isAlwaysVisibleInput by remember { mutableStateOf(isAlwaysVisible) }
-            var textColorLightInput by remember { mutableStateOf(textColorLight) }
-            var textColorDarkInput by remember { mutableStateOf(textColorDark) }
-            var isFocused by remember { mutableStateOf(false) }
-
-            val insertPlaceholder = { placeholder: String ->
-                val selection = displayFormatInput.selection
-                val text = displayFormatInput.text
-                if (isFocused) {
-                    val newText = text.substring(0, selection.start) + placeholder + text.substring(selection.end)
-                    val newSelection = TextRange(selection.start + placeholder.length)
-                    displayFormatInput = TextFieldValue(newText, newSelection)
+            val initial = remember { snapshot() }
+            MessageTimeEditor(initial, onCancel = onDismiss) { next ->
+                val before = snapshot()
+                val failed = applyChanges(next)
+                if (failed == null) {
+                    refreshTimes()
+                    onDismiss()
                 } else {
-                    val newText = text + placeholder
-                    val newSelection = TextRange(newText.length)
-                    displayFormatInput = TextFieldValue(newText, newSelection)
+                    val remaining = applyChanges(before)
+                    val result = if (remaining == null) "已恢复原值" else "未能恢复 $remaining"
+                    showToast(context, "$failed 保存失败，$result")
                 }
             }
-
-            AlertDialogContent(
-                title = { Text("消息时间增强") },
-                text = {
-                    DefaultColumn(Modifier.verticalScroll(rememberScrollState())) {
-                        TextField(
-                            value = displayFormatInput,
-                            onValueChange = { displayFormatInput = it },
-                            label = { Text("显示格式模板") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .onFocusChanged { isFocused = it.isFocused }
-                        )
-
-                        Text("点击插入占位符:")
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                        ) {
-                            val placeholders = listOf(
-                                $$"$time",
-                                $$"$relativeTime",
-                                $$"$type",
-                                $$"$msgId",
-                                $$"$msgSvrId",
-                                $$"$mentionedUsers"
-                            )
-                            placeholders.forEach { ph ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                                        .clickable { insertPlaceholder(ph) }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = ph,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                        }
-
-                        TextField(
-                            value = timeFormatInput,
-                            onValueChange = { timeFormatInput = it },
-                            label = { Text("时间格式") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        TextField(
-                            value = textSizeInputRaw,
-                            onValueChange = { textSizeInputRaw = it.filter { c -> c.isDigit() } },
-                            label = { Text("字体大小") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        WeColorField(label = "字体颜色 (亮色模式)", value = textColorLightInput,
-                            onValueChange = { textColorLightInput = it },
-                            modifier = Modifier.fillMaxWidth())
-
-                        WeColorField(label = "字体颜色 (暗色模式)", value = textColorDarkInput,
-                            onValueChange = { textColorDarkInput = it },
-                            modifier = Modifier.fillMaxWidth())
-
-                        ListItem(
-                            modifier = Modifier.clickable {
-                                isAlwaysCenteredInput = !isAlwaysCenteredInput
-                            },
-                            trailingContent = {
-                                Switch(
-                                    checked = isAlwaysCenteredInput,
-                                    onCheckedChange = null
-                                )
-                            },
-                            supportingContent = { Text("时间是否始终居中, 不根据发送方居左居右") },
-                            headlineContent = { Text("时间居中显示") },
-                        )
-                        ListItem(
-                            modifier = Modifier.clickable { keepInput = !keepInput },
-                            headlineContent = { Text("保留微信原生时间") },
-                            supportingContent = { Text("同时开启每条消息显示时，原生时间下方也会显示增强时间。") },
-                            trailingContent = { Switch(checked = keepInput, onCheckedChange = null) }
-                        )
-                        ListItem(
-                            modifier = Modifier.clickable {
-                                isAlwaysVisibleInput = !isAlwaysVisibleInput
-                            },
-                            trailingContent = {
-                                Switch(
-                                    checked = isAlwaysVisibleInput,
-                                    onCheckedChange = null
-                                )
-                            },
-                            supportingContent = { Text("是否强制显示每条消息的时间") },
-                            headlineContent = { Text("显示每条消息时间") },
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        val textSizeInput = textSizeInputRaw.toIntOrNull()
-                        if (textSizeInput == null || textSizeInput <= 0) {
-                            showToast(context, "数字格式不正确!")
-                            return@Button
-                        }
-
-                        displayFormat = displayFormatInput.text
-                        timeFormat = timeFormatInput
-                        textSize = textSizeInput
-                        isAlwaysCentered = isAlwaysCenteredInput
-                        keepNative = keepInput
-                        isAlwaysVisible = isAlwaysVisibleInput
-                        refreshTimes()
-                        textColorLight = textColorLightInput
-                        textColorDark = textColorDarkInput
-                        onDismiss()
-                    }) { Text("保存") }
-                },
-                dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-            )
         }
     }
 }
