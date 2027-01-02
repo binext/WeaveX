@@ -52,9 +52,11 @@ internal fun SettingsListPanel(
         modifier = Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.75f),
         reserveFooter = true,
         text = {
-            Box(Modifier.fillMaxWidth()) {
-                LazyColumn(Modifier.fillMaxWidth(), state = state, content = content)
-                SettingsScrollHint(state)
+            SettingsTokenScope {
+                Box(Modifier.fillMaxWidth()) {
+                    LazyColumn(Modifier.fillMaxWidth(), state = state, content = content)
+                    SettingsScrollHint(state)
+                }
             }
         },
         confirmButton = actions,

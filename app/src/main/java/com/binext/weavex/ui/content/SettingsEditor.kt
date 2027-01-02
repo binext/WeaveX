@@ -35,13 +35,15 @@ internal fun SettingsEditor(
         reserveFooter = true,
         text = {
             val scroll = rememberScrollState()
-            Box(Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    content = content,
-                )
-                SettingsScrollHint(scroll)
+            SettingsTokenScope {
+                Box(Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = content,
+                    )
+                    SettingsScrollHint(scroll)
+                }
             }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text("取消") } },

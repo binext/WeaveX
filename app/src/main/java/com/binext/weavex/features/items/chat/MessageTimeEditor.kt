@@ -1,13 +1,6 @@
 package com.binext.weavex.features.items.chat
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -18,14 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
 import com.binext.weavex.ui.content.AppearanceSettingsSection
@@ -34,6 +21,8 @@ import com.binext.weavex.ui.content.SettingsEditor
 import com.binext.weavex.ui.content.SettingsNumberField
 import com.binext.weavex.ui.content.SettingsPreview
 import com.binext.weavex.ui.content.SettingsSurfaces
+import com.binext.weavex.ui.content.SettingsTokenPicker
+import com.binext.weavex.ui.content.insertSettingsToken
 import com.binext.weavex.ui.content.TextField
 import com.binext.weavex.ui.content.WeColorField
 import com.binext.weavex.ui.content.unsignedIntIn
@@ -53,7 +42,7 @@ internal data class MessageTimeSettings(
 private val tokens = listOf(
     "时间" to $$"$time", "相对时间" to $$"$relativeTime", "类型" to $$"$type",
     "本地 ID" to $$"$msgId", "服务端 ID" to $$"$msgSvrId", "提及" to $$"$mentionedUsers",
-).chunked(3)
+)
 
 internal fun timePreview(template: String, pattern: String): String? {
     val sample = if (template.contains($$"$time")) {
@@ -68,12 +57,6 @@ internal fun timePreview(template: String, pattern: String): String? {
         .replace($$"$mentionedUsers", "@我")
 }
 
-internal fun TextFieldValue.insertTimeToken(token: String, focused: Boolean): TextFieldValue {
-    val start = if (focused) selection.min else text.length
-    val end = if (focused) selection.max else text.length
-    return TextFieldValue(text.replaceRange(start, end, token), TextRange(start + token.length))
-}
-
 private fun validColor(value: String) = value.isNotBlank() && runCatching { value.toColorInt() }.isSuccess
 
 @Composable
@@ -83,8 +66,7 @@ internal fun MessageTimeEditor(
     onSave: (MessageTimeSettings) -> Unit,
 ) {
     var draft by remember { mutableStateOf(initial) }
-    var template by remember { mutableStateOf(TextFieldValue(initial.template)) }
-    var focused by remember { mutableStateOf(false) }
+    var template by remember { mutableStateOf(TextFieldValue(initial.template, TextRange(initial.template.length))) }
     var sizeText by remember { mutableStateOf(initial.size.toString()) }
     val size = sizeText.unsignedIntIn(1..Int.MAX_VALUE)
     val preview = remember(template.text, draft.pattern) { timePreview(template.text, draft.pattern) }
@@ -131,9 +113,9 @@ internal fun MessageTimeEditor(
                 value = template,
                 onValueChange = { template = it },
                 label = { Text("显示格式模板") },
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                modifier = Modifier.fillMaxWidth(),
             )
-            TimeTokens { template = template.insertTimeToken(it, focused) }
+            SettingsTokenPicker(tokens) { template = template.insertSettingsToken(it) }
             TextField(
                 value = draft.pattern,
                 onValueChange = { draft = draft.copy(pattern = it) },
@@ -172,34 +154,6 @@ private fun ColorError(mode: String) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error,
     )
-}
-
-@Composable
-private fun TimeTokens(onInsert: (String) -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("插入占位符", color = SettingsSurfaces.secondary(), fontSize = 12.sp, lineHeight = 16.sp)
-        tokens.forEach { group ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                group.forEach { (label, token) ->
-                    Text(
-                        text = label,
-                        modifier = Modifier.weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(accent.copy(alpha = 0.08f))
-                            .clickable(role = Role.Button, onClickLabel = "插入$label") { onInsert(token) }
-                            .heightIn(min = 34.dp)
-                            .padding(horizontal = 2.dp, vertical = 8.dp),
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                        color = accent,
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable

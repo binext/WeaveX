@@ -421,7 +421,7 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                         }, "取消", onBack)
                     } else {
                         SettingsPanelActions("完成", {
-                            if (current?.page == NoticePage.Style && MemberTitleStore.cleanColor(details.wxidColor).isEmpty()) {
+                            if (current.page == NoticePage.Style && MemberTitleStore.cleanColor(details.wxidColor).isEmpty()) {
                                 Toast.makeText(context, "请输入六位或八位十六进制颜色", Toast.LENGTH_SHORT).show()
                             } else closeDetail(keep = true)
                         }, "返回", ::cancelDetail)
@@ -480,7 +480,8 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                     "wxid变量会生成可点击资料链接",
                                     details.leaveNoticeText,
                                     groupLeaveNoticeVariables,
-                                    minLines = 3
+                                    minLines = 3,
+                                    multipleFields = leaveNoticeEnabled && inviteNoticeEnabled,
                                 ) { details = details.copy(leaveNoticeText = it) }
                                 GroupNoticePreview(details.leaveNoticeText, details.wxidColor, invite = false)
                                 NoticeDivider()
@@ -491,7 +492,8 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                     "邀请者和被邀请者wxid会生成可点击资料链接",
                                     details.inviteNoticeText,
                                     groupInviteNoticeVariables,
-                                    minLines = 4
+                                    minLines = 4,
+                                    multipleFields = leaveNoticeEnabled && inviteNoticeEnabled,
                                 ) { details = details.copy(inviteNoticeText = it) }
                                 GroupNoticePreview(details.inviteNoticeText, details.wxidColor, invite = true)
                                 NoticeDivider()

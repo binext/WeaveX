@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -74,7 +75,7 @@ internal fun NoticeChoice(
 @Composable
 internal fun NoticeVariableField(
     title: String, summary: String, value: String, variables: List<TemplateVariable>,
-    minLines: Int = 1, onValueChange: (String) -> Unit,
+    minLines: Int = 1, multipleFields: Boolean = true, onValueChange: (String) -> Unit,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     LaunchedEffect(value) {
@@ -84,23 +85,17 @@ internal fun NoticeVariableField(
         field = next
         onValueChange(next.text)
     }
-    TextField(field, ::update, Modifier.fillMaxWidth(), label = { Text(title) },
-        minLines = minLines.coerceAtMost(3), maxLines = 6)
-    if (summary.isNotBlank()) NoticeHint(summary)
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { expanded = true }) { Text("插入占位符") }
-        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            variables.forEach { variable ->
-                DropdownMenuItem(text = { Text(variable.label) }, onClick = {
-                    expanded = false
-                    val range = field.selection
-                    update(TextFieldValue(
-                        field.text.replaceRange(range.min, range.max, variable.token),
-                        TextRange(range.min + variable.token.length),
-                    ))
-                })
-            }
-        }
+    val group = LocalSettingsTokenGroup.current
+    TextField(
+        field, ::update,
+        Modifier.fillMaxWidth().onFocusChanged {
+            if (it.isFocused && multipleFields) group?.focus(title)
+        },
+        label = { Text(title) }, minLines = minLines.coerceAtMost(3), maxLines = 6,
+    )
+    if (summary.isNotBlank() && summary != "支持变量") NoticeHint(summary)
+    val tokens = remember(variables) { variables.map { it.label to it.token } }
+    SettingsTokenPicker(tokens, fieldKey = if (multipleFields) title else null) {
+        update(field.insertSettingsToken(it))
     }
 }
