@@ -37,6 +37,7 @@ fun AlertDialogContent(
     dismissButton: (@Composable () -> Unit)? = null,
     /** true 时卡片铺满整屏、内容区不再限制 400dp 高（联系人选择器等长列表场景）。 */
     fillHeight: Boolean = false,
+    reserveFooter: Boolean = false,
 ) {
     val dividerColor = SettingsSurfaces.divider()
     Surface(
@@ -81,7 +82,13 @@ fun AlertDialogContent(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (fillHeight) Modifier.weight(1f) else Modifier.heightIn(max = 400.dp))
+                        .then(
+                            when {
+                                fillHeight -> Modifier.weight(1f)
+                                reserveFooter -> Modifier.weight(1f, fill = false).heightIn(max = 400.dp)
+                                else -> Modifier.heightIn(max = 400.dp)
+                            }
+                        )
                 ) {
                     CompositionLocalProvider(
                         LocalTextStyle provides bodyStyle,

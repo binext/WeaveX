@@ -1,0 +1,63 @@
+package com.binext.weavex.ui.content
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+
+/** 编辑器只负责窗口内的布局。调用方保管草稿，确认写入后再关闭。 */
+@Composable
+internal fun SettingsEditor(
+    title: String,
+    onCancel: () -> Unit,
+    canSave: Boolean,
+    onSave: () -> Unit,
+    expanded: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    AlertDialogContent(
+        title = { Text(title) },
+        fillHeight = expanded,
+        reserveFooter = true,
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content,
+            )
+        },
+        dismissButton = { TextButton(onClick = onCancel) { Text("取消") } },
+        confirmButton = { Button(onClick = onSave, enabled = canSave) { Text("保存") } },
+    )
+}
+
+internal fun String.unsignedIntIn(range: IntRange): Int? =
+    takeIf { raw -> raw.all { it in '0'..'9' } }?.toIntOrNull()?.takeIf { it in range }
+
+@Composable
+internal fun SettingsNumberField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    error: String?,
+) {
+    TextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        isError = error != null,
+        supportingText = error?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+    )
+}
