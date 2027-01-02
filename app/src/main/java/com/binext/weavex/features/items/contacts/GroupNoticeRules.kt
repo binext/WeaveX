@@ -142,40 +142,22 @@ internal fun GroupMemberGroupManagerPage(
             }
         }
         item { NoticeTitle(modifier = Modifier.padding(top = 10.dp), text = "已监听群 · ${selectedIds.size} 项") }
-        item {
-            AppearanceSettingsSection {
-                when {
-                    loading -> EmptyText("正在载入监听群...")
-                    error.isNotEmpty() -> EmptyText(error)
-                    selectedIds.isEmpty() -> EmptyText("暂无监听群。点击底部“选择监听群”添加。")
-                    visible.isEmpty() -> EmptyText("没有匹配结果")
-                    else -> visible.forEachIndexed { index, option ->
-                        if (batchDeleteMode) {
-                            OptionChoiceRow(
-                                item = OptionItem(
-                                    label = option.label.ifBlank { option.id },
-                                    value = index,
-                                    summary = groupLeaveGroupBindingSummary(option.id, option.id, templateBindings, templates, prefs)
-                                ),
-                                selected = option.id in selectedForDelete,
-                                onClick = {
-                                    selectedForDelete = if (option.id in selectedForDelete) {
-                                        selectedForDelete - option.id
-                                    } else {
-                                        selectedForDelete + option.id
-                                    }
-                                }
-                            )
-                        } else {
-                            NoticeEntry(
-                                title = option.label.ifBlank { option.id },
-                                summary = groupLeaveGroupBindingSummary(option.id, option.id, templateBindings, templates, prefs),
-                                onClick = { onOpenGroup(option.id, option.label.ifBlank { option.id }) }
-                            )
-                        }
-                        if (index < visible.lastIndex) NoticeDivider()
+        when {
+            loading -> item { NoticeHint("正在载入监听群…") }
+            error.isNotEmpty() -> item { NoticeHint(error) }
+            selectedIds.isEmpty() -> item { NoticeHint("暂无监听群，点击下方的“选择群”添加。") }
+            visible.isEmpty() -> item { NoticeHint("没有匹配结果") }
+            else -> items(visible, key = { it.id }) { option ->
+                val label = option.label.ifBlank { option.id }
+                val summary = groupLeaveGroupBindingSummary(option.id, option.id, templateBindings, templates, prefs)
+                if (batchDeleteMode) {
+                    NoticeSwitch(option.id in selectedForDelete, label, summary) { checked ->
+                        selectedForDelete = if (checked) selectedForDelete + option.id else selectedForDelete - option.id
                     }
+                } else {
+                    NoticeEntry(label, summary) { onOpenGroup(option.id, label) }
                 }
+                NoticeDivider()
             }
         }
     }
@@ -218,7 +200,7 @@ internal fun GroupLeaveTemplateListPage(
     ) {
         item { NoticeTitle(text = "模板") }
         if (templates.isEmpty()) item {
-            AppearanceSettingsSection { EmptyText("暂无模板。新增后可分配适用群聊。") }
+            AppearanceSettingsSection { NoticeHint("暂无模板。新增后可分配适用群聊。") }
         }
         items(templates, key = { it.id }) { template ->
             Spacer(Modifier.height(8.dp))
@@ -322,10 +304,10 @@ internal fun GroupLeaveBatchTemplateBindingPage(
         item {
             AppearanceSettingsSection {
                 if (templates.isEmpty()) {
-                    EmptyText("暂无模板。先进入“回复模板管理”新增模板。")
+                    NoticeHint("暂无模板。先进入“回复模板管理”新增模板。")
                 } else if (managedTemplateId != null) {
-                    InfoRow("当前规则", templates.firstOrNull { it.id == managedTemplateId }?.name ?: managedTemplateId)
-                    InfoRow("已选监听群", "${selectedGroups.size} 个；取消选中将恢复群专属/默认回复")
+                    NoticeHint("当前规则 · ${templates.firstOrNull { it.id == managedTemplateId }?.name ?: managedTemplateId}")
+                    NoticeHint("已选 ${selectedGroups.size} 个监听群。取消选中将恢复群专属或默认回复。")
                 } else {
                     NoticeChoice(
                         title = "选择模板",
@@ -343,25 +325,20 @@ internal fun GroupLeaveBatchTemplateBindingPage(
                 NoticeInput("搜索监听群", "群名称 / 群聊备注 / 群号", query) { query = it }
             }
         }
-        item {
-            AppearanceSettingsSection {
-                when {
-                    loading -> EmptyText("正在载入监听群...")
-                    error.isNotEmpty() -> EmptyText(error)
-                    selectedIds.isEmpty() -> EmptyText("暂无监听群。先选择需要监听的群。")
-                    visible.isEmpty() -> EmptyText("没有匹配结果")
-                    else -> visible.forEachIndexed { index, option ->
-                        NoticeSwitch(
-                            checked = selectedGroups.contains(option.id),
-                            title = option.label.ifBlank { option.id },
-                            summary = groupLeaveGroupBindingSummary(option.id, option.id, bindings, templates, prefs),
-                            onCheckedChange = { checked ->
-                                selectedGroups = if (checked) selectedGroups + option.id else selectedGroups - option.id
-                            }
-                        )
-                        if (index < visible.lastIndex) NoticeDivider()
-                    }
+        when {
+            loading -> item { NoticeHint("正在载入监听群…") }
+            error.isNotEmpty() -> item { NoticeHint(error) }
+            selectedIds.isEmpty() -> item { NoticeHint("暂无监听群，请先选择需要监听的群。") }
+            visible.isEmpty() -> item { NoticeHint("没有匹配结果") }
+            else -> items(visible, key = { it.id }) { option ->
+                NoticeSwitch(
+                    selectedGroups.contains(option.id),
+                    option.label.ifBlank { option.id },
+                    groupLeaveGroupBindingSummary(option.id, option.id, bindings, templates, prefs),
+                ) { checked ->
+                    selectedGroups = if (checked) selectedGroups + option.id else selectedGroups - option.id
                 }
+                NoticeDivider()
             }
         }
     }
@@ -799,7 +776,7 @@ internal fun GroupMemberGroupEditorPage(
         item {
             AppearanceSettingsSection {
                 if (templates.isEmpty()) {
-                    EmptyText("暂无模板。先返回回复模板管理新增模板。")
+                    NoticeHint("暂无模板。先返回回复模板管理新增模板。")
                 } else {
                     NoticeChoice(
                         title = "选择模板",
