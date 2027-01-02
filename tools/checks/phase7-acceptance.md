@@ -2,9 +2,37 @@
 
 2027-01-02，专项分支 `test/phase7-identity`。以 1.2.0 源码 `3dadf40` 和正式包 82 为基准。前序检查使用 Linux、OpenJDK 21、缓存类、少量界面替身及合成数据。本轮通过 GitHub Actions 完整构建签名 APK，未使用上述替身，未连接真实微信账号、模型或脚本市场。
 
-**结论**　整包静态验收通过。主号和分身覆盖安装 1.2.0-dev.84 后，用户初测暂未发现异常。已确认压缩合入 dev 并通过 CI 发布测试版。全新安装和未逐项反馈的场景仍待验证。
+**结论**　已完成第七批开发、专项初测、dev 集成与测试版发布。用户在主号和分身上覆盖安装 dev.84，初测暂未发现异常。dev.85 已通过构建和包级检查，暂无单独的真机反馈。全新安装与下表中未逐项验证的场景仍待测。master 保持 1.2.0。
 
-## 签名包复核
+## dev.85 发布与提交核对
+
+[CI #58](https://github.com/binext/WeaveX/actions/runs/53207710510) 的取号、构建、发布任务均成功。该次运行的最终状态为成功，未取消。[测试版标签](https://github.com/binext/WeaveX/releases/tag/v1.2.0-dev.85) 保留在实际出包提交 `fa8e3a9`。重排后的 dev 提交 `02c0cdb` 未另触发推送构建。构建号 85 已使用，不补发、不复用。
+
+对照 `test/phase7-identity` 当时的提交 `6d8b3f0`、`fa8e3a9` 与 `02c0cdb`，三者 Git 文件树均为 `1d077e7f9d66299d4019ad3b1dad737df48e453b`。以下按 dev 第一父链从 `3dadf40` 之后正序列出。后续可直接按功能定位，无需依赖专项分支。
+
+| 顺序 | dev 提交 | 变更 |
+|---|---|---|
+| 1 | [dbaf759](https://github.com/binext/WeaveX/commit/dbaf759da3dec729f56c8181f2ebc7cffaf67b45) | 整体退役在线市场、本地脚本和 Python 扩展 |
+| 2 | [b6872be](https://github.com/binext/WeaveX/commit/b6872be113715672d8bcdeee10f37bef479c932a) | 清理历史工具、已读服务端与闲置终端依赖 |
+| 3 | [d779bf3](https://github.com/binext/WeaveX/commit/d779bf3de3c2eb4498a9391ba9238650073d5dc0) | 隔离连接凭据并核对旧配置恢复结果 |
+| 4 | [b904729](https://github.com/binext/WeaveX/commit/b904729185631274fe4f6eae3943ae193b1d20aa) | 统一密友默认值与群成员变动提醒状态 |
+| 5 | [0e7d00e](https://github.com/binext/WeaveX/commit/0e7d00e0eba4b015f587dd5e5da6b858b3c32417) | 统一自动抢红包开关、确认与冲突处理 |
+| 6 | [cc600b1](https://github.com/binext/WeaveX/commit/cc600b18ffcc6846a5c74acfec00221afcb58f07) | 统一自动回复授权、取消和待发校验 |
+| 7 | [e839480](https://github.com/binext/WeaveX/commit/e8394802cc508ef0ee289f2c8c1b0b477f7d7a38) | 引入稳定功能 ID 并校验历史键和执行顺序 |
+| 8 | [02c0cdb](https://github.com/binext/WeaveX/commit/02c0cdbeb37a3af32c29fdcf6b8bcc080b6fd894) | 独立 AI 助手，合并通知与通话并统一导航统计 |
+
+### dev.85 产物复核
+
+- CI 压缩包内的 APK 与被复核的文件逐字节相同。包名 `com.binext.weavex`，版本 `1.2.0-dev.85`，构建号 85，Standard arm64-v8a，39,720,369 字节。
+- 对照正式包 82，签名证书、模块入口、作用域、模块属性和六个原生库一致。清单只减少两项已退役的 Activity。DEX 中 324 个 ID 与登记表集合一致。重新扫描 1,333 个仓库文件与 dev.85 APK，未检出已知退役标记。此项检查不证明运行时行为。
+- ZIP SHA-256 `c7d796a608f7f7b7f930df9cba24a476210993467e236a0a50280a63b11fc8e4`
+- APK SHA-256 `579cfaef5229289dbd0268d58706e30ee5fd3f24c75b261079bb66728cacaaf8`
+
+### 下次集成
+
+本次收尾文档与发布脚本修正晚于 dev.85。下一次获准集成时从 `6d8b3f0` **之后**选取收尾提交，在最新 dev 上核对差异，避免合入旧专项的完整开发历史。先检查 [更新日志基线](../../VERSIONING.md)，确认下个开发版不重复这八组，正式版仍包含它们。不单独为整理文档出包。
+
+## dev.83 与 dev.84 签名包复核
 
 - [CI #56](https://github.com/binext/WeaveX/actions/runs/53199397296) 构建 83 成功。DEX 的注册清单中只有 324 项，但扫描器及登记表也被打包，额外带入退役标识 `wx.0000` 和旧 Python 类名。仅看编译成功或统计字符串数量都会漏判。
 - [1b05b5c](https://github.com/binext/WeaveX/commit/1b05b5c27adfcad5d5d105290fa539ae11932d3d) 将注解模块改为 compileOnly，保留 KSP 处理器依赖。新增的扫描器检查对 83 报警，对 84 通过。
