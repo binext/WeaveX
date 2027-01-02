@@ -2534,7 +2534,6 @@ internal fun ContactPickerPage(
         }
     }
     val listState = rememberLazyListState()
-    val scrollBehavior = MiuixScrollBehavior()
 
     LaunchedEffect(request) {
         loadContacts(context, request.mode, request.enableLabels) { result, throwable ->
@@ -2657,15 +2656,21 @@ internal fun ContactPickerPage(
     }
     val bottomVisibleAllSelected = bottomVisibleIds.isNotEmpty() && bottomVisibleIds.all { selectedIds.contains(it) }
 
-    PageScaffold(
+    val inPanel = LocalPanelPicker.current
+    RulePickerPanel(
         title = request.title,
-        largeTitle = request.title,
-        scrollBehavior = scrollBehavior,
-        bottomBar = {
-            BottomActionBar(
+        state = listState,
+        actions = {
+            RulePickerActions(
                 primaryText = if (request.multiSelect) "保存选择" else request.singleConfirmText,
                 onPrimaryClick = {
-                    val picked = contacts.filter { selectedIds.contains(it.id) }
+                    val picked = contacts.filter { it.id in selectedIds }.toMutableList()
+                    if (inPanel && request.multiSelect && request.mode == ContactPickerMode.GROUPS) {
+                        val missing = selectedIds - picked.map { it.id }.toSet()
+                        missing.forEach { id ->
+                            picked += ContactOption(id, id, group = true, avatarUrl = "", avatarBackupUrl = "")
+                        }
+                    }
                     if (picked.isEmpty() && !request.multiSelect) {
                         Toast.makeText(context, "请选择联系人", Toast.LENGTH_SHORT).show()
                     } else {
@@ -2692,211 +2697,202 @@ internal fun ContactPickerPage(
                 }
             )
         }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-            state = listState,
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 84.dp
-            )
-        ) {
-            if (scopeSelectionEnabled) {
-                item {
-                    SettingsCard {
-                        ContactPickerScopeFilterRow(
-                            selected = scopeTab,
-                            onSelected = {
-                                scopeTab = it
-                                contactFilter = ContactPickerFilter.FRIENDS
-                                query = ""
-                            }
-                        )
-                    }
-                }
-            } else if (request.mode == ContactPickerMode.FRIENDS && request.enableLabels) {
-                item {
-                    SettingsCard {
-                        FriendContactFilterRow(
-                            selected = contactFilter,
-                            onSelected = {
-                                contactFilter = it
-                                query = ""
-                            }
-                        )
-                    }
-                }
-            } else if (request.mode == ContactPickerMode.BOTH || request.mode == ContactPickerMode.ALL_CHATS) {
-                item {
-                    SettingsCard {
-                        ContactFilterRow(
-                            selected = contactFilter,
-                            enableLabels = request.enableLabels,
-                            enableOfficials = request.mode == ContactPickerMode.ALL_CHATS,
-                            onSelected = {
-                                contactFilter = it
-                                query = ""
-                            }
-                        )
-                    }
-                }
-            }
-            if (!scopeSelectionEnabled && request.enableLabels && contactFilter == ContactPickerFilter.LABELS) {
-                item {
-                    SettingsCard {
-                        ContactLabelFilterRow(
-                            labels = labels,
-                            selected = selectedLabel,
-                            onSelected = {
-                                selectedLabel = it
-                                query = ""
-                            }
-                        )
-                    }
-                }
-            }
-            if (!scopeSelectionEnabled && conversationGroupChoices.size > 1) {
-                item {
-                    SettingsCard {
-                        PopupChoiceRow(
-                            title = "聊天分组",
-                            summary = "只显示所选分组及其子分组中的会话",
-                            options = conversationGroupChoices,
-                            currentValue = selectedConversationGroupId,
-                            onValueChanged = {
-                                selectedConversationGroupId = it
-                                query = ""
-                            }
-                        )
-                    }
-                }
-            }
-            if (showGroupLabels && selectableGroupLabels.isNotEmpty()) {
-                item { PickerSectionHeader(text = "群聊标签") }
-                item {
-                    SettingsCard {
-                        selectableGroupLabels.forEachIndexed { index, label ->
-                            val selectedCount = label.groupIds.count { selectedIds.contains(it) }
-                            GroupChatLabelPickerRow(
-                                label = label,
-                                selectedCount = selectedCount,
-                                onClick = {
-                                    selectedIds = if (selectedCount == label.groupIds.size) {
-                                        selectedIds - label.groupIds
-                                    } else {
-                                        selectedIds + label.groupIds
-                                    }
-                                }
-                            )
-                            if (index < selectableGroupLabels.lastIndex) InsetDivider()
-                        }
-                    }
-                }
-            }
+    ) {
+        if (scopeSelectionEnabled) {
             item {
                 SettingsCard {
-                    InputRow(
-                        title = "搜索",
-                        summary = when {
-                            scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.LABELS -> "好友标签名称"
-                            scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.CONVERSATION_GROUPS -> "聊天分组名称"
-                            else -> "昵称 / 群聊备注 / wxid"
-                        },
-                        value = query,
-                        onValueChange = { query = it }
+                    ContactPickerScopeFilterRow(
+                        selected = scopeTab,
+                        onSelected = {
+                            scopeTab = it
+                            contactFilter = ContactPickerFilter.FRIENDS
+                            query = ""
+                        }
                     )
                 }
             }
+        } else if (request.mode == ContactPickerMode.FRIENDS && request.enableLabels) {
             item {
-                PickerSectionHeader(
-                    text = when {
-                        scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.LABELS -> {
-                            if (visibleLabelScopes.isEmpty()) "好友标签" else "好友标签 · ${visibleLabelScopes.size} 项"
+                SettingsCard {
+                    FriendContactFilterRow(
+                        selected = contactFilter,
+                        onSelected = {
+                            contactFilter = it
+                            query = ""
                         }
-                        scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.CONVERSATION_GROUPS -> {
-                            if (visibleConversationGroupScopes.isEmpty()) "聊天分组" else "聊天分组 · ${visibleConversationGroupScopes.size} 项"
+                    )
+                }
+            }
+        } else if (request.mode == ContactPickerMode.BOTH || request.mode == ContactPickerMode.ALL_CHATS) {
+            item {
+                SettingsCard {
+                    ContactFilterRow(
+                        selected = contactFilter,
+                        enableLabels = request.enableLabels,
+                        enableOfficials = request.mode == ContactPickerMode.ALL_CHATS,
+                        onSelected = {
+                            contactFilter = it
+                            query = ""
                         }
-                        visibleContacts.isNotEmpty() -> "${contactFilter.title} · ${visibleContacts.size} 项"
-                        else -> contactFilter.title
+                    )
+                }
+            }
+        }
+        if (!scopeSelectionEnabled && request.enableLabels && contactFilter == ContactPickerFilter.LABELS) {
+            item {
+                SettingsCard {
+                    ContactLabelFilterRow(
+                        labels = labels,
+                        selected = selectedLabel,
+                        onSelected = {
+                            selectedLabel = it
+                            query = ""
+                        }
+                    )
+                }
+            }
+        }
+        if (!scopeSelectionEnabled && conversationGroupChoices.size > 1) {
+            item {
+                SettingsCard {
+                    PopupChoiceRow(
+                        title = "聊天分组",
+                        summary = "只显示所选分组及其子分组中的会话",
+                        options = conversationGroupChoices,
+                        currentValue = selectedConversationGroupId,
+                        onValueChanged = {
+                            selectedConversationGroupId = it
+                            query = ""
+                        }
+                    )
+                }
+            }
+        }
+        if (showGroupLabels && selectableGroupLabels.isNotEmpty()) {
+            item { PickerSectionHeader(text = "群聊标签") }
+            item {
+                SettingsCard {
+                    selectableGroupLabels.forEachIndexed { index, label ->
+                        val selectedCount = label.groupIds.count { selectedIds.contains(it) }
+                        GroupChatLabelPickerRow(
+                            label = label,
+                            selectedCount = selectedCount,
+                            onClick = {
+                                selectedIds = if (selectedCount == label.groupIds.size) {
+                                    selectedIds - label.groupIds
+                                } else {
+                                    selectedIds + label.groupIds
+                                }
+                            }
+                        )
+                        if (index < selectableGroupLabels.lastIndex) InsetDivider()
                     }
+                }
+            }
+        }
+        item {
+            SettingsCard {
+                InputRow(
+                    title = "搜索",
+                    summary = when {
+                        scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.LABELS -> "好友标签名称"
+                        scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.CONVERSATION_GROUPS -> "聊天分组名称"
+                        else -> "昵称 / 群聊备注 / wxid"
+                    },
+                    value = query,
+                    onValueChange = { query = it }
                 )
             }
-            when {
-                loading -> item { SettingsCard { EmptyText("正在载入列表...") } }
-                error.isNotEmpty() -> item { SettingsCard { EmptyText(error) } }
-                scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.LABELS -> {
-                    if (visibleLabelScopes.isEmpty()) {
-                        item { SettingsCard { EmptyText("没有匹配的好友标签") } }
-                    } else {
-                        item {
-                            SettingsCard {
-                                visibleLabelScopes.forEachIndexed { index, scope ->
-                                    val selectedCount = scope.memberIds.count(selectedIds::contains)
-                                    ContactPickerScopeRow(
-                                        title = scope.name,
-                                        memberCount = scope.memberIds.size,
-                                        selectedCount = selectedCount,
-                                        memberUnit = "位好友",
-                                        onClick = {
-                                            selectedIds = if (selectedCount == scope.memberIds.size) {
-                                                selectedIds - scope.memberIds
-                                            } else {
-                                                selectedIds + scope.memberIds
-                                            }
+        }
+        item {
+            PickerSectionHeader(
+                text = when {
+                    scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.LABELS -> {
+                        if (visibleLabelScopes.isEmpty()) "好友标签" else "好友标签 · ${visibleLabelScopes.size} 项"
+                    }
+                    scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.CONVERSATION_GROUPS -> {
+                        if (visibleConversationGroupScopes.isEmpty()) "聊天分组" else "聊天分组 · ${visibleConversationGroupScopes.size} 项"
+                    }
+                    visibleContacts.isNotEmpty() -> "${contactFilter.title} · ${visibleContacts.size} 项"
+                    else -> contactFilter.title
+                }
+            )
+        }
+        when {
+            loading -> item { SettingsCard { EmptyText("正在载入列表...") } }
+            error.isNotEmpty() -> item { SettingsCard { EmptyText(error) } }
+            scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.LABELS -> {
+                if (visibleLabelScopes.isEmpty()) {
+                    item { SettingsCard { EmptyText("没有匹配的好友标签") } }
+                } else {
+                    item {
+                        SettingsCard {
+                            visibleLabelScopes.forEachIndexed { index, scope ->
+                                val selectedCount = scope.memberIds.count(selectedIds::contains)
+                                ContactPickerScopeRow(
+                                    title = scope.name,
+                                    memberCount = scope.memberIds.size,
+                                    selectedCount = selectedCount,
+                                    memberUnit = "位好友",
+                                    onClick = {
+                                        selectedIds = if (selectedCount == scope.memberIds.size) {
+                                            selectedIds - scope.memberIds
+                                        } else {
+                                            selectedIds + scope.memberIds
                                         }
-                                    )
-                                    if (index < visibleLabelScopes.lastIndex) InsetDivider()
-                                }
+                                    }
+                                )
+                                if (index < visibleLabelScopes.lastIndex) InsetDivider()
                             }
                         }
                     }
                 }
-                scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.CONVERSATION_GROUPS -> {
-                    if (visibleConversationGroupScopes.isEmpty()) {
-                        item { SettingsCard { EmptyText("没有匹配的聊天分组") } }
-                    } else {
-                        item {
-                            SettingsCard {
-                                visibleConversationGroupScopes.forEachIndexed { index, scope ->
-                                    val selectedCount = scope.conversationIds.count(selectedIds::contains)
-                                    ContactPickerScopeRow(
-                                        title = scope.name,
-                                        memberCount = scope.conversationIds.size,
-                                        selectedCount = selectedCount,
-                                        memberUnit = "位好友",
-                                        onClick = {
-                                            selectedIds = if (selectedCount == scope.conversationIds.size) {
-                                                selectedIds - scope.conversationIds
-                                            } else {
-                                                selectedIds + scope.conversationIds
-                                            }
+            }
+            scopeSelectionEnabled && scopeTab == ContactPickerScopeTab.CONVERSATION_GROUPS -> {
+                if (visibleConversationGroupScopes.isEmpty()) {
+                    item { SettingsCard { EmptyText("没有匹配的聊天分组") } }
+                } else {
+                    item {
+                        SettingsCard {
+                            visibleConversationGroupScopes.forEachIndexed { index, scope ->
+                                val selectedCount = scope.conversationIds.count(selectedIds::contains)
+                                ContactPickerScopeRow(
+                                    title = scope.name,
+                                    memberCount = scope.conversationIds.size,
+                                    selectedCount = selectedCount,
+                                    memberUnit = "位好友",
+                                    onClick = {
+                                        selectedIds = if (selectedCount == scope.conversationIds.size) {
+                                            selectedIds - scope.conversationIds
+                                        } else {
+                                            selectedIds + scope.conversationIds
                                         }
-                                    )
-                                    if (index < visibleConversationGroupScopes.lastIndex) InsetDivider()
-                                }
+                                    }
+                                )
+                                if (index < visibleConversationGroupScopes.lastIndex) InsetDivider()
                             }
                         }
                     }
                 }
-                visibleContacts.isEmpty() -> item { SettingsCard { EmptyText("没有匹配结果") } }
-                else -> items(items = visibleContacts, key = { it.id }) { option ->
-                    ContactListCard(
-                        option = option,
-                        selected = selectedIds.contains(option.id),
-                        multiSelect = request.multiSelect,
-                        onClick = {
-                            selectedIds = if (request.multiSelect) {
-                                if (selectedIds.contains(option.id)) {
-                                    selectedIds - option.id
-                                } else {
-                                    selectedIds + option.id
-                                }
+            }
+            visibleContacts.isEmpty() -> item { SettingsCard { EmptyText("没有匹配结果") } }
+            else -> items(items = visibleContacts, key = { it.id }) { option ->
+                ContactListCard(
+                    option = option,
+                    selected = selectedIds.contains(option.id),
+                    multiSelect = request.multiSelect,
+                    onClick = {
+                        selectedIds = if (request.multiSelect) {
+                            if (selectedIds.contains(option.id)) {
+                                selectedIds - option.id
                             } else {
-                                setOf(option.id)
+                                selectedIds + option.id
                             }
+                        } else {
+                            setOf(option.id)
                         }
-                    )
-                }
+                    }
+                )
             }
         }
     }
@@ -2920,7 +2916,6 @@ internal fun FavoritePickerPage(
     val initialSelectedIds = remember(request) { parseFavoriteIds(request.existingValue) }
     var selectedIds by remember(request) { mutableStateOf(initialSelectedIds) }
     val listState = rememberLazyListState()
-    val scrollBehavior = MiuixScrollBehavior()
 
     LaunchedEffect(request) {
         loading = favorites.isEmpty()
@@ -2980,12 +2975,11 @@ internal fun FavoritePickerPage(
     }.selectedFirst { initialSelectedIds.contains(it.localId.toString()) }
     val visibleIds = visible.map { it.localId.toString() }.toSet()
     val visibleAllSelected = visibleIds.isNotEmpty() && visibleIds.all { selectedIds.contains(it) }
-    PageScaffold(
+    RulePickerPanel(
         title = request.title,
-        largeTitle = request.title,
-        scrollBehavior = scrollBehavior,
-        bottomBar = {
-            BottomActionBar(
+        state = listState,
+        actions = {
+            RulePickerActions(
                 primaryText = "保存选择",
                 onPrimaryClick = {
                     if (!request.multiSelect && selectedIds.isEmpty()) {
@@ -3015,14 +3009,7 @@ internal fun FavoritePickerPage(
                 }
             )
         }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-            state = listState,
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 84.dp
-            )
+    ) {
         ) {
             item {
                 SettingsCard {
@@ -3070,7 +3057,6 @@ internal fun FavoritePickerPage(
             if (backgroundLoading && visible.isNotEmpty()) {
                 item { SettingsCard { EmptyText("正在后台加载更多收藏...") } }
             }
-        }
     }
     preview?.let { media ->
         FavoriteMediaPreviewDialog(media = media, onClose = { preview = null })
