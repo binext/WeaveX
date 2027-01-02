@@ -56,10 +56,16 @@ private fun showComposeDialogInternal(
 ) {
     val context = CommonContextWrapper(context)
 
-    val dialog = Dialog(
+    lateinit var scope: ShowComposeDialogScope
+    val dialog = object : Dialog(
         context,
         android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar_MinWidth
-    )
+    ) {
+        // 系统返回和点按外侧都走 cancel。显式保存或退出仍可直接 dismiss。
+        override fun cancel() {
+            if (scope.navigateBack?.invoke() != true) super.cancel()
+        }
+    }
     val lifecycleOwner = XposedLifecycleOwner.create()
 
     dialog.apply {
@@ -71,7 +77,7 @@ private fun showComposeDialogInternal(
 
         setCancelable(directlyDismissable)
 
-        val scope = ShowComposeDialogScope(context, this, window!!, ::dismiss, settingsMotion)
+        scope = ShowComposeDialogScope(context, this, window!!, ::dismiss, settingsMotion)
 
         setContentView(
             ComposeView(context).apply {
@@ -115,6 +121,8 @@ class ShowComposeDialogScope(
     val onDismiss: () -> Unit,
     private val settingsMotion: Boolean = false,
 ) {
+    internal var navigateBack: (() -> Boolean)? = null
+
     /** 是否已请求整屏显示（请求后 Box 会从居中包裹改成铺满）。 */
     var fullScreen by mutableStateOf(false)
         private set

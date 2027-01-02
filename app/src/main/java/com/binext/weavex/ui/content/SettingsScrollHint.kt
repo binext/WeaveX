@@ -4,6 +4,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -45,6 +49,27 @@ internal fun nextSettingsOffset(current: Int, limit: Int, viewport: Int): Int {
 internal fun BoxScope.SettingsScrollHint(scroll: ScrollState) {
     val height = scroll.viewportSize
     val ready = height > 0 && scroll.maxValue != Int.MAX_VALUE
+    ScrollHint(scroll, height, ready) {
+        val target = nextSettingsOffset(scroll.value, scroll.maxValue, scroll.viewportSize)
+        if (target > scroll.value) scroll.animateScrollTo(target, tween(300))
+    }
+}
+
+@Composable
+internal fun BoxScope.SettingsScrollHint(scroll: LazyListState) {
+    val height by remember(scroll) { derivedStateOf { scroll.layoutInfo.viewportSize.height } }
+    ScrollHint(scroll, height, height > 0) {
+        scroll.animateScrollBy(height * 0.8f, tween(300))
+    }
+}
+
+@Composable
+private fun BoxScope.ScrollHint(
+    scroll: ScrollableState,
+    height: Int,
+    ready: Boolean,
+    advance: suspend () -> Unit,
+) {
     val above = ready && scroll.canScrollBackward
     val below = ready && scroll.canScrollForward
     val moving = scroll.isScrollInProgress
@@ -97,10 +122,7 @@ internal fun BoxScope.SettingsScrollHint(scroll: ScrollState) {
                     .size(width = 48.dp, height = 32.dp)
                     .scrollable(scroll, Orientation.Vertical, reverseDirection = true)
                     .clickable(enabled = showArrow, role = Role.Button) {
-                        scope.launch {
-                            val target = nextSettingsOffset(scroll.value, scroll.maxValue, scroll.viewportSize)
-                            if (target > scroll.value) scroll.animateScrollTo(target, tween(300))
-                        }
+                        scope.launch { advance() }
                     },
                 contentAlignment = Alignment.Center,
             ) {
