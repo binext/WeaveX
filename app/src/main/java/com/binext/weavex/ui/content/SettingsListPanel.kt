@@ -2,6 +2,9 @@ package com.binext.weavex.ui.content
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,12 +12,26 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.outlined.Info
+
+@Composable
+internal fun SettingsPanelHint(message: String) {
+    val color = SettingsSurfaces.secondary()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(MaterialSymbols.Outlined.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = color)
+        Text(message, color = color, fontSize = 12.sp, lineHeight = 17.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Normal)
+    }
+}
 
 /** 长表单、选群和模板列表共用同一个窗口。每层由调用方保留自己的列表位置。 */
 @Composable
@@ -22,10 +39,16 @@ internal fun SettingsListPanel(
     title: String,
     state: LazyListState,
     actions: @Composable () -> Unit,
+    hint: String? = null,
     content: LazyListScope.() -> Unit,
 ) {
     AlertDialogContent(
-        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (hint != null) SettingsPanelHint(hint)
+            }
+        },
         modifier = Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.75f),
         reserveFooter = true,
         text = {

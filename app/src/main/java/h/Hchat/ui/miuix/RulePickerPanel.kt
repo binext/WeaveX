@@ -25,7 +25,7 @@ internal fun RulePickerPanel(
     content: LazyListScope.() -> Unit,
 ) {
     if (LocalPanelPicker.current) {
-        SettingsListPanel(title, state, actions, content)
+        SettingsListPanel(title, state, actions, content = content)
         return
     }
     val scroll = MiuixScrollBehavior()

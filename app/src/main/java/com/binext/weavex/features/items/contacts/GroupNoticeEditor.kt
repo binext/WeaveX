@@ -497,6 +497,7 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
             val listState = detailListStates.getOrPut(detailTitle) { LazyListState() }
             SettingsListPanel(
                 title = detailTitle ?: "群成员变动提醒",
+                hint = if (detailTitle != null) "完成后需在主页面保存才会生效" else null,
                 state = listState,
                 actions = {
                     if (detailTitle == null) {
@@ -556,8 +557,6 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                             }
                         }
                     }
-                } else {
-                    item { NoticeHint("完成后返回上一级，点击主页面的保存才会生效。") }
                 }
                 if (showNoticeStyle) {
                     item {

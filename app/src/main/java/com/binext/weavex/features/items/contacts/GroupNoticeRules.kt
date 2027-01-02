@@ -419,6 +419,7 @@ internal fun GroupLeaveTemplateEditorPage(
     }
     SettingsListPanel(
         title = if (request.canDelete) "编辑回复模板" else "新增回复模板",
+        hint = "模板单独保存，主页面取消不会撤销",
         state = listState,
         actions = {
             SettingsPanelActions(
@@ -472,7 +473,6 @@ internal fun GroupLeaveTemplateEditorPage(
             )
         },
     ) {
-        item { NoticeHint("模板单独保存，主页面取消不会撤销。") }
         item {
             AppearanceSettingsSection {
                 NoticeInput("模板名称", "用于区分不同群回复配置", name) { name = it }
@@ -721,6 +721,8 @@ internal fun GroupMemberGroupEditorPage(
     }
     SettingsListPanel(
         title = title,
+        hint = if (boundTemplate != null) "模板绑定立即生效"
+            else "模板绑定和方式选项立即生效，其他参数需单独保存",
         state = listState,
         actions = {
             if (boundTemplate != null) {
@@ -772,7 +774,6 @@ internal fun GroupMemberGroupEditorPage(
             }
         },
     ) {
-        item { NoticeHint("模板绑定和方式选项立即生效，其他群专属参数需单独保存。") }
         item {
             AppearanceSettingsSection {
                 if (templates.isEmpty()) {
