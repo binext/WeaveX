@@ -25,6 +25,7 @@ internal fun SettingsEditor(
     canSave: Boolean,
     onSave: () -> Unit,
     longForm: Boolean = false,
+    reset: SettingsReset? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AlertDialogContent(
@@ -46,8 +47,9 @@ internal fun SettingsEditor(
                 }
             }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text("取消") } },
-        confirmButton = { Button(onClick = onSave, enabled = canSave) { Text("保存") } },
+        confirmButton = {
+            SettingsPanelActions("保存", onSave, "取消", onCancel, primaryEnabled = canSave, reset = reset)
+        },
     )
 }
 

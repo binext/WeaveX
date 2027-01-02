@@ -27,7 +27,7 @@ import com.binext.weavex.utils.formatEpoch
 object MessageTimeEnhancements : ClickableFeature(),
     WeChatMessageViewApi.ICreateViewListener, WeChatMessageViewApi.BeforeBindListener {
 
-    private var keepNative by prefOption("msg_time_keep_native", false)
+    private var keepNative by prefOption("msg_time_keep_native", MessageTimeDefaults.keep)
     private class Original(time: TextView) {
         val text = time.text
         val colors = time.textColors
@@ -85,13 +85,13 @@ object MessageTimeEnhancements : ClickableFeature(),
         refreshTimes()
     }
 
-    private var timeFormat by prefOption("msg_time_pattern", "yyyy/MM/dd HH:mm:ss")
-    private var textSize by prefOption("msg_time_text_size", 11)
-    private var displayFormat by prefOption("msg_time_display_format", $$"$time | $type")
-    private var isAlwaysCentered by prefOption("msg_time_always_centered", false)
-    private var isAlwaysVisible by prefOption("msg_time_always_visible", false)
-    private var textColorLight by prefOption("msg_time_color_light", "gray")
-    private var textColorDark by prefOption("msg_time_color_dark", "gray")
+    private var timeFormat by prefOption("msg_time_pattern", MessageTimeDefaults.pattern)
+    private var textSize by prefOption("msg_time_text_size", MessageTimeDefaults.size)
+    private var displayFormat by prefOption("msg_time_display_format", MessageTimeDefaults.template)
+    private var isAlwaysCentered by prefOption("msg_time_always_centered", MessageTimeDefaults.centered)
+    private var isAlwaysVisible by prefOption("msg_time_always_visible", MessageTimeDefaults.every)
+    private var textColorLight by prefOption("msg_time_color_light", MessageTimeDefaults.light)
+    private var textColorDark by prefOption("msg_time_color_dark", MessageTimeDefaults.dark)
 
     private fun getFormattedText(msgInfo: MessageInfo): String {
         var result = displayFormat

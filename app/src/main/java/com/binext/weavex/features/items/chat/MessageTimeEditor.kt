@@ -1,6 +1,15 @@
 package com.binext.weavex.features.items.chat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.binext.weavex.ui.content.SettingsReset
+import com.binext.weavex.ui.style.WxPalette
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +48,11 @@ internal data class MessageTimeSettings(
     val dark: String,
 )
 
+internal val MessageTimeDefaults = MessageTimeSettings(
+    template = $$"$time | $type", pattern = "yyyy/MM/dd HH:mm:ss", size = 11,
+    centered = false, keep = false, every = false, light = "gray", dark = "gray",
+)
+
 private val tokens = listOf(
     "时间" to $$"$time", "相对时间" to $$"$relativeTime", "类型" to $$"$type",
     "本地 ID" to $$"$msgId", "服务端 ID" to $$"$msgSvrId", "提及" to $$"$mentionedUsers",
@@ -57,7 +71,7 @@ internal fun timePreview(template: String, pattern: String): String? {
         .replace($$"$mentionedUsers", "@我")
 }
 
-private fun validColor(value: String) = value.isNotBlank() && runCatching { value.toColorInt() }.isSuccess
+private fun previewColor(value: String) = runCatching { Color(value.toColorInt()) }.getOrNull()
 
 @Composable
 internal fun MessageTimeEditor(
@@ -70,15 +84,20 @@ internal fun MessageTimeEditor(
     var sizeText by remember { mutableStateOf(initial.size.toString()) }
     val size = sizeText.unsignedIntIn(1..Int.MAX_VALUE)
     val preview = remember(template.text, draft.pattern) { timePreview(template.text, draft.pattern) }
-    val lightOK = remember(draft.light) { validColor(draft.light) }
-    val darkOK = remember(draft.dark) { validColor(draft.dark) }
-    val valid = preview != null && size != null && lightOK && darkOK
+    val light = remember(draft.light) { previewColor(draft.light) }
+    val dark = remember(draft.dark) { previewColor(draft.dark) }
+    val valid = preview != null && size != null && light != null && dark != null
 
     SettingsEditor(
         title = "消息时间增强",
         longForm = true,
         onCancel = onCancel,
         canSave = valid,
+        reset = SettingsReset("将恢复显示方式、显示模板、时间格式、字号和浅色与深色模式的文字颜色。") {
+            draft = MessageTimeDefaults
+            template = TextFieldValue(draft.template, TextRange(draft.template.length))
+            sizeText = draft.size.toString()
+        },
         onSave = {
             if (valid) onSave(draft.copy(template = template.text, size = size))
         },
@@ -130,7 +149,7 @@ internal fun MessageTimeEditor(
                     else -> null
                 },
             )
-            if (preview != null) TimePreviewPanel(preview)
+            if (preview != null) TimePreviewPanel(preview, size, light, dark)
         }
         AppearanceSettingsSection("字号与颜色") {
             SettingsNumberField(
@@ -140,9 +159,9 @@ internal fun MessageTimeEditor(
                 error = if (size == null) "请输入大于 0 的整数" else null,
             )
             WeColorField("浅色模式", draft.light, { draft = draft.copy(light = it) }, Modifier.fillMaxWidth())
-            if (!lightOK) ColorError("浅色")
+            if (light == null) ColorError("浅色")
             WeColorField("深色模式", draft.dark, { draft = draft.copy(dark = it) }, Modifier.fillMaxWidth())
-            if (!darkOK) ColorError("深色")
+            if (dark == null) ColorError("深色")
         }
     }
 }
@@ -157,12 +176,36 @@ private fun ColorError(mode: String) {
 }
 
 @Composable
-private fun TimePreviewPanel(sample: String) {
+private fun TimePreviewPanel(sample: String, size: Int?, light: Color?, dark: Color?) {
     SettingsPreview("格式预览") {
-        Text(
-            sample.ifBlank { "模板为空，增强时间将不显示文字" },
-            fontSize = 15.sp,
-            lineHeight = 21.sp,
-        )
+        when {
+            sample.isBlank() -> Text("模板为空，增强时间将不显示文字")
+            size == null -> Text("请输入有效字号以预览")
+            // 不让异常旧值或尚未输入完的超大数值撑爆布局，不改变原保存范围。
+            size > 128 -> Text("字号超过 128 sp，暂不预览")
+            else -> {
+                TimeSample("浅色", sample, size, light, WxPalette.Background, WxPalette.TextPrimary)
+                TimeSample("深色", sample, size, dark, WxPalette.DarkBackground, WxPalette.TextPrimaryDark)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeSample(label: String, sample: String, size: Int, tint: Color?, bg: Color, ink: Color) {
+    Row(
+        Modifier.fillMaxWidth().background(bg, RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = ink.copy(alpha = 0.72f), fontSize = 11.sp,
+            lineHeight = 16.sp, modifier = Modifier.padding(end = 8.dp))
+        if (tint == null) {
+            Text("颜色无效", color = ink, fontSize = 12.sp)
+        } else {
+            Text(sample, color = tint, fontSize = size.sp, lineHeight = (size * 1.4f).sp,
+                modifier = Modifier.weight(1f), maxLines = 6,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
     }
 }

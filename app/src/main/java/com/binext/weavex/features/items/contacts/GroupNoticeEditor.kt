@@ -424,7 +424,17 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                             if (current.page == NoticePage.Style && MemberTitleStore.cleanColor(details.wxidColor).isEmpty()) {
                                 Toast.makeText(context, "请输入六位或八位十六进制颜色", Toast.LENGTH_SHORT).show()
                             } else closeDetail(keep = true)
-                        }, "返回", ::cancelDetail)
+                        }, "返回", ::cancelDetail,
+                            reset = if (current.page == NoticePage.Style) {
+                                SettingsReset("将恢复退群和邀请详情两份消息模板（含未开启的模板）及微信号链接颜色。") {
+                                    details = details.copy(
+                                        leaveNoticeText = GroupLeaveMonitorSettings.DEFAULT_LEAVE_NOTICE_TEXT,
+                                        inviteNoticeText = GroupLeaveMonitorSettings.DEFAULT_INVITE_NOTICE_TEXT,
+                                        wxidColor = GroupLeaveMonitorSettings.DEFAULT_WXID_COLOR,
+                                    )
+                                }
+                            } else null,
+                        )
                     }
                 },
             ) {
@@ -499,9 +509,6 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                 NoticeDivider()
                             }
                             WeColorField("微信号链接颜色", details.wxidColor, { details = details.copy(wxidColor = it) }, Modifier.fillMaxWidth())
-                            TextButton(onClick = { details = details.copy(wxidColor = GroupLeaveMonitorSettings.DEFAULT_WXID_COLOR) }) {
-                                Text("恢复默认颜色")
-                            }
                         }
                     }
                 }

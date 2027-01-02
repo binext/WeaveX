@@ -15,6 +15,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +68,9 @@ internal fun SettingsListPanel(
     )
 }
 
+/** 只恢复当前草稿，提交仍由所在面板负责。 */
+internal class SettingsReset(val scope: String, val applyDefaults: () -> Unit)
+
 @Composable
 internal fun SettingsPanelActions(
     primaryText: String,
@@ -71,6 +79,39 @@ internal fun SettingsPanelActions(
     onSecondaryClick: (() -> Unit)? = null,
     middleText: String? = null,
     onMiddleClick: (() -> Unit)? = null,
+    primaryEnabled: Boolean = true,
+    reset: SettingsReset? = null,
+) {
+    if (reset != null) {
+        var confirming by remember { mutableStateOf(false) }
+        if (confirming) {
+            Dialog(onDismissRequest = { confirming = false }) {
+                AlertDialogContent(
+                    title = { Text("恢复默认设置？") },
+                    text = { Text(reset.scope + "仅修改草稿，保存后生效。") },
+                    dismissButton = { TextButton(onClick = { confirming = false }) { Text("取消") } },
+                    confirmButton = {
+                        Button(onClick = {
+                            confirming = false
+                            reset.applyDefaults()
+                        }) { Text("恢复默认") }
+                    },
+                )
+            }
+        }
+        SettingsActionRow(primaryText, onPrimaryClick, secondaryText, onSecondaryClick,
+            "恢复默认", { confirming = true }, primaryEnabled)
+    } else {
+        SettingsActionRow(primaryText, onPrimaryClick, secondaryText, onSecondaryClick,
+            middleText, onMiddleClick, primaryEnabled)
+    }
+}
+
+@Composable
+private fun SettingsActionRow(
+    primaryText: String, onPrimaryClick: () -> Unit,
+    secondaryText: String?, onSecondaryClick: (() -> Unit)?,
+    middleText: String?, onMiddleClick: (() -> Unit)?, primaryEnabled: Boolean,
 ) {
     FlowRow(
         Modifier.fillMaxWidth(),
@@ -84,6 +125,6 @@ internal fun SettingsPanelActions(
         if (middleText != null && onMiddleClick != null) {
             TextButton(onClick = onMiddleClick, contentPadding = padding) { Text(middleText) }
         }
-        Button(onClick = onPrimaryClick, contentPadding = padding) { Text(primaryText) }
+        Button(onClick = onPrimaryClick, enabled = primaryEnabled, contentPadding = padding) { Text(primaryText) }
     }
 }
