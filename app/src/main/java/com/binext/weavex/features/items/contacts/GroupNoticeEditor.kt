@@ -2,16 +2,12 @@ package com.binext.weavex.features.items.contacts
 
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -87,19 +83,15 @@ private fun GroupNoticePreview(value: String, wxidColor: String, invite: Boolean
         }
         append(value.substring(offset))
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("本地预览", fontSize = 12.sp, color = palette.textSecondary())
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(palette.pageBackground()).padding(horizontal = 24.dp, vertical = 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            androidx.compose.material3.Text(
-                text = preview, color = palette.textSecondary(),
-                fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center
-            )
-        }
+    SettingsPreview("本地预览") {
+        Text(
+            text = preview,
+            modifier = Modifier.fillMaxWidth(),
+            color = palette.textSecondary(),
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

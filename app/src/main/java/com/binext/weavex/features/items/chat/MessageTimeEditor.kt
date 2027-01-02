@@ -1,6 +1,5 @@
 package com.binext.weavex.features.items.chat
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +32,7 @@ import com.binext.weavex.ui.content.AppearanceSettingsSection
 import com.binext.weavex.ui.content.AppearanceSettingsSwitch
 import com.binext.weavex.ui.content.SettingsEditor
 import com.binext.weavex.ui.content.SettingsNumberField
+import com.binext.weavex.ui.content.SettingsPreview
 import com.binext.weavex.ui.content.SettingsSurfaces
 import com.binext.weavex.ui.content.TextField
 import com.binext.weavex.ui.content.WeColorField
@@ -205,24 +204,11 @@ private fun TimeTokens(onInsert: (String) -> Unit) {
 
 @Composable
 private fun TimePreviewPanel(sample: String) {
-    val accent = MaterialTheme.colorScheme.primary
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = SettingsSurfaces.card(),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
-    ) {
-        Column(
-            modifier = Modifier.background(accent.copy(alpha = 0.07f)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text("格式预览", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = accent)
-            Text(
-                sample.ifBlank { "模板为空，增强时间将不显示文字" },
-                fontSize = 15.sp,
-                lineHeight = 21.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+    SettingsPreview("格式预览") {
+        Text(
+            sample.ifBlank { "模板为空，增强时间将不显示文字" },
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+        )
     }
 }
