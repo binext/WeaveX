@@ -6,13 +6,32 @@ import subprocess
 from pathlib import Path
 
 
+# 第七批在出包后按功能拆分。保留真实标签，仅对更新日志映射等价提交。
+DEV85_TAG = "v1.2.0-dev.85"
+DEV85_REGROUPED = "02c0cdbeb37a3af32c29fdcf6b8bcc080b6fd894"
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
 def previous_tag(tags, channel, head):
     pattern = r"v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+" if channel == "dev" else r"v[0-9]+\.[0-9]+\.[0-9]+"
-    return next((tag for tag in tags if re.fullmatch(pattern, tag) and git("rev-parse", f"{tag}^{{commit}}") != head), None)
+    candidates = [tag for tag in tags if re.fullmatch(pattern, tag)]
+    if channel == "dev":
+        # 构建号单调递增，同秒创建的标签也能确定顺序。
+        candidates.sort(key=lambda tag: int(tag.rsplit(".", 1)[1]), reverse=True)
+    return next((tag for tag in candidates if git("rev-parse", f"{tag}^{{commit}}") != head), None)
+
+
+def dev_baseline(previous, tags, merged):
+    if (DEV85_TAG in tags and DEV85_TAG not in merged
+            and (not previous or int(previous.rsplit(".", 1)[1]) < 85)
+            and DEV85_REGROUPED in git("rev-list", "--first-parent", "HEAD").splitlines()
+            and git("rev-parse", f"refs/tags/{DEV85_TAG}^{{tree}}") == git("rev-parse", f"{DEV85_REGROUPED}^{{tree}}")):
+        return DEV85_TAG, DEV85_REGROUPED
+    return previous, previous
+
 
 def changelog(previous):
     if not previous:
@@ -54,16 +73,20 @@ def main():
     if not Path(f"artifacts/WeaveX-{version}-standard-arm64-v8a.apk").is_file():
         raise FileNotFoundError("Missing versioned release APK")
     tag = f"v{version}"
-    if tag in git("tag", "--list").splitlines():
+    tags = git("tag", "--list").splitlines()
+    if tag in tags:
         raise RuntimeError(f"Tag already published: {tag}")
     merged = git("tag", "--merged", "HEAD", "--sort=-creatordate").splitlines()
     previous = previous_tag(merged, channel, head)
     # 首次正式发行也应列出独立开发基线之后的实际变更。
     if channel == "stable" and previous is None and baseline != head:
         previous = baseline
+    range_base = previous
+    if channel == "dev":
+        previous, range_base = dev_baseline(previous, tags, merged)
     title = f"WeaveX {version}" + (" 测试版" if channel == "dev" else " 正式版")
     label = "测试版（dev）" if channel == "dev" else "正式版（master）"
-    changes = changelog(previous)
+    changes = changelog(range_base)
     artifacts = Path("artifacts")
     artifacts.mkdir(exist_ok=True)
     (artifacts / "update.json").write_text(json.dumps({
