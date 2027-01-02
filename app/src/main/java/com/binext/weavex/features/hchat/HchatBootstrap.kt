@@ -98,9 +98,7 @@ object HchatBootstrap {
                             WechatApiFeature(),
                             GroupLeaveMonitorFeature(),
                             GroupRenameMonitorFeature(),
-                            // 自动抢红包（模板引擎）：设置页即 h/Hchat 的 RedPacketMiuixPage
-                            //（多模板/按群绑定/关键词/避让时段/通知/祝福/自动回复），
-                            // 引擎开关由模板页「自动抢红包」控制（hb_auto_enable，默认关）。
+                            // 注册仅负责加载模板引擎。分类与弹窗共用 RedPacketSwitch，默认关闭。
                             AutoRedPacketFeature(),
                         )
                         val initialized = ArrayList<Feature>(features.size)
