@@ -1,8 +1,6 @@
 package com.binext.weavex.features.items.chat
 
 import androidx.activity.ComponentActivity
-import androidx.compose.material3.Text
-import com.binext.weavex.ui.content.TextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,9 +10,9 @@ import com.binext.weavex.dexkit.dsl.dexMethod
 import com.binext.weavex.features.core.ClickableFeature
 import com.binext.weavex.features.core.Feature
 import com.binext.weavex.preferences.WePrefs
-import com.binext.weavex.ui.content.AlertDialogContent
-import com.binext.weavex.ui.content.Button
-import com.binext.weavex.ui.content.TextButton
+import com.binext.weavex.ui.content.SettingsEditor
+import com.binext.weavex.ui.content.SettingsNumberField
+import com.binext.weavex.ui.content.unsignedIntIn
 import com.binext.weavex.ui.utils.showSettingsDialog
 import com.binext.weavex.utils.android.showToast
 
@@ -57,36 +55,32 @@ object FakeVoiceDuration : ClickableFeature(), IResolveDex {
             var durationInput by remember {
                 mutableStateOf(WePrefs.getIntOrDef(KEY_DURATION, DEFAULT_DURATION_SEC).toString())
             }
-            AlertDialogContent(
-                title = { Text("伪装语音时长") },
-                text = {
-                    TextField(
-                        value = durationInput,
-                        onValueChange = {
-                            durationInput = it.filter(Char::isDigit).take(2)
-                        },
-                        label = { Text("语音时长 (秒，最大${MAX_DURATION_SEC}秒)") }
-                    )
+            val duration = durationInput.unsignedIntIn(0..MAX_DURATION_SEC)
+            SettingsEditor(
+                title = "伪装语音时长",
+                onCancel = onDismiss,
+                canSave = duration != null,
+                onSave = {
+                    if (duration != null) {
+                        val saved = runCatching {
+                            WePrefs.putInt(KEY_DURATION, duration)
+                            WePrefs.getIntOrDef(KEY_DURATION, -1) == duration
+                        }.getOrDefault(false)
+                        if (saved) onDismiss() else showToast("时长保存失败，请重试")
+                    }
                 },
-                dismissButton = {
-                    TextButton(onDismiss) { Text("取消") }
-                },
-                confirmButton = {
-                    Button(onClick = {
-                        val durationSec = durationInput.toIntOrNull()
-                        if (durationSec == null) {
-                            showToast("时长格式不正确!")
-                            return@Button
-                        }
-                        if (durationSec < 0 || durationSec > MAX_DURATION_SEC) {
-                            showToast("时长范围: 0-${MAX_DURATION_SEC}秒")
-                            return@Button
-                        }
-                        WePrefs.putInt(KEY_DURATION, durationSec)
-                        onDismiss()
-                    }) { Text("保存") }
-                }
-            )
+            ) {
+                SettingsNumberField(
+                    label = "语音时长（0 至 60 秒）",
+                    value = durationInput,
+                    onChange = { durationInput = it },
+                    error = when {
+                        durationInput.isEmpty() -> "请输入语音时长"
+                        duration == null -> "请输入 0 至 60 之间的整数"
+                        else -> null
+                    },
+                )
+            }
         }
     }
 }
