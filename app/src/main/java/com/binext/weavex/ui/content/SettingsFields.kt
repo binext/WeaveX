@@ -1,4 +1,4 @@
-package com.binext.weavex.features.items.contacts
+package com.binext.weavex.ui.content
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.DropdownMenu
@@ -14,53 +14,52 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.binext.weavex.ui.content.*
 import h.Hchat.ui.miuix.PopupChoice
 import h.Hchat.ui.miuix.TemplateVariable
 
 @Composable
-internal fun NoticeTitle(text: String, modifier: Modifier = Modifier) {
+internal fun SettingsSectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.primary,
         fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
-internal fun NoticeHint(text: String) {
+internal fun SettingsHint(text: String) {
     Text(text, color = SettingsSurfaces.secondary(), fontSize = 12.sp, lineHeight = 17.sp)
 }
 
 @Composable
-internal fun NoticeDivider() = HorizontalDivider(color = SettingsSurfaces.divider())
+internal fun SettingsDivider() = HorizontalDivider(color = SettingsSurfaces.divider())
 
 @Composable
-internal fun NoticeSwitch(
+internal fun SettingsSwitch(
     checked: Boolean, title: String, summary: String, onCheckedChange: (Boolean) -> Unit,
 ) = AppearanceSettingsSwitch(title, checked, summary, onCheckedChange = onCheckedChange)
 
 @Composable
-internal fun NoticeEntry(title: String, summary: String, onClick: () -> Unit) =
+internal fun SettingsEntry(title: String, summary: String, onClick: () -> Unit) =
     SettingsValueEntry(title, null, summary, onClick)
 
 @Composable
-internal fun NoticeInput(title: String, summary: String, value: String, onValueChange: (String) -> Unit) {
+internal fun SettingsInputField(title: String, summary: String, value: String, minLines: Int = 1, onValueChange: (String) -> Unit) {
     TextField(value, onValueChange, Modifier.fillMaxWidth(), label = { Text(title) },
-        placeholder = { Text(summary) }, singleLine = true)
+        placeholder = { Text(summary) }, minLines = minLines, singleLine = minLines == 1)
 }
 
 @Composable
-internal fun NoticeNumber(title: String, summary: String, value: String, onValueChange: (String) -> Unit) {
+internal fun SettingsNumber(title: String, summary: String, value: String, onValueChange: (String) -> Unit) {
     SettingsNumberField("$title（$summary）", value, onValueChange,
         if (value.toIntOrNull()?.let { it >= 0 } == true) null else "请填写非负整数")
 }
 
 @Composable
-internal fun NoticeChoice(
-    title: String, summary: String, options: List<PopupChoice<String>>,
-    currentValue: String, onValueChanged: (String) -> Unit,
+internal fun <T> SettingsMenu(
+    title: String, summary: String, options: List<PopupChoice<T>>,
+    currentValue: T, onValueChanged: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        NoticeEntry(title, summary) { expanded = true }
+        SettingsEntry(title, summary) { expanded = true }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 DropdownMenuItem(
@@ -73,7 +72,7 @@ internal fun NoticeChoice(
 }
 
 @Composable
-internal fun NoticeVariableField(
+internal fun SettingsVariableField(
     title: String, summary: String, value: String, variables: List<TemplateVariable>,
     minLines: Int = 1, multipleFields: Boolean = true, onValueChange: (String) -> Unit,
 ) {
@@ -93,7 +92,7 @@ internal fun NoticeVariableField(
         },
         label = { Text(title) }, minLines = minLines.coerceAtMost(3), maxLines = 6,
     )
-    if (summary.isNotBlank() && summary != "支持变量") NoticeHint(summary)
+    if (summary.isNotBlank() && summary != "支持变量" && summary != "支持下方变量") SettingsHint(summary)
     val tokens = remember(variables) { variables.map { it.label to it.token } }
     SettingsTokenPicker(tokens, fieldKey = if (multipleFields) title else null) {
         update(field.insertSettingsToken(it))

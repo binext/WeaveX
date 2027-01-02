@@ -14,7 +14,7 @@
 [设置入口与主草稿](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeEditor.kt) 使用 showSettingsDialog。主表、提醒样式、默认回复、发送参数、监听群管理、模板列表、批量绑定、模板和单群编辑复用 [SettingsListPanel](../../app/src/main/java/com/binext/weavex/ui/content/SettingsListPanel.kt)。沿用 8A 的标题、分组、输入框、操作栏、双层箭头与渐隐，列表按内容收缩。删除旧全屏页面及转场。弹窗逐级返回，主表草稿和各层列表位置由上层持有。
 
 - [规则和模板](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeRules.kt) 的监听群与批量绑定按可见条目绘制。模板删除提示受影响的绑定数，单群删除增加确认。
-- [输入与占位符](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeFields.kt) 使用统一输入框与紧凑占位符标签。链接颜色使用 WeColorField。保留 [媒体类型与顺序](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeMedia.kt)、文件选择桥、示例预览和原始变量。
+- [输入与占位符](../../app/src/main/java/com/binext/weavex/ui/content/SettingsFields.kt) 使用统一输入框与紧凑占位符标签。链接颜色使用 WeColorField。保留 [媒体类型与顺序](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeMedia.kt)、文件选择桥、示例预览和原始变量。
 - [群聊与收藏选择器](../../app/src/main/java/h/Hchat/ui/miuix/RulePickerPanel.kt) 在弹窗内共用选择、筛选与搜索逻辑。其他入口继续使用原容器。确认框、颜色选择、媒体预览和系统文件选择器仍按各自交互打开。
 - [保存逻辑](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeDraft.kt) 对比 40 个主表字段，校验改动值并回读。发现同字段冲突时提示重新核对。主表不再重复提交监听群。名单兼容逗号和竖线，选群时保留尚未加载出的旧 ID。多键写入没有事务回滚保证。
 - 继续复用已有引擎注册、存储、选择器和媒体接口。未修改监控、消息发送、备份键和特性 ID。第七批分类入口的真实状态摘要保留。
@@ -36,7 +36,9 @@
 - **固定提示**。在 SettingsListPanel 的标题下用 12 sp 文字和信息图标说明保存或返回的后果。提示随页面切换，正文滚动时保留。参数解释和示例仍放在对应字段旁。
 - **逐级返回**。提醒消息样式、默认进群回复、默认退群回复和发送方式与延迟共用 [逐层草稿](../../app/src/main/java/com/binext/weavex/features/items/contacts/NoticeDetails.kt)。进入时记录当前值。「返回」放弃本层修改，「完成」将修改带回上一级，最终由主页面保存。独立保存的模板、名单、绑定与单群选项不纳入草稿还原。
 - **占位符**。[SettingsTokenPicker](../../app/src/main/java/com/binext/weavex/ui/content/SettingsTokenPicker.kt) 在单模板框有六个以内的标签时全部展示，更多时先显示两行。多模板框默认折叠，同页仅展开一组。初始光标在末尾，点标签替换选区或按光标插入，连续点击顺序插入。标签与实际写入的变量分开维护。
-- **预览**。[SettingsPreview](../../app/src/main/java/com/binext/weavex/ui/content/SettingsPreview.kt) 采用适配深浅色的中性背景、12 dp 圆角和内边距、1 dp 主题色描边（38% 不透明度）和 12 sp 半粗体主题色标题。消息时间以固定 15 sp 展示格式示例，群提醒以 12 sp 居中展示并保留微信号链接颜色。
+- **预览**。[SettingsPreview](../../app/src/main/java/com/binext/weavex/ui/content/SettingsPreview.kt) 采用适配深浅色的中性背景、12 dp 圆角和内边距、1 dp 主题色描边（38% 不透明度）和 12 sp 半粗体主题色标题。消息时间按草稿字号分别展示深浅色示例，群提醒以 12 sp 居中展示并保留微信号链接颜色。
+
+- **恢复默认**。dev.90 初测反馈整体良好，发现消息时间预览未采用配置字号与颜色。后续调整将两个模式同时展示。样式面板复用 SettingsReset，确认范围后仅修改草稿。复测时覆盖取消确认、返回、主页面取消、保存后重开及未启用模板。
 
 ## 检查结果
 

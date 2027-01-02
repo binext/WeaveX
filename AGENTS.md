@@ -34,6 +34,7 @@
 - DEX-resolved targets DSL: `val methodTarget by dexMethod()` `val classTarget by dexClass()` delegate → `methodTarget.hookBefore { ... }`, `val method: Method = methodTarget.method`, `val clazz = classTarget.clazz`
 - UI: Jetpack Compose + Material 3, dialogs written using `showComposeDialog` and `AlertDialogContent`
 - 新增或改造设置颜色输入框时复用 `WeColorField`。默认显示十六进制色值，保留透明度与旧色名兼容。打开、取消不得改写旧配置。
+- 样式编辑页在固定操作栏提供 `SettingsReset`。确认时列明影响范围，只重置草稿，允许取消。预览使用当前草稿的字号、颜色和模板。即时开关、名单与独立保存的规则不纳入样式重置。
 - Config: MMKV via `WePrefs`
 - Logging: via `WeLogger`
 

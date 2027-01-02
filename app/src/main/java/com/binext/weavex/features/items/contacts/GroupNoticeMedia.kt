@@ -8,7 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.binext.weavex.ui.content.TextButton
+import com.binext.weavex.ui.content.*
 import h.Hchat.hooks.items.payment.core.RedPacketRuleConfig
 import h.Hchat.ui.miuix.FavoritePickerRequest
 import h.Hchat.ui.miuix.RedPacketReplyFilePickerBridge
@@ -21,7 +21,7 @@ internal fun GroupMediaSequenceRows(value: String, onChange: (String) -> Unit) {
     val names = linkedMapOf("image" to "图片", "voice" to "语音", "emoji" to "表情",
         "video" to "视频", "file" to "文件", "favorite" to "收藏")
     val ordered = (value.split(',').map { it.trim() }.filter { it in names } + names.keys).distinct()
-    NoticeHint("媒体发送顺序")
+    SettingsHint("媒体发送顺序")
     ordered.forEachIndexed { index, id ->
         fun move(target: Int) {
             val next = ordered.toMutableList()
@@ -45,7 +45,7 @@ internal fun GroupMemberMediaRow(
     onFavoritePicker: ((FavoritePickerRequest) -> Unit)? = null,
     onValueChange: (String) -> Unit
 ) {
-    NoticeEntry(title, redPacketReplyContentSummary(replyMode, value)) {
+    SettingsEntry(title, redPacketReplyContentSummary(replyMode, value)) {
         if (replyMode == RedPacketRuleConfig.REPLY_FAVORITE) {
             onFavoritePicker?.invoke(
                 FavoritePickerRequest(
@@ -56,12 +56,12 @@ internal fun GroupMemberMediaRow(
                     delimiter = "|"
                 )
             )
-            return@NoticeEntry
+            return@SettingsEntry
         }
         val activity = context.findHostActivity()
         if (activity == null) {
             Toast.makeText(context, "当前页面无法打开文件选择器", Toast.LENGTH_SHORT).show()
-            return@NoticeEntry
+            return@SettingsEntry
         }
         RedPacketReplyFilePickerBridge.launch(activity, replyMode) { paths ->
             if (paths.isNotEmpty()) {
@@ -71,8 +71,8 @@ internal fun GroupMemberMediaRow(
         }
     }
     if (value.isNotBlank()) {
-        NoticeDivider()
-        NoticeEntry(
+        SettingsDivider()
+        SettingsEntry(
             "清空$title",
             if (replyMode == RedPacketRuleConfig.REPLY_FAVORITE) "移除已选择收藏" else "移除已选择文件"
         ) {

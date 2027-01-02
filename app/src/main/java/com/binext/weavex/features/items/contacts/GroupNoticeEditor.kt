@@ -443,7 +443,7 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                         AppearanceSettingsSection("本地系统消息") {
                             AppearanceSettingsSwitch("退群系统消息", leaveNoticeEnabled) { leaveNoticeEnabled = it }
                             AppearanceSettingsSwitch("进群邀请详情", inviteNoticeEnabled) { inviteNoticeEnabled = it }
-                            NoticeHint("仅在本机显示，两项共用群范围。")
+                            SettingsHint("仅在本机显示，两项共用群范围。")
                             if (leaveNoticeEnabled || inviteNoticeEnabled) {
                                 val all = GroupLeaveMonitorSettings.NOTICE_SCOPE_ALL
                                 val specific = GroupLeaveMonitorSettings.NOTICE_SCOPE_SPECIFIC
@@ -470,7 +470,7 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                         Spacer(Modifier.height(12.dp))
                         AppearanceSettingsSection("群内自动回复") {
                             AppearanceSettingsSwitch("启用自动回复", replyEnabled) { replyEnabled = it }
-                            NoticeHint("保存开启后，会向监听群发送真实消息。监听群和模板单独保存。")
+                            SettingsHint("保存开启后，会向监听群发送真实消息。监听群和模板单独保存。")
                             if (replyEnabled) {
                                 SettingsValueEntry("监听群管理", groupSelectionSummary(listenGroups)) { showGroupManager = true }
                                 SettingsValueEntry("个性化回复规则", "${replyTemplates.size} 个规则") { showTemplateManager = true }
@@ -485,7 +485,7 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                     item {
                         AppearanceSettingsSection {
                             if (leaveNoticeEnabled) {
-                                NoticeVariableField(
+                                SettingsVariableField(
                                     "退群系统消息模板",
                                     "wxid变量会生成可点击资料链接",
                                     details.leaveNoticeText,
@@ -494,10 +494,10 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                     multipleFields = leaveNoticeEnabled && inviteNoticeEnabled,
                                 ) { details = details.copy(leaveNoticeText = it) }
                                 GroupNoticePreview(details.leaveNoticeText, details.wxidColor, invite = false)
-                                NoticeDivider()
+                                SettingsDivider()
                             }
                             if (inviteNoticeEnabled) {
-                                NoticeVariableField(
+                                SettingsVariableField(
                                     "邀请详情系统消息模板",
                                     "邀请者和被邀请者wxid会生成可点击资料链接",
                                     details.inviteNoticeText,
@@ -506,123 +506,123 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                     multipleFields = leaveNoticeEnabled && inviteNoticeEnabled,
                                 ) { details = details.copy(inviteNoticeText = it) }
                                 GroupNoticePreview(details.inviteNoticeText, details.wxidColor, invite = true)
-                                NoticeDivider()
+                                SettingsDivider()
                             }
                             WeColorField("微信号链接颜色", details.wxidColor, { details = details.copy(wxidColor = it) }, Modifier.fillMaxWidth())
                         }
                     }
                 }
                 if (replyEnabled && current?.page == NoticePage.Join) {
-                    item { NoticeTitle(text = "进群回复内容") }
+                    item { SettingsSectionTitle(text = "进群回复内容") }
                     item {
                         AppearanceSettingsSection {
-                            NoticeSwitch(details.joinEnabled, "启用进群回复", "仅影响默认策略；模板可覆盖") { details = details.copy(joinEnabled = it) }
-                            NoticeDivider()
-                            NoticeVariableField("进群文本", "多个模板用 || 分隔随机选择", details.joinText, groupMemberTemplateVariables, minLines = 4) { details = details.copy(joinText = it) }
-                            NoticeDivider()
-                            NoticeVariableField("进群卡片标题", "支持变量", details.joinCardTitle, groupMemberTemplateVariables) { details = details.copy(joinCardTitle = it) }
-                            NoticeDivider()
-                            NoticeVariableField("进群卡片描述", "支持变量", details.joinCardDesc, groupMemberTemplateVariables, minLines = 3) { details = details.copy(joinCardDesc = it) }
-                            NoticeDivider()
+                            SettingsSwitch(details.joinEnabled, "启用进群回复", "仅影响默认策略；模板可覆盖") { details = details.copy(joinEnabled = it) }
+                            SettingsDivider()
+                            SettingsVariableField("进群文本", "多个模板用 || 分隔随机选择", details.joinText, groupMemberTemplateVariables, minLines = 4) { details = details.copy(joinText = it) }
+                            SettingsDivider()
+                            SettingsVariableField("进群卡片标题", "支持变量", details.joinCardTitle, groupMemberTemplateVariables) { details = details.copy(joinCardTitle = it) }
+                            SettingsDivider()
+                            SettingsVariableField("进群卡片描述", "支持变量", details.joinCardDesc, groupMemberTemplateVariables, minLines = 3) { details = details.copy(joinCardDesc = it) }
+                            SettingsDivider()
                         }
                     }
-                    item { NoticeTitle(text = "媒体内容") }
+                    item { SettingsSectionTitle(text = "媒体内容") }
                     item {
                         AppearanceSettingsSection {
-                            NoticeChoice("添加媒体内容", "选择需要添加或修改的类型",
+                            SettingsMenu("添加媒体内容", "选择需要添加或修改的类型",
                                 listOf(PopupChoice("图片", "image"), PopupChoice("语音", "voice"),
                                     PopupChoice("表情", "emoji"), PopupChoice("视频", "video"),
                                     PopupChoice("文件", "file"), PopupChoice("收藏", "favorite")),
                                 addedMediaType, { addedMediaType = it })
                             if (addedMediaType == "image" || details.joinImages.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "进群图片", details.joinImages, RedPacketRuleConfig.REPLY_IMAGE) { details = details.copy(joinImages = it) }
                             }
                             if (addedMediaType == "voice" || details.joinVoices.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "进群语音", details.joinVoices, RedPacketRuleConfig.REPLY_VOICE) { details = details.copy(joinVoices = it) }
                             }
                             if (addedMediaType == "emoji" || details.joinEmojis.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "进群表情", details.joinEmojis, RedPacketRuleConfig.REPLY_EMOJI) { details = details.copy(joinEmojis = it) }
                             }
                             if (addedMediaType == "video" || details.joinVideos.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "进群视频", details.joinVideos, RedPacketRuleConfig.REPLY_VIDEO) { details = details.copy(joinVideos = it) }
                             }
                             if (addedMediaType == "file" || details.joinFiles.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "进群文件", details.joinFiles, RedPacketRuleConfig.REPLY_FILE) { details = details.copy(joinFiles = it) }
                             }
                             if (addedMediaType == "favorite" || details.joinFavorites.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "进群收藏", details.joinFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { details = details.copy(joinFavorites = it) }
                             }
-                            NoticeDivider()
-                            NoticeEntry("发送顺序与延迟", groupMediaOrderLabel(details.mediaOrder)) {
+                            SettingsDivider()
+                            SettingsEntry("发送顺序与延迟", groupMediaOrderLabel(details.mediaOrder)) {
                                 openDetail(NoticePage.Delivery)
                             }
                         }
                     }
                 }
                 if (replyEnabled && current?.page == NoticePage.Leave) {
-                    item { NoticeTitle(text = "退群回复内容") }
+                    item { SettingsSectionTitle(text = "退群回复内容") }
                     item {
                         AppearanceSettingsSection {
-                            NoticeSwitch(details.leftEnabled, "启用退群回复", "仅影响默认策略；模板可覆盖") { details = details.copy(leftEnabled = it) }
-                            NoticeDivider()
-                            NoticeVariableField("退群文本", "多个模板用 || 分隔随机选择", details.leftText, groupMemberTemplateVariables, minLines = 4) { details = details.copy(leftText = it) }
-                            NoticeDivider()
-                            NoticeVariableField("退群卡片标题", "支持变量", details.leftCardTitle, groupMemberTemplateVariables) { details = details.copy(leftCardTitle = it) }
-                            NoticeDivider()
-                            NoticeVariableField("退群卡片描述", "支持变量", details.leftCardDesc, groupMemberTemplateVariables, minLines = 3) { details = details.copy(leftCardDesc = it) }
-                            NoticeDivider()
+                            SettingsSwitch(details.leftEnabled, "启用退群回复", "仅影响默认策略；模板可覆盖") { details = details.copy(leftEnabled = it) }
+                            SettingsDivider()
+                            SettingsVariableField("退群文本", "多个模板用 || 分隔随机选择", details.leftText, groupMemberTemplateVariables, minLines = 4) { details = details.copy(leftText = it) }
+                            SettingsDivider()
+                            SettingsVariableField("退群卡片标题", "支持变量", details.leftCardTitle, groupMemberTemplateVariables) { details = details.copy(leftCardTitle = it) }
+                            SettingsDivider()
+                            SettingsVariableField("退群卡片描述", "支持变量", details.leftCardDesc, groupMemberTemplateVariables, minLines = 3) { details = details.copy(leftCardDesc = it) }
+                            SettingsDivider()
                         }
                     }
-                    item { NoticeTitle(text = "媒体内容") }
+                    item { SettingsSectionTitle(text = "媒体内容") }
                     item {
                         AppearanceSettingsSection {
-                            NoticeChoice("添加媒体内容", "选择需要添加或修改的类型",
+                            SettingsMenu("添加媒体内容", "选择需要添加或修改的类型",
                                 listOf(PopupChoice("图片", "image"), PopupChoice("语音", "voice"),
                                     PopupChoice("表情", "emoji"), PopupChoice("视频", "video"),
                                     PopupChoice("文件", "file"), PopupChoice("收藏", "favorite")),
                                 addedMediaType, { addedMediaType = it })
                             if (addedMediaType == "image" || details.leftImages.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "退群图片", details.leftImages, RedPacketRuleConfig.REPLY_IMAGE) { details = details.copy(leftImages = it) }
                             }
                             if (addedMediaType == "voice" || details.leftVoices.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "退群语音", details.leftVoices, RedPacketRuleConfig.REPLY_VOICE) { details = details.copy(leftVoices = it) }
                             }
                             if (addedMediaType == "emoji" || details.leftEmojis.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "退群表情", details.leftEmojis, RedPacketRuleConfig.REPLY_EMOJI) { details = details.copy(leftEmojis = it) }
                             }
                             if (addedMediaType == "video" || details.leftVideos.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "退群视频", details.leftVideos, RedPacketRuleConfig.REPLY_VIDEO) { details = details.copy(leftVideos = it) }
                             }
                             if (addedMediaType == "file" || details.leftFiles.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "退群文件", details.leftFiles, RedPacketRuleConfig.REPLY_FILE) { details = details.copy(leftFiles = it) }
                             }
                             if (addedMediaType == "favorite" || details.leftFavorites.isNotBlank()) {
-                                NoticeDivider()
+                                SettingsDivider()
                                 GroupMemberMediaRow(context, "退群收藏", details.leftFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { details = details.copy(leftFavorites = it) }
                             }
-                            NoticeDivider()
-                            NoticeEntry("发送顺序与延迟", groupMediaOrderLabel(details.mediaOrder)) {
+                            SettingsDivider()
+                            SettingsEntry("发送顺序与延迟", groupMediaOrderLabel(details.mediaOrder)) {
                                 openDetail(NoticePage.Delivery)
                             }
                         }
                     }
                 }
                 if (replyEnabled && current?.page == NoticePage.Delivery) {
-                    item { NoticeTitle(text = "共享发送方式与延迟") }
+                    item { SettingsSectionTitle(text = "共享发送方式与延迟") }
                     item {
                         AppearanceSettingsSection {
-                        NoticeChoice(
+                        SettingsMenu(
                             title = "提示类型",
                             summary = groupPromptTypeLabel(details.promptType),
                             options = groupPromptTypeChoices(),
@@ -632,8 +632,8 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                             }
                         )
                         if (details.promptType == GroupLeaveMonitorSettings.PROMPT_BOTH) {
-                            NoticeDivider()
-                            NoticeChoice(
+                            SettingsDivider()
+                            SettingsMenu(
                                 title = "文本+卡片顺序",
                                 summary = groupBothOrderLabel(details.bothOrder),
                                 options = groupBothOrderChoices(),
@@ -643,10 +643,10 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                 }
                             )
                         }
-                        NoticeDivider()
-                        NoticeNumber("整体延迟", "单位秒，0-600", details.delaySeconds) { details = details.copy(delaySeconds = it) }
-                        NoticeDivider()
-                        NoticeChoice(
+                        SettingsDivider()
+                        SettingsNumber("整体延迟", "单位秒，0-600", details.delaySeconds) { details = details.copy(delaySeconds = it) }
+                        SettingsDivider()
+                        SettingsMenu(
                             title = "媒体顺序",
                             summary = groupMediaOrderLabel(details.mediaOrder),
                             options = groupMediaOrderChoices(),
@@ -655,22 +655,22 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                 details = details.copy(mediaOrder = it)
                             }
                         )
-                        NoticeDivider()
+                        SettingsDivider()
                         GroupMediaSequenceRows(details.mediaSequence) { details = details.copy(mediaSequence = it) }
-                        NoticeDivider()
-                        NoticeNumber("提示延迟", "单位 ms", details.promptDelay) { details = details.copy(promptDelay = it) }
-                        NoticeDivider()
-                        NoticeNumber("图片延迟", "单位 ms", details.imageDelay) { details = details.copy(imageDelay = it) }
-                        NoticeDivider()
-                        NoticeNumber("语音延迟", "单位 ms", details.voiceDelay) { details = details.copy(voiceDelay = it) }
-                        NoticeDivider()
-                        NoticeNumber("表情延迟", "单位 ms", details.emojiDelay) { details = details.copy(emojiDelay = it) }
-                        NoticeDivider()
-                        NoticeNumber("视频延迟", "单位 ms", details.videoDelay) { details = details.copy(videoDelay = it) }
-                        NoticeDivider()
-                        NoticeNumber("文件延迟", "单位 ms", details.fileDelay) { details = details.copy(fileDelay = it) }
-                        NoticeDivider()
-                        NoticeNumber("收藏延迟", "单位 ms", details.favoriteDelay) { details = details.copy(favoriteDelay = it) }
+                        SettingsDivider()
+                        SettingsNumber("提示延迟", "单位 ms", details.promptDelay) { details = details.copy(promptDelay = it) }
+                        SettingsDivider()
+                        SettingsNumber("图片延迟", "单位 ms", details.imageDelay) { details = details.copy(imageDelay = it) }
+                        SettingsDivider()
+                        SettingsNumber("语音延迟", "单位 ms", details.voiceDelay) { details = details.copy(voiceDelay = it) }
+                        SettingsDivider()
+                        SettingsNumber("表情延迟", "单位 ms", details.emojiDelay) { details = details.copy(emojiDelay = it) }
+                        SettingsDivider()
+                        SettingsNumber("视频延迟", "单位 ms", details.videoDelay) { details = details.copy(videoDelay = it) }
+                        SettingsDivider()
+                        SettingsNumber("文件延迟", "单位 ms", details.fileDelay) { details = details.copy(fileDelay = it) }
+                        SettingsDivider()
+                        SettingsNumber("收藏延迟", "单位 ms", details.favoriteDelay) { details = details.copy(favoriteDelay = it) }
                         }
                     }
                 }
