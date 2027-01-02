@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,6 +23,7 @@ import kotlin.random.Random
 
 @Composable
 internal fun GroupMemberGroupManagerPage(
+    search: MutableState<String>,
     listState: LazyListState,
     context: Context,
     listenGroups: String,
@@ -37,7 +39,7 @@ internal fun GroupMemberGroupManagerPage(
     var loading by remember(listenGroups) { mutableStateOf(true) }
     var error by remember(listenGroups) { mutableStateOf("") }
     var groups by remember(listenGroups) { mutableStateOf(emptyList<ContactOption>()) }
-    var query by remember { mutableStateOf("") }
+    var query by search
     var batchDeleteMode by remember { mutableStateOf(false) }
     var selectedForDelete by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -219,7 +221,8 @@ internal fun GroupLeaveTemplateListPage(
             AppearanceSettingsSection { EmptyText("暂无模板。新增后可分配适用群聊。") }
         }
         items(templates, key = { it.id }) { template ->
-            SettingsCard(modifier = Modifier.padding(vertical = 4.dp)) {
+            Spacer(Modifier.height(8.dp))
+            AppearanceSettingsSection {
                 NoticeEntry(
                     title = template.name.ifBlank { "未命名模板" },
                     summary = "${describeGroupLeaveTemplate(template)} · 已绑定 ${bindings.count { it.templateId == template.id }} 个群",
@@ -792,7 +795,7 @@ internal fun GroupMemberGroupEditorPage(
             }
         },
     ) {
-        item { NoticeTitle(text = "模板") }
+        item { NoticeHint("模板绑定和方式选项立即生效，其他群专属参数需单独保存。") }
         item {
             AppearanceSettingsSection {
                 if (templates.isEmpty()) {
@@ -833,179 +836,179 @@ internal fun GroupMemberGroupEditorPage(
             }
         } else {
             item { NoticeTitle(text = "事件") }
-        item {
-            AppearanceSettingsSection {
-                NoticeSwitch(joinEnabled, "进群回复", "该群检测到成员进群时发送", onCheckedChange = { joinEnabled = it })
-                NoticeDivider()
-                NoticeSwitch(leftEnabled, "退群回复", "该群检测到成员退群时发送", onCheckedChange = { leftEnabled = it })
-            }
-        }
-        item { NoticeTitle(modifier = Modifier.padding(top = 10.dp), text = "提示模板") }
-        item {
-            AppearanceSettingsSection {
-                NoticeChoice(
-                    title = "提示设置",
-                    summary = groupPromptTypeWithGlobalLabel(promptType),
-                    options = groupPromptTypeWithGlobalChoices(),
-                    currentValue = promptType,
-                    onValueChanged = {
-                        promptType = it
-                        sp.edit().putString(groupMemberGroupKey(GroupLeaveMonitorSettings.KEY_PROMPT_TYPE, groupId), it).apply()
-                    }
-                )
-                if (promptType != GroupLeaveMonitorSettings.MODE_GLOBAL) {
-                    if (promptType == GroupLeaveMonitorSettings.PROMPT_BOTH) {
-                        NoticeDivider()
-                        NoticeChoice(
-                            title = "文本+卡片顺序",
-                            summary = groupBothOrderLabel(bothOrder),
-                            options = groupBothOrderChoices(),
-                            currentValue = bothOrder,
-                            onValueChanged = {
-                                bothOrder = it
-                                sp.edit().putString(groupMemberGroupKey(GroupLeaveMonitorSettings.KEY_BOTH_ORDER, groupId), it).apply()
-                            }
-                        )
-                    }
+            item {
+                AppearanceSettingsSection {
+                    NoticeSwitch(joinEnabled, "进群回复", "该群检测到成员进群时发送", onCheckedChange = { joinEnabled = it })
                     NoticeDivider()
-                    NoticeVariableField("进群文本", "多个模板用 || 分隔随机选择", joinText, groupMemberTemplateVariables, minLines = 4) { joinText = it }
-                    NoticeDivider()
-                    NoticeVariableField("退群文本", "多个模板用 || 分隔随机选择", leftText, groupMemberTemplateVariables, minLines = 4) { leftText = it }
-                    NoticeDivider()
-                    NoticeEntry("随机填充文本", "随机生成本群进群和退群文本") {
-                        joinText = groupRandomJoinTexts[Random.nextInt(groupRandomJoinTexts.size)]
-                        leftText = groupRandomLeftTexts[Random.nextInt(groupRandomLeftTexts.size)]
-                        Toast.makeText(context, "已随机填充本群文本", Toast.LENGTH_SHORT).show()
-                    }
-                    NoticeDivider()
-                    NoticeEntry("恢复全局文本", "用当前全局文本覆盖本群文本") {
-                        joinText = globalJoinText
-                        leftText = globalLeftText
-                        Toast.makeText(context, "已恢复为全局文本", Toast.LENGTH_SHORT).show()
-                    }
-                    NoticeDivider()
-                    NoticeVariableField("进群卡片标题", "支持变量", joinCardTitle, groupMemberTemplateVariables) { joinCardTitle = it }
-                    NoticeDivider()
-                    NoticeVariableField("进群卡片描述", "支持变量", joinCardDesc, groupMemberTemplateVariables, minLines = 3) { joinCardDesc = it }
-                    NoticeDivider()
-                    NoticeVariableField("退群卡片标题", "支持变量", leftCardTitle, groupMemberTemplateVariables) { leftCardTitle = it }
-                    NoticeDivider()
-                    NoticeVariableField("退群卡片描述", "支持变量", leftCardDesc, groupMemberTemplateVariables, minLines = 3) { leftCardDesc = it }
-                    NoticeDivider()
-                    NoticeEntry("随机填充卡片", "随机生成本群进群和退群卡片") {
-                        joinCardTitle = groupRandomJoinCardTitles[Random.nextInt(groupRandomJoinCardTitles.size)]
-                        joinCardDesc = groupRandomJoinCardDescs[Random.nextInt(groupRandomJoinCardDescs.size)]
-                        leftCardTitle = groupRandomLeftCardTitles[Random.nextInt(groupRandomLeftCardTitles.size)]
-                        leftCardDesc = groupRandomLeftCardDescs[Random.nextInt(groupRandomLeftCardDescs.size)]
-                        Toast.makeText(context, "已随机填充本群卡片", Toast.LENGTH_SHORT).show()
-                    }
-                    NoticeDivider()
-                    NoticeEntry("恢复全局卡片", "用当前全局卡片覆盖本群卡片") {
-                        joinCardTitle = globalJoinCardTitle
-                        joinCardDesc = globalJoinCardDesc
-                        leftCardTitle = globalLeftCardTitle
-                        leftCardDesc = globalLeftCardDesc
-                        Toast.makeText(context, "已恢复为全局卡片", Toast.LENGTH_SHORT).show()
-                    }
+                    NoticeSwitch(leftEnabled, "退群回复", "该群检测到成员退群时发送", onCheckedChange = { leftEnabled = it })
                 }
             }
-        }
-        item { NoticeTitle(modifier = Modifier.padding(top = 10.dp), text = "媒体") }
-        item {
-            AppearanceSettingsSection {
-                NoticeChoice(
-                    title = "媒体设置",
-                    summary = groupMediaModeLabel(mediaMode),
-                    options = groupMediaModeChoices(),
-                    currentValue = mediaMode,
-                    onValueChanged = {
-                        mediaMode = it
-                        sp.edit().putString(groupMemberMediaModeKey(groupId), it).apply()
-                    }
-                )
-                if (mediaMode == GroupLeaveMonitorSettings.MODE_CUSTOM) {
-                    NoticeDivider()
+            item { NoticeTitle(modifier = Modifier.padding(top = 10.dp), text = "提示模板") }
+            item {
+                AppearanceSettingsSection {
                     NoticeChoice(
-                        title = "媒体顺序",
-                        summary = groupMediaOrderLabel(mediaOrder),
-                        options = groupMediaOrderChoices(),
-                        currentValue = mediaOrder,
+                        title = "提示设置",
+                        summary = groupPromptTypeWithGlobalLabel(promptType),
+                        options = groupPromptTypeWithGlobalChoices(),
+                        currentValue = promptType,
                         onValueChanged = {
-                            mediaOrder = it
-                            sp.edit().putString(groupMemberGroupKey(GroupLeaveMonitorSettings.KEY_MEDIA_ORDER, groupId), it).apply()
+                            promptType = it
+                            sp.edit().putString(groupMemberGroupKey(GroupLeaveMonitorSettings.KEY_PROMPT_TYPE, groupId), it).apply()
                         }
                     )
-                    NoticeDivider()
-                    GroupMediaSequenceRows(mediaSequence) { mediaSequence = it }
-                }
-            }
-        }
-        if (mediaMode == GroupLeaveMonitorSettings.MODE_CUSTOM) {
-            item { NoticeTitle(text = "进群媒体") }
-            item {
-                AppearanceSettingsSection {
-                    GroupMemberMediaRow(context, "图片", joinImages, RedPacketRuleConfig.REPLY_IMAGE) { joinImages = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "语音", joinVoices, RedPacketRuleConfig.REPLY_VOICE) { joinVoices = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "表情", joinEmojis, RedPacketRuleConfig.REPLY_EMOJI) { joinEmojis = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "视频", joinVideos, RedPacketRuleConfig.REPLY_VIDEO) { joinVideos = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "文件", joinFiles, RedPacketRuleConfig.REPLY_FILE) { joinFiles = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "收藏", joinFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { joinFavorites = it }
-                }
-            }
-        }
-        if (mediaMode == GroupLeaveMonitorSettings.MODE_CUSTOM) {
-            item { NoticeTitle(text = "退群媒体") }
-            item {
-                AppearanceSettingsSection {
-                    GroupMemberMediaRow(context, "图片", leftImages, RedPacketRuleConfig.REPLY_IMAGE) { leftImages = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "语音", leftVoices, RedPacketRuleConfig.REPLY_VOICE) { leftVoices = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "表情", leftEmojis, RedPacketRuleConfig.REPLY_EMOJI) { leftEmojis = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "视频", leftVideos, RedPacketRuleConfig.REPLY_VIDEO) { leftVideos = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "文件", leftFiles, RedPacketRuleConfig.REPLY_FILE) { leftFiles = it }
-                    NoticeDivider()
-                    GroupMemberMediaRow(context, "收藏", leftFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { leftFavorites = it }
-                }
-            }
-        }
-        item { NoticeTitle(modifier = Modifier.padding(top = 10.dp), text = "延迟") }
-        item {
-            AppearanceSettingsSection {
-                NoticeChoice(
-                    title = "精细延迟",
-                    summary = groupModeLabel(delayMode),
-                    options = groupModeChoices(),
-                    currentValue = delayMode,
-                    onValueChanged = {
-                        delayMode = it
-                        sp.edit().putString(groupMemberDelayModeKey(groupId), it).apply()
+                    if (promptType != GroupLeaveMonitorSettings.MODE_GLOBAL) {
+                        if (promptType == GroupLeaveMonitorSettings.PROMPT_BOTH) {
+                            NoticeDivider()
+                            NoticeChoice(
+                                title = "文本+卡片顺序",
+                                summary = groupBothOrderLabel(bothOrder),
+                                options = groupBothOrderChoices(),
+                                currentValue = bothOrder,
+                                onValueChanged = {
+                                    bothOrder = it
+                                    sp.edit().putString(groupMemberGroupKey(GroupLeaveMonitorSettings.KEY_BOTH_ORDER, groupId), it).apply()
+                                }
+                            )
+                        }
+                        NoticeDivider()
+                        NoticeVariableField("进群文本", "多个模板用 || 分隔随机选择", joinText, groupMemberTemplateVariables, minLines = 4) { joinText = it }
+                        NoticeDivider()
+                        NoticeVariableField("退群文本", "多个模板用 || 分隔随机选择", leftText, groupMemberTemplateVariables, minLines = 4) { leftText = it }
+                        NoticeDivider()
+                        NoticeEntry("随机填充文本", "随机生成本群进群和退群文本") {
+                            joinText = groupRandomJoinTexts[Random.nextInt(groupRandomJoinTexts.size)]
+                            leftText = groupRandomLeftTexts[Random.nextInt(groupRandomLeftTexts.size)]
+                            Toast.makeText(context, "已随机填充本群文本", Toast.LENGTH_SHORT).show()
+                        }
+                        NoticeDivider()
+                        NoticeEntry("恢复全局文本", "用当前全局文本覆盖本群文本") {
+                            joinText = globalJoinText
+                            leftText = globalLeftText
+                            Toast.makeText(context, "已恢复为全局文本", Toast.LENGTH_SHORT).show()
+                        }
+                        NoticeDivider()
+                        NoticeVariableField("进群卡片标题", "支持变量", joinCardTitle, groupMemberTemplateVariables) { joinCardTitle = it }
+                        NoticeDivider()
+                        NoticeVariableField("进群卡片描述", "支持变量", joinCardDesc, groupMemberTemplateVariables, minLines = 3) { joinCardDesc = it }
+                        NoticeDivider()
+                        NoticeVariableField("退群卡片标题", "支持变量", leftCardTitle, groupMemberTemplateVariables) { leftCardTitle = it }
+                        NoticeDivider()
+                        NoticeVariableField("退群卡片描述", "支持变量", leftCardDesc, groupMemberTemplateVariables, minLines = 3) { leftCardDesc = it }
+                        NoticeDivider()
+                        NoticeEntry("随机填充卡片", "随机生成本群进群和退群卡片") {
+                            joinCardTitle = groupRandomJoinCardTitles[Random.nextInt(groupRandomJoinCardTitles.size)]
+                            joinCardDesc = groupRandomJoinCardDescs[Random.nextInt(groupRandomJoinCardDescs.size)]
+                            leftCardTitle = groupRandomLeftCardTitles[Random.nextInt(groupRandomLeftCardTitles.size)]
+                            leftCardDesc = groupRandomLeftCardDescs[Random.nextInt(groupRandomLeftCardDescs.size)]
+                            Toast.makeText(context, "已随机填充本群卡片", Toast.LENGTH_SHORT).show()
+                        }
+                        NoticeDivider()
+                        NoticeEntry("恢复全局卡片", "用当前全局卡片覆盖本群卡片") {
+                            joinCardTitle = globalJoinCardTitle
+                            joinCardDesc = globalJoinCardDesc
+                            leftCardTitle = globalLeftCardTitle
+                            leftCardDesc = globalLeftCardDesc
+                            Toast.makeText(context, "已恢复为全局卡片", Toast.LENGTH_SHORT).show()
+                        }
                     }
-                )
-                if (delayMode == GroupLeaveMonitorSettings.MODE_CUSTOM) {
-                    NoticeDivider()
-                    NoticeNumber("提示延迟", "单位 ms", promptDelay) { promptDelay = it }
-                    NoticeDivider()
-                    NoticeNumber("图片延迟", "单位 ms", imageDelay) { imageDelay = it }
-                    NoticeDivider()
-                    NoticeNumber("语音延迟", "单位 ms", voiceDelay) { voiceDelay = it }
-                    NoticeDivider()
-                    NoticeNumber("表情延迟", "单位 ms", emojiDelay) { emojiDelay = it }
-                    NoticeDivider()
-                    NoticeNumber("视频延迟", "单位 ms", videoDelay) { videoDelay = it }
-                    NoticeDivider()
-                    NoticeNumber("文件延迟", "单位 ms", fileDelay) { fileDelay = it }
-                    NoticeDivider()
-                    NoticeNumber("收藏延迟", "单位 ms", favoriteDelay) { favoriteDelay = it }
                 }
             }
+            item { NoticeTitle(modifier = Modifier.padding(top = 10.dp), text = "媒体") }
+            item {
+                AppearanceSettingsSection {
+                    NoticeChoice(
+                        title = "媒体设置",
+                        summary = groupMediaModeLabel(mediaMode),
+                        options = groupMediaModeChoices(),
+                        currentValue = mediaMode,
+                        onValueChanged = {
+                            mediaMode = it
+                            sp.edit().putString(groupMemberMediaModeKey(groupId), it).apply()
+                        }
+                    )
+                    if (mediaMode == GroupLeaveMonitorSettings.MODE_CUSTOM) {
+                        NoticeDivider()
+                        NoticeChoice(
+                            title = "媒体顺序",
+                            summary = groupMediaOrderLabel(mediaOrder),
+                            options = groupMediaOrderChoices(),
+                            currentValue = mediaOrder,
+                            onValueChanged = {
+                                mediaOrder = it
+                                sp.edit().putString(groupMemberGroupKey(GroupLeaveMonitorSettings.KEY_MEDIA_ORDER, groupId), it).apply()
+                            }
+                        )
+                        NoticeDivider()
+                        GroupMediaSequenceRows(mediaSequence) { mediaSequence = it }
+                    }
+                }
+            }
+            if (mediaMode == GroupLeaveMonitorSettings.MODE_CUSTOM) {
+                item { NoticeTitle(text = "进群媒体") }
+                item {
+                    AppearanceSettingsSection {
+                        GroupMemberMediaRow(context, "图片", joinImages, RedPacketRuleConfig.REPLY_IMAGE) { joinImages = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "语音", joinVoices, RedPacketRuleConfig.REPLY_VOICE) { joinVoices = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "表情", joinEmojis, RedPacketRuleConfig.REPLY_EMOJI) { joinEmojis = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "视频", joinVideos, RedPacketRuleConfig.REPLY_VIDEO) { joinVideos = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "文件", joinFiles, RedPacketRuleConfig.REPLY_FILE) { joinFiles = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "收藏", joinFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { joinFavorites = it }
+                    }
+                }
+            }
+            if (mediaMode == GroupLeaveMonitorSettings.MODE_CUSTOM) {
+                item { NoticeTitle(text = "退群媒体") }
+                item {
+                    AppearanceSettingsSection {
+                        GroupMemberMediaRow(context, "图片", leftImages, RedPacketRuleConfig.REPLY_IMAGE) { leftImages = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "语音", leftVoices, RedPacketRuleConfig.REPLY_VOICE) { leftVoices = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "表情", leftEmojis, RedPacketRuleConfig.REPLY_EMOJI) { leftEmojis = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "视频", leftVideos, RedPacketRuleConfig.REPLY_VIDEO) { leftVideos = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "文件", leftFiles, RedPacketRuleConfig.REPLY_FILE) { leftFiles = it }
+                        NoticeDivider()
+                        GroupMemberMediaRow(context, "收藏", leftFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { leftFavorites = it }
+                    }
+                }
+            }
+            item { NoticeTitle(modifier = Modifier.padding(top = 10.dp), text = "延迟") }
+            item {
+                AppearanceSettingsSection {
+                    NoticeChoice(
+                        title = "精细延迟",
+                        summary = groupModeLabel(delayMode),
+                        options = groupModeChoices(),
+                        currentValue = delayMode,
+                        onValueChanged = {
+                            delayMode = it
+                            sp.edit().putString(groupMemberDelayModeKey(groupId), it).apply()
+                        }
+                    )
+                    if (delayMode == GroupLeaveMonitorSettings.MODE_CUSTOM) {
+                        NoticeDivider()
+                        NoticeNumber("提示延迟", "单位 ms", promptDelay) { promptDelay = it }
+                        NoticeDivider()
+                        NoticeNumber("图片延迟", "单位 ms", imageDelay) { imageDelay = it }
+                        NoticeDivider()
+                        NoticeNumber("语音延迟", "单位 ms", voiceDelay) { voiceDelay = it }
+                        NoticeDivider()
+                        NoticeNumber("表情延迟", "单位 ms", emojiDelay) { emojiDelay = it }
+                        NoticeDivider()
+                        NoticeNumber("视频延迟", "单位 ms", videoDelay) { videoDelay = it }
+                        NoticeDivider()
+                        NoticeNumber("文件延迟", "单位 ms", fileDelay) { fileDelay = it }
+                        NoticeDivider()
+                        NoticeNumber("收藏延迟", "单位 ms", favoriteDelay) { favoriteDelay = it }
+                    }
+                }
             }
         }
         item { NoticeTitle(modifier = Modifier.padding(top = 10.dp), text = "操作") }
