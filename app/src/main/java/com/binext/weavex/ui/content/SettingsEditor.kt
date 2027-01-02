@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
@@ -21,12 +23,14 @@ internal fun SettingsEditor(
     onCancel: () -> Unit,
     canSave: Boolean,
     onSave: () -> Unit,
-    expanded: Boolean = false,
+    longForm: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     AlertDialogContent(
         title = { Text(title) },
-        fillHeight = expanded,
+        modifier = if (longForm) {
+            Modifier.heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.75f)
+        } else Modifier,
         reserveFooter = true,
         text = {
             Column(
