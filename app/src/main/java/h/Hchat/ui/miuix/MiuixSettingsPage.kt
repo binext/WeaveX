@@ -3892,6 +3892,10 @@ internal fun <T> SettingsRouteTransition(
     horizontalOnSameDepth: Boolean = false,
     content: @Composable (T) -> Unit
 ) {
+    if (LocalPanelPicker.current) {
+        key(targetState) { content(targetState) }
+        return
+    }
     AnimatedContent(
         targetState = targetState,
         transitionSpec = {

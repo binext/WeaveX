@@ -2317,16 +2317,21 @@ internal fun MessageBlockContactPickerPage(
     val bottomShowingLabelList = contactFilter == MessageBlockContactFilter.LABELS && currentLabel == null
     val bottomVisibleContactIds = bottomVisibleContacts.map { it.contact.id }.toSet()
     val bottomVisibleAllSelected = bottomVisibleContactIds.isNotEmpty() && bottomVisibleContactIds.all { selectedIds.contains(it) }
-    PageScaffold(
-        title = pageTitle,
-        largeTitle = pageTitle,
-        scrollBehavior = scrollBehavior,
-        bottomBar = {
-            BottomActionBar(
-                primaryText = "保存选择",
+    val inPanel = LocalPanelPicker.current
+    if (inPanel) {
+        RegisterSettingsBackHandler(if (currentLabel != null) ({
+            selectedLabel = null
+            query = ""
+        }) else null)
+    }
+    val actions: @Composable () -> Unit = {
+            RulePickerActions(
+                primaryText = if (inPanel) "下一步" else "保存选择",
                 onPrimaryClick = {
                     val picked = availableContacts.filter { selectedIds.contains(it.contact.id) }
-                    onConfirm(picked)
+                    if (inPanel && picked.isEmpty()) {
+                        Toast.makeText(context, "请先选择聊天", Toast.LENGTH_SHORT).show()
+                    } else onConfirm(picked)
                 },
                 secondaryText = if (currentLabel == null) "返回" else "返回标签",
                 onSecondaryClick = {
@@ -2354,8 +2359,8 @@ internal fun MessageBlockContactPickerPage(
                     null
                 }
             )
-        }
-    ) { padding ->
+    }
+    val body: @Composable (PaddingValues?) -> Unit = { padding ->
         val listRoute = if (contactFilter == MessageBlockContactFilter.LABELS && currentLabel == null) {
             MessageBlockContactPickerRoute.Labels
         } else {
@@ -2401,14 +2406,7 @@ internal fun MessageBlockContactPickerPage(
             }
             val sectionCount = if (showingLabelList) visibleLabels.size else visibleContactIds.size
             val routeListState = rememberLazyListState()
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-                state = routeListState,
-                contentPadding = PaddingValues(
-                    top = padding.calculateTopPadding() + 8.dp,
-                    bottom = padding.calculateBottomPadding() + 84.dp
-                )
-            ) {
+            val rows: LazyListScope.() -> Unit = {
                 item {
                     SettingsCard {
                         MessageBlockContactFilterRow(
@@ -2494,8 +2492,28 @@ internal fun MessageBlockContactPickerPage(
                     }
                 }
             }
+            if (padding == null) {
+                com.binext.weavex.ui.content.SettingsListPanel(
+                    pageTitle, routeListState, actions, hint = "下一步确认规则后才会生效", content = rows,
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+                    state = routeListState,
+                    contentPadding = PaddingValues(
+                        top = padding.calculateTopPadding() + 8.dp,
+                        bottom = padding.calculateBottomPadding() + 84.dp,
+                    ),
+                    content = rows,
+                )
+            }
         }
     }
+    if (inPanel) body(null)
+    else PageScaffold(
+        title = pageTitle, largeTitle = pageTitle, scrollBehavior = scrollBehavior,
+        bottomBar = { actions() },
+    ) { padding -> body(padding) }
 }
 
 @Composable
@@ -2665,7 +2683,7 @@ internal fun ContactPickerPage(
                 primaryText = if (request.multiSelect) "保存选择" else request.singleConfirmText,
                 onPrimaryClick = {
                     val picked = contacts.filter { it.id in selectedIds }.toMutableList()
-                    if (inPanel && request.multiSelect && request.mode == ContactPickerMode.GROUPS) {
+                    if (inPanel && request.multiSelect && request.mode in setOf(ContactPickerMode.GROUPS, ContactPickerMode.BOTH)) {
                         val missing = selectedIds - picked.map { it.id }.toSet()
                         missing.forEach { id ->
                             picked += ContactOption(id, id, group = true, avatarUrl = "", avatarBackupUrl = "")
@@ -3311,14 +3329,6 @@ internal fun UnsupportedFeaturePage(provider: FeatureSettingsProvider, onBack: (
 internal val LocalWcxRuleStyle = staticCompositionLocalOf { false }
 
 @Composable
-internal fun WcxRulePage(content: @Composable () -> Unit) {
-    // 两个 WeaveX 规则页使用模块自己的主题；其它 Hchat 路由保持原样。
-    com.binext.weavex.ui.utils.theme.ModuleTheme {
-        CompositionLocalProvider(LocalWcxRuleStyle provides true, content = content)
-    }
-}
-
-@Composable
 internal fun PageScaffold(
     title: String,
     largeTitle: String,
@@ -3521,6 +3531,12 @@ internal fun PopupOptionRow(
     onValueChanged: (Int) -> Unit,
     enabled: Boolean = true
 ) {
+    if (LocalPanelPicker.current && enabled) {
+        com.binext.weavex.ui.content.SettingsMenu(
+            title, summary, options.map { PopupChoice(it.label, it.value) }, currentValue, onValueChanged,
+        )
+        return
+    }
     val selectedIndex = options.indexOfFirst { it.value == currentValue }.takeIf { it >= 0 } ?: 0
     val labels = options.map { it.label }
     WindowDropdownMenu(
@@ -3985,6 +4001,12 @@ internal fun VariableInputRow(
     minLines: Int = 1,
     onValueChange: (String) -> Unit
 ) {
+    if (LocalPanelPicker.current) {
+        com.binext.weavex.ui.content.SettingsVariableField(
+            title, summary, value, variables, minLines, multipleFields = false, onValueChange = onValueChange,
+        )
+        return
+    }
     var fieldValue by remember {
         mutableStateOf(TextFieldValue(value, TextRange(value.length)))
     }
@@ -4130,6 +4152,19 @@ internal fun RedPacketReplyStepsPage(
         else -> RedPacketReplyStepsRoute.Main
     }
 
+    val inPanel = LocalPanelPicker.current
+    var beforeStep by remember { mutableStateOf(steps) }
+    fun cancelStep() {
+        if (inPanel) steps = beforeStep
+        editingIndex = null
+    }
+    if (inPanel) {
+        RegisterSettingsBackHandler(when {
+            favoritePicker != null -> ({ favoritePicker = null })
+            editingIndex != null -> (::cancelStep)
+            else -> null
+        })
+    }
     SettingsRouteTransition(
         targetState = route,
         label = "RedPacketReplyStepsRoute",
@@ -4151,7 +4186,8 @@ internal fun RedPacketReplyStepsPage(
                     step = step,
                     canMoveUp = index > 0,
                     canMoveDown = index < steps.lastIndex,
-                    onBack = { editingIndex = null },
+                    onBack = ::cancelStep,
+                    onDone = { editingIndex = null },
                     onStepChange = { updateStep(index, it) },
                     templateVariables = templateVariables,
                     onFavoritePicker = { favoritePicker = it },
@@ -4185,8 +4221,9 @@ internal fun RedPacketReplyStepsPage(
                 listState = listState,
                 onBack = onBack,
                 onSave = { onSave(cleanRedPacketReplySteps(steps)) },
-                onOpenStep = { editingIndex = it },
+                onOpenStep = { beforeStep = steps; editingIndex = it },
                 onAddStep = {
+                    beforeStep = steps
                     val index = steps.size
                     steps = steps + newRedPacketReplyStep(index + 1)
                     editingIndex = index
@@ -4216,6 +4253,13 @@ internal fun RedPacketReplyStepsPage(
 }
 
 @Composable
+private fun ReplySection(content: @Composable () -> Unit) {
+    if (LocalPanelPicker.current) {
+        com.binext.weavex.ui.content.AppearanceSettingsSection { content() }
+    } else SettingsCard(content = content)
+}
+
+@Composable
 internal fun RedPacketReplyStepsListPage(
     title: String,
     steps: List<RedPacketReplyStep>,
@@ -4228,62 +4272,46 @@ internal fun RedPacketReplyStepsListPage(
     onMoveDown: (Int) -> Unit,
     onDelete: (Int) -> Unit
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
-    PageScaffold(
+    val inPanel = LocalPanelPicker.current
+    RulePickerPanel(
         title = title,
-        largeTitle = title,
-        scrollBehavior = scrollBehavior,
-        bottomBar = {
-            BottomActionBar(
-                primaryText = "保存回复",
-                onPrimaryClick = onSave,
-                secondaryText = "返回",
-                onSecondaryClick = onBack
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-            state = listState,
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 84.dp
-            )
-        ) {
-            item { SmallTitle(text = "按顺序发送") }
-            if (steps.isEmpty()) {
-                item {
-                    SettingsCard {
-                        EmptyText("暂无回复步骤。添加后会按列表顺序依次发送。")
-                    }
+        state = listState,
+        hint = "完成后带回上一级，仍需保存所属规则或主页面",
+        actions = { RulePickerActions(if (inPanel) "完成" else "保存回复", onSave, "返回", onBack) },
+    ) {
+        item { SmallTitle(text = "按顺序发送") }
+        if (steps.isEmpty()) {
+            item {
+                ReplySection {
+                    EmptyText("暂无回复步骤。添加后会按列表顺序依次发送。")
                 }
-            } else {
-                steps.forEachIndexed { index, step ->
-                    item { SmallTitle(modifier = Modifier.padding(top = if (index == 0) 0.dp else 10.dp), text = "第 ${index + 1} 条") }
-                    item {
-                        SettingsCard {
-                            SelectRow(
-                                title = redPacketReplyModeLabel(step.mode),
-                                summary = redPacketReplyStepSummary(step),
-                                onClick = { onOpenStep(index) }
-                            )
-                            InsetDivider()
-                            RedPacketReplyStepActions(
-                                canMoveUp = index > 0,
-                                canMoveDown = index < steps.lastIndex,
-                                onMoveUp = { onMoveUp(index) },
-                                onMoveDown = { onMoveDown(index) },
-                                onDelete = { onDelete(index) }
-                            )
-                        }
+            }
+        } else {
+            steps.forEachIndexed { index, step ->
+                item { SmallTitle(modifier = Modifier.padding(top = if (index == 0) 0.dp else 10.dp), text = "第 ${index + 1} 条") }
+                item {
+                    ReplySection {
+                        SelectRow(
+                            title = redPacketReplyModeLabel(step.mode),
+                            summary = redPacketReplyStepSummary(step),
+                            onClick = { onOpenStep(index) }
+                        )
+                        InsetDivider()
+                        RedPacketReplyStepActions(
+                            canMoveUp = index > 0,
+                            canMoveDown = index < steps.lastIndex,
+                            onMoveUp = { onMoveUp(index) },
+                            onMoveDown = { onMoveDown(index) },
+                            onDelete = { onDelete(index) }
+                        )
                     }
                 }
             }
-            item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "操作") }
-            item {
-                SettingsCard {
-                    ActionRow("新增回复", "添加一条按顺序发送的回复", onAddStep)
-                }
+        }
+        item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "操作") }
+        item {
+            ReplySection {
+                ActionRow("新增回复", "添加一条按顺序发送的回复", onAddStep)
             }
         }
     }
@@ -4297,6 +4325,7 @@ internal fun RedPacketReplyStepEditorPage(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onBack: () -> Unit,
+    onDone: () -> Unit,
     onStepChange: (RedPacketReplyStep) -> Unit,
     templateVariables: List<TemplateVariable>,
     onFavoritePicker: (FavoritePickerRequest) -> Unit,
@@ -4304,86 +4333,88 @@ internal fun RedPacketReplyStepEditorPage(
     onMoveDown: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
-    PageScaffold(
+    val inPanel = LocalPanelPicker.current
+    var delay by remember(step.id) { mutableStateOf(step.delayMs.toString()) }
+    val valid = delay.toLongOrNull()?.let { it in 0L..600000L } == true
+    RulePickerPanel(
         title = title,
-        largeTitle = title,
-        scrollBehavior = scrollBehavior,
-        bottomBar = {
-            BottomActionBar(
-                primaryText = "完成",
-                onPrimaryClick = onBack,
-                secondaryText = "返回",
-                onSecondaryClick = onBack
-            )
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding() + 8.dp,
-                bottom = padding.calculateBottomPadding() + 84.dp
-            )
-        ) {
-            item { SmallTitle(text = "回复内容") }
-            item {
-                SettingsCard {
-                    PopupOptionRow(
-                        title = "回复类型",
-                        summary = redPacketReplyModeLabel(step.mode),
-                        options = redPacketReplyStepModeOptions(),
-                        currentValue = step.mode,
-                        onValueChanged = { mode ->
-                            onStepChange(
-                                step.copy(
-                                    mode = mode,
-                                    content = if (mode == step.mode) {
-                                        step.content
-                                    } else {
-                                        defaultRedPacketReplyContent(mode)
-                                    }
-                                )
+        state = rememberLazyListState(),
+        hint = "完成后返回回复列表，返回放弃本条修改",
+        actions = {
+            if (inPanel) {
+                com.binext.weavex.ui.content.SettingsPanelActions(
+                    "完成", onDone, "返回", onBack, primaryEnabled = valid,
+                )
+            } else RulePickerActions("完成", onDone, "返回", onBack)
+        },
+    ) {
+        item { SmallTitle(text = "回复内容") }
+        item {
+            ReplySection {
+                PopupOptionRow(
+                    title = "回复类型",
+                    summary = redPacketReplyModeLabel(step.mode),
+                    options = redPacketReplyStepModeOptions(),
+                    currentValue = step.mode,
+                    onValueChanged = { mode ->
+                        onStepChange(
+                            step.copy(
+                                mode = mode,
+                                content = if (mode == step.mode) {
+                                    step.content
+                                } else {
+                                    defaultRedPacketReplyContent(mode)
+                                }
                             )
-                        }
+                        )
+                    }
+                )
+                InsetDivider()
+                RedPacketReplyContentEditor(
+                    context = context,
+                    replyMode = step.mode,
+                    value = step.content,
+                    onValueChange = { onStepChange(step.copy(content = it)) },
+                    onFavoritePicker = onFavoritePicker,
+                    templateVariables = templateVariables
+                )
+                InsetDivider()
+                if (inPanel) {
+                    com.binext.weavex.ui.content.SettingsNumberField(
+                        "发送前延迟（ms）", delay, { raw ->
+                            delay = raw
+                            raw.toLongOrNull()?.takeIf { it in 0L..600000L }?.let {
+                                onStepChange(step.copy(delayMs = it))
+                            }
+                        }, if (valid) null else "请填写 0 至 600000 毫秒",
                     )
-                    InsetDivider()
-                    RedPacketReplyContentEditor(
-                        context = context,
-                        replyMode = step.mode,
-                        value = step.content,
-                        onValueChange = { onStepChange(step.copy(content = it)) },
-                        onFavoritePicker = onFavoritePicker,
-                        templateVariables = templateVariables
-                    )
-                    InsetDivider()
-                    NumberInputRow(
-                        title = "发送前延迟",
-                        summary = "单位 ms，按步骤顺序等待",
-                        value = step.delayMs.coerceAtLeast(0L).toString(),
-                        onValueChange = { value ->
-                            onStepChange(step.copy(delayMs = value.toLongOrNull()?.coerceIn(0L, 600000L) ?: 0L))
-                        }
-                    )
-                    InsetDivider()
-                    SwitchRow(
-                        checked = step.random,
-                        title = "随机追加延迟",
-                        summary = "在发送前延迟后随机追加 0-2 秒",
-                        onCheckedChange = { onStepChange(step.copy(random = it)) }
-                    )
-                }
+                } else NumberInputRow(
+                    title = "发送前延迟",
+                    summary = "单位 ms，按步骤顺序等待",
+                    value = step.delayMs.coerceAtLeast(0L).toString(),
+                    onValueChange = { value ->
+                        onStepChange(step.copy(delayMs = value.toLongOrNull()?.coerceIn(0L, 600000L) ?: 0L))
+                    }
+                )
+                InsetDivider()
+                SwitchRow(
+                    checked = step.random,
+                    title = "随机追加延迟",
+                    summary = "在发送前延迟后随机追加 0-2 秒",
+                    onCheckedChange = { onStepChange(step.copy(random = it)) }
+                )
             }
-            item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "操作") }
-            item {
-                SettingsCard {
-                    RedPacketReplyStepActions(
-                        canMoveUp = canMoveUp,
-                        canMoveDown = canMoveDown,
-                        onMoveUp = onMoveUp,
-                        onMoveDown = onMoveDown,
-                        onDelete = onDelete
-                    )
-                }
+        }
+        item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "操作") }
+        item {
+            ReplySection {
+                RedPacketReplyStepActions(
+                    canMoveUp = canMoveUp,
+                    canMoveDown = canMoveDown,
+                    onMoveUp = onMoveUp,
+                    onMoveDown = onMoveDown,
+                    onDelete = onDelete
+                )
             }
         }
     }

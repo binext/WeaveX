@@ -22,10 +22,11 @@ internal fun RulePickerPanel(
     title: String,
     state: LazyListState,
     actions: @Composable () -> Unit,
+    hint: String? = null,
     content: LazyListScope.() -> Unit,
 ) {
     if (LocalPanelPicker.current) {
-        SettingsListPanel(title, state, actions, content = content)
+        SettingsListPanel(title, state, actions, hint = hint, content = content)
         return
     }
     val scroll = MiuixScrollBehavior()
@@ -51,8 +52,8 @@ internal fun RulePickerActions(
     onPrimaryClick: () -> Unit,
     secondaryText: String?,
     onSecondaryClick: () -> Unit,
-    middleText: String?,
-    onMiddleClick: (() -> Unit)?,
+    middleText: String? = null,
+    onMiddleClick: (() -> Unit)? = null,
 ) {
     if (LocalPanelPicker.current) {
         SettingsPanelActions(primaryText, onPrimaryClick, secondaryText, onSecondaryClick, middleText, onMiddleClick)
