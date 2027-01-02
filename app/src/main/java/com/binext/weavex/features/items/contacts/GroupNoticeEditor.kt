@@ -107,12 +107,19 @@ private fun GroupNoticePreview(value: String, wxidColor: String, invite: Boolean
 private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
     val sp = remember { HchatStorage.preferences(context, GroupLeaveMonitorSettings.PREFS_NAME) }
     var replyEnabled by remember { mutableStateOf(sp.getBoolean(GroupLeaveMonitorSettings.KEY_REPLY_ENABLE, GroupLeaveMonitorSettings.DEFAULT_REPLY_ENABLE)) }
-    var joinEnabled by remember { mutableStateOf(sp.getBoolean(GroupLeaveMonitorSettings.KEY_JOIN_REPLY_ENABLE, GroupLeaveMonitorSettings.DEFAULT_JOIN_REPLY_ENABLE)) }
-    var leftEnabled by remember { mutableStateOf(sp.getBoolean(GroupLeaveMonitorSettings.KEY_LEFT_REPLY_ENABLE, GroupLeaveMonitorSettings.DEFAULT_LEFT_REPLY_ENABLE)) }
-    var showNoticeStyle by remember { mutableStateOf(false) }
-    var showJoinContent by remember { mutableStateOf(false) }
-    var showLeftContent by remember { mutableStateOf(false) }
-    var showReplyAdvanced by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(NoticeDetails.read(sp)) }
+    var pages by remember { mutableStateOf(emptyList<NoticeEdit>()) }
+    val current = pages.lastOrNull()
+    val detailTitle = current?.page?.title
+    fun openDetail(page: NoticePage) {
+        pages = pages + NoticeEdit(page, details)
+    }
+    fun closeDetail(keep: Boolean) {
+        val top = pages.lastOrNull() ?: return
+        if (!keep) details = top.before
+        pages = pages.dropLast(1)
+    }
+    fun cancelDetail() = closeDetail(keep = false)
     var groupPicker by remember { mutableStateOf<ContactPickerRequest?>(null) }
     var favoritePicker by remember { mutableStateOf<FavoritePickerRequest?>(null) }
     var showGroupManager by remember { mutableStateOf(false) }
@@ -130,14 +137,6 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
     var leaveNoticeEnabled by remember {
         mutableStateOf(sp.getBoolean(GroupLeaveMonitorSettings.KEY_ENABLE, GroupLeaveMonitorSettings.DEFAULT_ENABLE))
     }
-    var leaveNoticeText by remember {
-        mutableStateOf(
-            sp.getString(
-                GroupLeaveMonitorSettings.KEY_LEAVE_NOTICE_TEXT,
-                GroupLeaveMonitorSettings.DEFAULT_LEAVE_NOTICE_TEXT
-            ) ?: GroupLeaveMonitorSettings.DEFAULT_LEAVE_NOTICE_TEXT
-        )
-    }
     var inviteNoticeEnabled by remember {
         mutableStateOf(
             sp.getBoolean(
@@ -146,136 +145,58 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
             )
         )
     }
-    var inviteNoticeText by remember {
-        mutableStateOf(
-            sp.getString(
-                GroupLeaveMonitorSettings.KEY_INVITE_NOTICE_TEXT,
-                GroupLeaveMonitorSettings.DEFAULT_INVITE_NOTICE_TEXT
-            ) ?: GroupLeaveMonitorSettings.DEFAULT_INVITE_NOTICE_TEXT
-        )
-    }
     var noticeScope by remember {
         mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_NOTICE_SCOPE, GroupLeaveMonitorSettings.DEFAULT_NOTICE_SCOPE) ?: GroupLeaveMonitorSettings.DEFAULT_NOTICE_SCOPE)
     }
     var noticeGroups by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_NOTICE_GROUPS, "").orEmpty().replace(',', '|')) }
-    var wxidColor by remember {
-        mutableStateOf(
-            MemberTitleStore.cleanColor(
-                sp.getString(
-                    GroupLeaveMonitorSettings.KEY_WXID_COLOR,
-                    GroupLeaveMonitorSettings.DEFAULT_WXID_COLOR
-                )?.substringBefore(',')
-            ).ifEmpty { GroupLeaveMonitorSettings.DEFAULT_WXID_COLOR }
-        )
-    }
     var listenGroups by remember {
         mutableStateOf(readReplyGroups(sp))
     }
-    var promptType by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_PROMPT_TYPE, GroupLeaveMonitorSettings.DEFAULT_PROMPT_TYPE) ?: GroupLeaveMonitorSettings.DEFAULT_PROMPT_TYPE)
-    }
-    var bothOrder by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_BOTH_ORDER, GroupLeaveMonitorSettings.DEFAULT_BOTH_ORDER) ?: GroupLeaveMonitorSettings.DEFAULT_BOTH_ORDER)
-    }
-    var delaySeconds by remember {
-        mutableStateOf(sp.getInt(GroupLeaveMonitorSettings.KEY_DELAY_SECONDS, GroupLeaveMonitorSettings.DEFAULT_DELAY_SECONDS).toString())
-    }
-    var joinText by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_JOIN_TEXT, GroupLeaveMonitorSettings.DEFAULT_JOIN_TEXT) ?: GroupLeaveMonitorSettings.DEFAULT_JOIN_TEXT)
-    }
-    var leftText by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_LEFT_TEXT, GroupLeaveMonitorSettings.DEFAULT_LEFT_TEXT) ?: GroupLeaveMonitorSettings.DEFAULT_LEFT_TEXT)
-    }
-    var joinCardTitle by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_JOIN_CARD_TITLE, GroupLeaveMonitorSettings.DEFAULT_JOIN_CARD_TITLE) ?: GroupLeaveMonitorSettings.DEFAULT_JOIN_CARD_TITLE)
-    }
-    var joinCardDesc by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_JOIN_CARD_DESC, GroupLeaveMonitorSettings.DEFAULT_JOIN_CARD_DESC) ?: GroupLeaveMonitorSettings.DEFAULT_JOIN_CARD_DESC)
-    }
-    var leftCardTitle by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_LEFT_CARD_TITLE, GroupLeaveMonitorSettings.DEFAULT_LEFT_CARD_TITLE) ?: GroupLeaveMonitorSettings.DEFAULT_LEFT_CARD_TITLE)
-    }
-    var leftCardDesc by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_LEFT_CARD_DESC, GroupLeaveMonitorSettings.DEFAULT_LEFT_CARD_DESC) ?: GroupLeaveMonitorSettings.DEFAULT_LEFT_CARD_DESC)
-    }
-    var mediaOrder by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_MEDIA_ORDER, GroupLeaveMonitorSettings.DEFAULT_MEDIA_ORDER) ?: GroupLeaveMonitorSettings.DEFAULT_MEDIA_ORDER)
-    }
-    var mediaSequence by remember {
-        mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_MEDIA_SEQUENCE, GroupLeaveMonitorSettings.DEFAULT_MEDIA_SEQUENCE) ?: GroupLeaveMonitorSettings.DEFAULT_MEDIA_SEQUENCE)
-    }
-    var joinImages by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_JOIN_IMAGE_PATHS, "").orEmpty()) }
-    var leftImages by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_LEFT_IMAGE_PATHS, "").orEmpty()) }
-    var joinVoices by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_JOIN_VOICE_PATHS, "").orEmpty()) }
-    var leftVoices by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_LEFT_VOICE_PATHS, "").orEmpty()) }
-    var joinEmojis by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_JOIN_EMOJI_PATHS, "").orEmpty()) }
-    var leftEmojis by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_LEFT_EMOJI_PATHS, "").orEmpty()) }
-    var joinVideos by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_JOIN_VIDEO_PATHS, "").orEmpty()) }
-    var leftVideos by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_LEFT_VIDEO_PATHS, "").orEmpty()) }
-    var joinFiles by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_JOIN_FILE_PATHS, "").orEmpty()) }
-    var leftFiles by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_LEFT_FILE_PATHS, "").orEmpty()) }
-    var joinFavorites by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_JOIN_FAVORITE_PATHS, "").orEmpty()) }
-    var leftFavorites by remember { mutableStateOf(sp.getString(GroupLeaveMonitorSettings.KEY_LEFT_FAVORITE_PATHS, "").orEmpty()) }
-    var promptDelay by remember { mutableStateOf(sp.getInt(GroupLeaveMonitorSettings.KEY_PROMPT_DELAY_MS, GroupLeaveMonitorSettings.DEFAULT_PROMPT_DELAY_MS).toString()) }
-    var imageDelay by remember { mutableStateOf(sp.getInt(GroupLeaveMonitorSettings.KEY_IMAGE_DELAY_MS, GroupLeaveMonitorSettings.DEFAULT_MEDIA_DELAY_MS).toString()) }
-    var voiceDelay by remember { mutableStateOf(sp.getInt(GroupLeaveMonitorSettings.KEY_VOICE_DELAY_MS, GroupLeaveMonitorSettings.DEFAULT_MEDIA_DELAY_MS).toString()) }
-    var emojiDelay by remember { mutableStateOf(sp.getInt(GroupLeaveMonitorSettings.KEY_EMOJI_DELAY_MS, GroupLeaveMonitorSettings.DEFAULT_MEDIA_DELAY_MS).toString()) }
-    var videoDelay by remember { mutableStateOf(sp.getInt(GroupLeaveMonitorSettings.KEY_VIDEO_DELAY_MS, GroupLeaveMonitorSettings.DEFAULT_MEDIA_DELAY_MS).toString()) }
-    var fileDelay by remember { mutableStateOf(sp.getInt(GroupLeaveMonitorSettings.KEY_FILE_DELAY_MS, GroupLeaveMonitorSettings.DEFAULT_MEDIA_DELAY_MS).toString()) }
-    var favoriteDelay by remember { mutableStateOf(sp.getInt(GroupLeaveMonitorSettings.KEY_FAVORITE_DELAY_MS, GroupLeaveMonitorSettings.DEFAULT_MEDIA_DELAY_MS).toString()) }
-    val detailTitle = when {
-        showNoticeStyle -> "提醒消息样式"
-        showJoinContent -> "默认进群回复"
-        showLeftContent -> "默认退群回复"
-        showReplyAdvanced -> "发送方式与延迟"
-        else -> null
-    }
-    fun closeDetail() { showNoticeStyle = false; showJoinContent = false; showLeftContent = false; showReplyAdvanced = false }
     var addedMediaType by remember(detailTitle) { mutableStateOf("") }
     val detailListStates = remember { mutableMapOf<String?, LazyListState>() }
     val groupEditorListStates = remember { mutableMapOf<String, LazyListState>() }
     // 监听群、模板和单群设置由各自的确认操作保存。
     fun draft() = mapOf<String, Any>(
         GroupLeaveMonitorSettings.KEY_REPLY_ENABLE to replyEnabled,
-        GroupLeaveMonitorSettings.KEY_JOIN_REPLY_ENABLE to joinEnabled,
-        GroupLeaveMonitorSettings.KEY_LEFT_REPLY_ENABLE to leftEnabled,
+        GroupLeaveMonitorSettings.KEY_JOIN_REPLY_ENABLE to details.joinEnabled,
+        GroupLeaveMonitorSettings.KEY_LEFT_REPLY_ENABLE to details.leftEnabled,
         GroupLeaveMonitorSettings.KEY_ENABLE to leaveNoticeEnabled,
-        GroupLeaveMonitorSettings.KEY_LEAVE_NOTICE_TEXT to leaveNoticeText,
+        GroupLeaveMonitorSettings.KEY_LEAVE_NOTICE_TEXT to details.leaveNoticeText,
         GroupLeaveMonitorSettings.KEY_INVITE_DETAIL_ENABLE to inviteNoticeEnabled,
-        GroupLeaveMonitorSettings.KEY_INVITE_NOTICE_TEXT to inviteNoticeText,
+        GroupLeaveMonitorSettings.KEY_INVITE_NOTICE_TEXT to details.inviteNoticeText,
         GroupLeaveMonitorSettings.KEY_NOTICE_SCOPE to noticeScope,
         GroupLeaveMonitorSettings.KEY_NOTICE_GROUPS to noticeGroups,
-        GroupLeaveMonitorSettings.KEY_WXID_COLOR to wxidColor,
-        GroupLeaveMonitorSettings.KEY_DELAY_SECONDS to delaySeconds,
-        GroupLeaveMonitorSettings.KEY_PROMPT_TYPE to promptType,
-        GroupLeaveMonitorSettings.KEY_BOTH_ORDER to bothOrder,
-        GroupLeaveMonitorSettings.KEY_JOIN_TEXT to joinText,
-        GroupLeaveMonitorSettings.KEY_LEFT_TEXT to leftText,
-        GroupLeaveMonitorSettings.KEY_JOIN_CARD_TITLE to joinCardTitle,
-        GroupLeaveMonitorSettings.KEY_JOIN_CARD_DESC to joinCardDesc,
-        GroupLeaveMonitorSettings.KEY_LEFT_CARD_TITLE to leftCardTitle,
-        GroupLeaveMonitorSettings.KEY_LEFT_CARD_DESC to leftCardDesc,
-        GroupLeaveMonitorSettings.KEY_MEDIA_ORDER to mediaOrder,
-        GroupLeaveMonitorSettings.KEY_MEDIA_SEQUENCE to mediaSequence,
-        GroupLeaveMonitorSettings.KEY_JOIN_IMAGE_PATHS to joinImages,
-        GroupLeaveMonitorSettings.KEY_LEFT_IMAGE_PATHS to leftImages,
-        GroupLeaveMonitorSettings.KEY_JOIN_VOICE_PATHS to joinVoices,
-        GroupLeaveMonitorSettings.KEY_LEFT_VOICE_PATHS to leftVoices,
-        GroupLeaveMonitorSettings.KEY_JOIN_EMOJI_PATHS to joinEmojis,
-        GroupLeaveMonitorSettings.KEY_LEFT_EMOJI_PATHS to leftEmojis,
-        GroupLeaveMonitorSettings.KEY_JOIN_VIDEO_PATHS to joinVideos,
-        GroupLeaveMonitorSettings.KEY_LEFT_VIDEO_PATHS to leftVideos,
-        GroupLeaveMonitorSettings.KEY_JOIN_FILE_PATHS to joinFiles,
-        GroupLeaveMonitorSettings.KEY_LEFT_FILE_PATHS to leftFiles,
-        GroupLeaveMonitorSettings.KEY_JOIN_FAVORITE_PATHS to joinFavorites,
-        GroupLeaveMonitorSettings.KEY_LEFT_FAVORITE_PATHS to leftFavorites,
-        GroupLeaveMonitorSettings.KEY_PROMPT_DELAY_MS to promptDelay,
-        GroupLeaveMonitorSettings.KEY_IMAGE_DELAY_MS to imageDelay,
-        GroupLeaveMonitorSettings.KEY_VOICE_DELAY_MS to voiceDelay,
-        GroupLeaveMonitorSettings.KEY_EMOJI_DELAY_MS to emojiDelay,
-        GroupLeaveMonitorSettings.KEY_VIDEO_DELAY_MS to videoDelay,
-        GroupLeaveMonitorSettings.KEY_FILE_DELAY_MS to fileDelay,
-        GroupLeaveMonitorSettings.KEY_FAVORITE_DELAY_MS to favoriteDelay,
+        GroupLeaveMonitorSettings.KEY_WXID_COLOR to details.wxidColor,
+        GroupLeaveMonitorSettings.KEY_DELAY_SECONDS to details.delaySeconds,
+        GroupLeaveMonitorSettings.KEY_PROMPT_TYPE to details.promptType,
+        GroupLeaveMonitorSettings.KEY_BOTH_ORDER to details.bothOrder,
+        GroupLeaveMonitorSettings.KEY_JOIN_TEXT to details.joinText,
+        GroupLeaveMonitorSettings.KEY_LEFT_TEXT to details.leftText,
+        GroupLeaveMonitorSettings.KEY_JOIN_CARD_TITLE to details.joinCardTitle,
+        GroupLeaveMonitorSettings.KEY_JOIN_CARD_DESC to details.joinCardDesc,
+        GroupLeaveMonitorSettings.KEY_LEFT_CARD_TITLE to details.leftCardTitle,
+        GroupLeaveMonitorSettings.KEY_LEFT_CARD_DESC to details.leftCardDesc,
+        GroupLeaveMonitorSettings.KEY_MEDIA_ORDER to details.mediaOrder,
+        GroupLeaveMonitorSettings.KEY_MEDIA_SEQUENCE to details.mediaSequence,
+        GroupLeaveMonitorSettings.KEY_JOIN_IMAGE_PATHS to details.joinImages,
+        GroupLeaveMonitorSettings.KEY_LEFT_IMAGE_PATHS to details.leftImages,
+        GroupLeaveMonitorSettings.KEY_JOIN_VOICE_PATHS to details.joinVoices,
+        GroupLeaveMonitorSettings.KEY_LEFT_VOICE_PATHS to details.leftVoices,
+        GroupLeaveMonitorSettings.KEY_JOIN_EMOJI_PATHS to details.joinEmojis,
+        GroupLeaveMonitorSettings.KEY_LEFT_EMOJI_PATHS to details.leftEmojis,
+        GroupLeaveMonitorSettings.KEY_JOIN_VIDEO_PATHS to details.joinVideos,
+        GroupLeaveMonitorSettings.KEY_LEFT_VIDEO_PATHS to details.leftVideos,
+        GroupLeaveMonitorSettings.KEY_JOIN_FILE_PATHS to details.joinFiles,
+        GroupLeaveMonitorSettings.KEY_LEFT_FILE_PATHS to details.leftFiles,
+        GroupLeaveMonitorSettings.KEY_JOIN_FAVORITE_PATHS to details.joinFavorites,
+        GroupLeaveMonitorSettings.KEY_LEFT_FAVORITE_PATHS to details.leftFavorites,
+        GroupLeaveMonitorSettings.KEY_PROMPT_DELAY_MS to details.promptDelay,
+        GroupLeaveMonitorSettings.KEY_IMAGE_DELAY_MS to details.imageDelay,
+        GroupLeaveMonitorSettings.KEY_VOICE_DELAY_MS to details.voiceDelay,
+        GroupLeaveMonitorSettings.KEY_EMOJI_DELAY_MS to details.emojiDelay,
+        GroupLeaveMonitorSettings.KEY_VIDEO_DELAY_MS to details.videoDelay,
+        GroupLeaveMonitorSettings.KEY_FILE_DELAY_MS to details.fileDelay,
+        GroupLeaveMonitorSettings.KEY_FAVORITE_DELAY_MS to details.favoriteDelay,
     )
     val editor = remember { GroupNoticeDraft(sp, draft()) }
     var pendingGroups by remember { mutableStateOf<String?>(null) }
@@ -302,7 +223,7 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
         favoritePicker != null -> ({ favoritePicker = null })
         groupPicker != null -> ({ groupPicker = null })
         showGroupManager -> ({ showGroupManager = false })
-        detailTitle != null -> ({ closeDetail() })
+        detailTitle != null -> ::cancelDetail
         else -> null
     }
     RegisterSettingsBackHandler(innerBack)
@@ -497,7 +418,7 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
             val listState = detailListStates.getOrPut(detailTitle) { LazyListState() }
             SettingsListPanel(
                 title = detailTitle ?: "群成员变动提醒",
-                hint = if (detailTitle != null) "完成后需在主页面保存才会生效" else null,
+                hint = if (detailTitle != null) "返回放弃本页修改，完成后需在主页面保存" else null,
                 state = listState,
                 actions = {
                     if (detailTitle == null) {
@@ -508,10 +429,10 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                         }, "取消", onBack)
                     } else {
                         SettingsPanelActions("完成", {
-                            if (showNoticeStyle && MemberTitleStore.cleanColor(wxidColor).isEmpty()) {
+                            if (current?.page == NoticePage.Style && MemberTitleStore.cleanColor(details.wxidColor).isEmpty()) {
                                 Toast.makeText(context, "请输入六位或八位十六进制颜色", Toast.LENGTH_SHORT).show()
-                            } else closeDetail()
-                        }, "返回", ::closeDetail)
+                            } else closeDetail(keep = true)
+                        }, "返回", ::cancelDetail)
                     }
                 },
             ) {
@@ -539,7 +460,7 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                         )
                                     }
                                 }
-                                SettingsValueEntry("提醒消息样式", "模板与颜色") { showNoticeStyle = true }
+                                SettingsValueEntry("提醒消息样式", "模板与颜色") { openDetail(NoticePage.Style) }
                             }
                         }
                     }
@@ -551,56 +472,56 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                             if (replyEnabled) {
                                 SettingsValueEntry("监听群管理", groupSelectionSummary(listenGroups)) { showGroupManager = true }
                                 SettingsValueEntry("个性化回复规则", "${replyTemplates.size} 个规则") { showTemplateManager = true }
-                                SettingsValueEntry("默认进群回复", if (joinEnabled) "已启用" else "未启用") { showJoinContent = true }
-                                SettingsValueEntry("默认退群回复", if (leftEnabled) "已启用" else "未启用") { showLeftContent = true }
-                                SettingsValueEntry("发送方式与延迟", null) { showReplyAdvanced = true }
+                                SettingsValueEntry("默认进群回复", if (details.joinEnabled) "已启用" else "未启用") { openDetail(NoticePage.Join) }
+                                SettingsValueEntry("默认退群回复", if (details.leftEnabled) "已启用" else "未启用") { openDetail(NoticePage.Leave) }
+                                SettingsValueEntry("发送方式与延迟", null) { openDetail(NoticePage.Delivery) }
                             }
                         }
                     }
                 }
-                if (showNoticeStyle) {
+                if (current?.page == NoticePage.Style) {
                     item {
                         AppearanceSettingsSection {
                             if (leaveNoticeEnabled) {
                                 NoticeVariableField(
                                     "退群系统消息模板",
                                     "wxid变量会生成可点击资料链接",
-                                    leaveNoticeText,
+                                    details.leaveNoticeText,
                                     groupLeaveNoticeVariables,
                                     minLines = 3
-                                ) { leaveNoticeText = it }
-                                GroupNoticePreview(leaveNoticeText, wxidColor, invite = false)
+                                ) { details = details.copy(leaveNoticeText = it) }
+                                GroupNoticePreview(details.leaveNoticeText, details.wxidColor, invite = false)
                                 NoticeDivider()
                             }
                             if (inviteNoticeEnabled) {
                                 NoticeVariableField(
                                     "邀请详情系统消息模板",
                                     "邀请者和被邀请者wxid会生成可点击资料链接",
-                                    inviteNoticeText,
+                                    details.inviteNoticeText,
                                     groupInviteNoticeVariables,
                                     minLines = 4
-                                ) { inviteNoticeText = it }
-                                GroupNoticePreview(inviteNoticeText, wxidColor, invite = true)
+                                ) { details = details.copy(inviteNoticeText = it) }
+                                GroupNoticePreview(details.inviteNoticeText, details.wxidColor, invite = true)
                                 NoticeDivider()
                             }
-                            WeColorField("微信号链接颜色", wxidColor, { wxidColor = it }, Modifier.fillMaxWidth())
-                            TextButton(onClick = { wxidColor = GroupLeaveMonitorSettings.DEFAULT_WXID_COLOR }) {
+                            WeColorField("微信号链接颜色", details.wxidColor, { details = details.copy(wxidColor = it) }, Modifier.fillMaxWidth())
+                            TextButton(onClick = { details = details.copy(wxidColor = GroupLeaveMonitorSettings.DEFAULT_WXID_COLOR) }) {
                                 Text("恢复默认颜色")
                             }
                         }
                     }
                 }
-                if (replyEnabled && detailTitle == "默认进群回复") {
+                if (replyEnabled && current?.page == NoticePage.Join) {
                     item { NoticeTitle(text = "进群回复内容") }
                     item {
                         AppearanceSettingsSection {
-                            NoticeSwitch(joinEnabled, "启用进群回复", "仅影响默认策略；模板可覆盖") { joinEnabled = it }
+                            NoticeSwitch(details.joinEnabled, "启用进群回复", "仅影响默认策略；模板可覆盖") { details = details.copy(joinEnabled = it) }
                             NoticeDivider()
-                            NoticeVariableField("进群文本", "多个模板用 || 分隔随机选择", joinText, groupMemberTemplateVariables, minLines = 4) { joinText = it }
+                            NoticeVariableField("进群文本", "多个模板用 || 分隔随机选择", details.joinText, groupMemberTemplateVariables, minLines = 4) { details = details.copy(joinText = it) }
                             NoticeDivider()
-                            NoticeVariableField("进群卡片标题", "支持变量", joinCardTitle, groupMemberTemplateVariables) { joinCardTitle = it }
+                            NoticeVariableField("进群卡片标题", "支持变量", details.joinCardTitle, groupMemberTemplateVariables) { details = details.copy(joinCardTitle = it) }
                             NoticeDivider()
-                            NoticeVariableField("进群卡片描述", "支持变量", joinCardDesc, groupMemberTemplateVariables, minLines = 3) { joinCardDesc = it }
+                            NoticeVariableField("进群卡片描述", "支持变量", details.joinCardDesc, groupMemberTemplateVariables, minLines = 3) { details = details.copy(joinCardDesc = it) }
                             NoticeDivider()
                         }
                     }
@@ -612,48 +533,48 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                     PopupChoice("表情", "emoji"), PopupChoice("视频", "video"),
                                     PopupChoice("文件", "file"), PopupChoice("收藏", "favorite")),
                                 addedMediaType, { addedMediaType = it })
-                            if (addedMediaType == "image" || joinImages.isNotBlank()) {
+                            if (addedMediaType == "image" || details.joinImages.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "进群图片", joinImages, RedPacketRuleConfig.REPLY_IMAGE) { joinImages = it }
+                                GroupMemberMediaRow(context, "进群图片", details.joinImages, RedPacketRuleConfig.REPLY_IMAGE) { details = details.copy(joinImages = it) }
                             }
-                            if (addedMediaType == "voice" || joinVoices.isNotBlank()) {
+                            if (addedMediaType == "voice" || details.joinVoices.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "进群语音", joinVoices, RedPacketRuleConfig.REPLY_VOICE) { joinVoices = it }
+                                GroupMemberMediaRow(context, "进群语音", details.joinVoices, RedPacketRuleConfig.REPLY_VOICE) { details = details.copy(joinVoices = it) }
                             }
-                            if (addedMediaType == "emoji" || joinEmojis.isNotBlank()) {
+                            if (addedMediaType == "emoji" || details.joinEmojis.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "进群表情", joinEmojis, RedPacketRuleConfig.REPLY_EMOJI) { joinEmojis = it }
+                                GroupMemberMediaRow(context, "进群表情", details.joinEmojis, RedPacketRuleConfig.REPLY_EMOJI) { details = details.copy(joinEmojis = it) }
                             }
-                            if (addedMediaType == "video" || joinVideos.isNotBlank()) {
+                            if (addedMediaType == "video" || details.joinVideos.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "进群视频", joinVideos, RedPacketRuleConfig.REPLY_VIDEO) { joinVideos = it }
+                                GroupMemberMediaRow(context, "进群视频", details.joinVideos, RedPacketRuleConfig.REPLY_VIDEO) { details = details.copy(joinVideos = it) }
                             }
-                            if (addedMediaType == "file" || joinFiles.isNotBlank()) {
+                            if (addedMediaType == "file" || details.joinFiles.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "进群文件", joinFiles, RedPacketRuleConfig.REPLY_FILE) { joinFiles = it }
+                                GroupMemberMediaRow(context, "进群文件", details.joinFiles, RedPacketRuleConfig.REPLY_FILE) { details = details.copy(joinFiles = it) }
                             }
-                            if (addedMediaType == "favorite" || joinFavorites.isNotBlank()) {
+                            if (addedMediaType == "favorite" || details.joinFavorites.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "进群收藏", joinFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { joinFavorites = it }
+                                GroupMemberMediaRow(context, "进群收藏", details.joinFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { details = details.copy(joinFavorites = it) }
                             }
                             NoticeDivider()
-                            NoticeEntry("发送顺序与延迟", groupMediaOrderLabel(mediaOrder)) {
-                                closeDetail(); showReplyAdvanced = true
+                            NoticeEntry("发送顺序与延迟", groupMediaOrderLabel(details.mediaOrder)) {
+                                openDetail(NoticePage.Delivery)
                             }
                         }
                     }
                 }
-                if (replyEnabled && detailTitle == "默认退群回复") {
+                if (replyEnabled && current?.page == NoticePage.Leave) {
                     item { NoticeTitle(text = "退群回复内容") }
                     item {
                         AppearanceSettingsSection {
-                            NoticeSwitch(leftEnabled, "启用退群回复", "仅影响默认策略；模板可覆盖") { leftEnabled = it }
+                            NoticeSwitch(details.leftEnabled, "启用退群回复", "仅影响默认策略；模板可覆盖") { details = details.copy(leftEnabled = it) }
                             NoticeDivider()
-                            NoticeVariableField("退群文本", "多个模板用 || 分隔随机选择", leftText, groupMemberTemplateVariables, minLines = 4) { leftText = it }
+                            NoticeVariableField("退群文本", "多个模板用 || 分隔随机选择", details.leftText, groupMemberTemplateVariables, minLines = 4) { details = details.copy(leftText = it) }
                             NoticeDivider()
-                            NoticeVariableField("退群卡片标题", "支持变量", leftCardTitle, groupMemberTemplateVariables) { leftCardTitle = it }
+                            NoticeVariableField("退群卡片标题", "支持变量", details.leftCardTitle, groupMemberTemplateVariables) { details = details.copy(leftCardTitle = it) }
                             NoticeDivider()
-                            NoticeVariableField("退群卡片描述", "支持变量", leftCardDesc, groupMemberTemplateVariables, minLines = 3) { leftCardDesc = it }
+                            NoticeVariableField("退群卡片描述", "支持变量", details.leftCardDesc, groupMemberTemplateVariables, minLines = 3) { details = details.copy(leftCardDesc = it) }
                             NoticeDivider()
                         }
                     }
@@ -665,90 +586,90 @@ private fun GroupNoticeEditor(context: Context, onBack: () -> Unit) {
                                     PopupChoice("表情", "emoji"), PopupChoice("视频", "video"),
                                     PopupChoice("文件", "file"), PopupChoice("收藏", "favorite")),
                                 addedMediaType, { addedMediaType = it })
-                            if (addedMediaType == "image" || leftImages.isNotBlank()) {
+                            if (addedMediaType == "image" || details.leftImages.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "退群图片", leftImages, RedPacketRuleConfig.REPLY_IMAGE) { leftImages = it }
+                                GroupMemberMediaRow(context, "退群图片", details.leftImages, RedPacketRuleConfig.REPLY_IMAGE) { details = details.copy(leftImages = it) }
                             }
-                            if (addedMediaType == "voice" || leftVoices.isNotBlank()) {
+                            if (addedMediaType == "voice" || details.leftVoices.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "退群语音", leftVoices, RedPacketRuleConfig.REPLY_VOICE) { leftVoices = it }
+                                GroupMemberMediaRow(context, "退群语音", details.leftVoices, RedPacketRuleConfig.REPLY_VOICE) { details = details.copy(leftVoices = it) }
                             }
-                            if (addedMediaType == "emoji" || leftEmojis.isNotBlank()) {
+                            if (addedMediaType == "emoji" || details.leftEmojis.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "退群表情", leftEmojis, RedPacketRuleConfig.REPLY_EMOJI) { leftEmojis = it }
+                                GroupMemberMediaRow(context, "退群表情", details.leftEmojis, RedPacketRuleConfig.REPLY_EMOJI) { details = details.copy(leftEmojis = it) }
                             }
-                            if (addedMediaType == "video" || leftVideos.isNotBlank()) {
+                            if (addedMediaType == "video" || details.leftVideos.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "退群视频", leftVideos, RedPacketRuleConfig.REPLY_VIDEO) { leftVideos = it }
+                                GroupMemberMediaRow(context, "退群视频", details.leftVideos, RedPacketRuleConfig.REPLY_VIDEO) { details = details.copy(leftVideos = it) }
                             }
-                            if (addedMediaType == "file" || leftFiles.isNotBlank()) {
+                            if (addedMediaType == "file" || details.leftFiles.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "退群文件", leftFiles, RedPacketRuleConfig.REPLY_FILE) { leftFiles = it }
+                                GroupMemberMediaRow(context, "退群文件", details.leftFiles, RedPacketRuleConfig.REPLY_FILE) { details = details.copy(leftFiles = it) }
                             }
-                            if (addedMediaType == "favorite" || leftFavorites.isNotBlank()) {
+                            if (addedMediaType == "favorite" || details.leftFavorites.isNotBlank()) {
                                 NoticeDivider()
-                                GroupMemberMediaRow(context, "退群收藏", leftFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { leftFavorites = it }
+                                GroupMemberMediaRow(context, "退群收藏", details.leftFavorites, RedPacketRuleConfig.REPLY_FAVORITE, onFavoritePicker = { favoritePicker = it }) { details = details.copy(leftFavorites = it) }
                             }
                             NoticeDivider()
-                            NoticeEntry("发送顺序与延迟", groupMediaOrderLabel(mediaOrder)) {
-                                closeDetail(); showReplyAdvanced = true
+                            NoticeEntry("发送顺序与延迟", groupMediaOrderLabel(details.mediaOrder)) {
+                                openDetail(NoticePage.Delivery)
                             }
                         }
                     }
                 }
-                if (replyEnabled && detailTitle == "发送方式与延迟") {
+                if (replyEnabled && current?.page == NoticePage.Delivery) {
                     item { NoticeTitle(text = "共享发送方式与延迟") }
                     item {
                         AppearanceSettingsSection {
                         NoticeChoice(
                             title = "提示类型",
-                            summary = groupPromptTypeLabel(promptType),
+                            summary = groupPromptTypeLabel(details.promptType),
                             options = groupPromptTypeChoices(),
-                            currentValue = promptType,
+                            currentValue = details.promptType,
                             onValueChanged = {
-                                promptType = it
+                                details = details.copy(promptType = it)
                             }
                         )
-                        if (promptType == GroupLeaveMonitorSettings.PROMPT_BOTH) {
+                        if (details.promptType == GroupLeaveMonitorSettings.PROMPT_BOTH) {
                             NoticeDivider()
                             NoticeChoice(
                                 title = "文本+卡片顺序",
-                                summary = groupBothOrderLabel(bothOrder),
+                                summary = groupBothOrderLabel(details.bothOrder),
                                 options = groupBothOrderChoices(),
-                                currentValue = bothOrder,
+                                currentValue = details.bothOrder,
                                 onValueChanged = {
-                                    bothOrder = it
+                                    details = details.copy(bothOrder = it)
                                 }
                             )
                         }
                         NoticeDivider()
-                        NoticeNumber("整体延迟", "单位秒，0-600", delaySeconds) { delaySeconds = it }
+                        NoticeNumber("整体延迟", "单位秒，0-600", details.delaySeconds) { details = details.copy(delaySeconds = it) }
                         NoticeDivider()
                         NoticeChoice(
                             title = "媒体顺序",
-                            summary = groupMediaOrderLabel(mediaOrder),
+                            summary = groupMediaOrderLabel(details.mediaOrder),
                             options = groupMediaOrderChoices(),
-                            currentValue = mediaOrder,
+                            currentValue = details.mediaOrder,
                             onValueChanged = {
-                                mediaOrder = it
+                                details = details.copy(mediaOrder = it)
                             }
                         )
                         NoticeDivider()
-                        GroupMediaSequenceRows(mediaSequence) { mediaSequence = it }
+                        GroupMediaSequenceRows(details.mediaSequence) { details = details.copy(mediaSequence = it) }
                         NoticeDivider()
-                        NoticeNumber("提示延迟", "单位 ms", promptDelay) { promptDelay = it }
+                        NoticeNumber("提示延迟", "单位 ms", details.promptDelay) { details = details.copy(promptDelay = it) }
                         NoticeDivider()
-                        NoticeNumber("图片延迟", "单位 ms", imageDelay) { imageDelay = it }
+                        NoticeNumber("图片延迟", "单位 ms", details.imageDelay) { details = details.copy(imageDelay = it) }
                         NoticeDivider()
-                        NoticeNumber("语音延迟", "单位 ms", voiceDelay) { voiceDelay = it }
+                        NoticeNumber("语音延迟", "单位 ms", details.voiceDelay) { details = details.copy(voiceDelay = it) }
                         NoticeDivider()
-                        NoticeNumber("表情延迟", "单位 ms", emojiDelay) { emojiDelay = it }
+                        NoticeNumber("表情延迟", "单位 ms", details.emojiDelay) { details = details.copy(emojiDelay = it) }
                         NoticeDivider()
-                        NoticeNumber("视频延迟", "单位 ms", videoDelay) { videoDelay = it }
+                        NoticeNumber("视频延迟", "单位 ms", details.videoDelay) { details = details.copy(videoDelay = it) }
                         NoticeDivider()
-                        NoticeNumber("文件延迟", "单位 ms", fileDelay) { fileDelay = it }
+                        NoticeNumber("文件延迟", "单位 ms", details.fileDelay) { details = details.copy(fileDelay = it) }
                         NoticeDivider()
-                        NoticeNumber("收藏延迟", "单位 ms", favoriteDelay) { favoriteDelay = it }
+                        NoticeNumber("收藏延迟", "单位 ms", details.favoriteDelay) { details = details.copy(favoriteDelay = it) }
                         }
                     }
                 }
