@@ -11,6 +11,7 @@ import com.binext.weavex.preferences.observePreferences
 import com.binext.weavex.ui.content.*
 import h.Hchat.hooks.items.customnotify.CustomNotificationRuntime
 import h.Hchat.hooks.items.payment.core.*
+import h.Hchat.hooks.items.payment.core.RedPacketSettings as PacketPreferences
 import h.Hchat.ui.miuix.*
 
 private sealed class RedPacketRoute {
@@ -80,16 +81,16 @@ private fun RedPacketEditor(
         mutableStateOf(sp.getString(RedPacketRuleConfig.KEY_DEFAULT_TEMPLATE_ID, "") ?: "")
     }
     var draft by remember { mutableStateOf(RedPacketDraft.read(sp)) }
-    var notifySoundUri by remember { mutableStateOf(sp.getString(RedPacketSettings.KEY_NOTIFY_SOUND_URI, "") ?: "") }
+    var notifySoundUri by remember { mutableStateOf(sp.getString(PacketPreferences.KEY_NOTIFY_SOUND_URI, "") ?: "") }
     var notifySoundMode by remember {
         mutableStateOf(sp.getInt(
-            RedPacketSettings.KEY_NOTIFY_SOUND_MODE,
-            RedPacketSettings.NOTIFY_SOUND_MODE_SYSTEM
+            PacketPreferences.KEY_NOTIFY_SOUND_MODE,
+            PacketPreferences.NOTIFY_SOUND_MODE_SYSTEM
         ))
     }
     val compatibilityTemplate = templates.firstOrNull { it.id == defaultTemplateId }
     val effectiveDefault = h.Hchat.hooks.items.payment.core.RedPacketRuleResolver.defaultRule(
-        RedPacketSettings(context.classLoader, context), templates
+        PacketPreferences(context.classLoader, context), templates
     )
     val delayFallback = ScopedDelayDraft(-1, effectiveDefault.delayMs.toString(), effectiveDefault.randomMinMs.toString(), effectiveDefault.randomMaxMs.toString(), effectiveDefault.delayMode)
     var privateDelay by remember { mutableStateOf(scopedDelayDraft(sp.getString(RedPacketDefaultDelay.PRIVATE_KEY, "").orEmpty(), delayFallback)) }
@@ -209,7 +210,7 @@ private fun RedPacketEditor(
                             ?: ""
                         if (persistRules(nextTemplates = next, nextDefaultTemplateId = nextDefault)) {
                             val updatedDefault = h.Hchat.hooks.items.payment.core.RedPacketRuleResolver.defaultRule(
-                                RedPacketSettings(context.classLoader, context), next
+                                PacketPreferences(context.classLoader, context), next
                             )
                             val fallback = ScopedDelayDraft(-1, updatedDefault.delayMs.toString(),
                                 updatedDefault.randomMinMs.toString(), updatedDefault.randomMaxMs.toString(), updatedDefault.delayMode)
@@ -394,7 +395,7 @@ private fun RedPacketEditor(
                                 )
                             }
                             PacketDetail.Replies -> SettingsReset("将恢复祝福语和时间格式，保留回复步骤与开关。") {
-                                draft = draft.copy(wishText = "谢谢老板", timeFormat = RedPacketSettings.DEFAULT_TIME_FORMAT)
+                                draft = draft.copy(wishText = "谢谢老板", timeFormat = PacketPreferences.DEFAULT_TIME_FORMAT)
                             }
                             else -> null
                         },
@@ -437,19 +438,19 @@ private fun RedPacketEditor(
                                     RedPacketSwitch.request(context, it)
                                 }
                                 SettingsDivider()
-                                InstantPacketSwitch(sp, RedPacketSettings.KEY_BLOCK_NEW_GROUP_ENABLE, "新群保护", "新进群明确关闭领取，恢复默认需手动选择", false)
+                                InstantPacketSwitch(sp, PacketPreferences.KEY_BLOCK_NEW_GROUP_ENABLE, "新群保护", "新进群明确关闭领取，恢复默认需手动选择", false)
                                 SettingsDivider()
-                                InstantPacketSwitch(sp, RedPacketSettings.KEY_AUTO_CLOSE, "自动关闭页面", "抢完或失败后自动收起红包页", false)
+                                InstantPacketSwitch(sp, PacketPreferences.KEY_AUTO_CLOSE, "自动关闭页面", "抢完或失败后自动收起红包页", false)
                             }
                         }
                         item { SettingsSectionTitle(text = "默认抢包设置") }
                         item {
                             PacketSection {
                                 if (compatibilityTemplate == null) {
-                                    InstantPacketChoice(sp, RedPacketSettings.KEY_GRAB_MODE, "抢包方式",
-                                        optionItems("打开红包页面" to 0, "静默抢包（后台）" to 1), RedPacketSettings.DEFAULT_GRAB_MODE)
+                                    InstantPacketChoice(sp, PacketPreferences.KEY_GRAB_MODE, "抢包方式",
+                                        optionItems("打开红包页面" to 0, "静默抢包（后台）" to 1), PacketPreferences.DEFAULT_GRAB_MODE)
                                     SettingsDivider()
-                                    InstantPacketSwitch(sp, RedPacketSettings.KEY_SKIP_SELF, "跳过自己的红包", "不会抢自己发出的红包", false)
+                                    InstantPacketSwitch(sp, PacketPreferences.KEY_SKIP_SELF, "跳过自己的红包", "不会抢自己发出的红包", false)
                                 } else {
                                     SettingsEntry("默认策略配置", "单独保存，原个性化规则不变") {
                                         val original = compatibilityTemplate
@@ -563,7 +564,7 @@ private fun RedPacketEditor(
                                 SettingsDivider()
                                 SettingsInputField("祝福语内容", "抢到红包后发送的文字", draft.wishText) { draft = draft.copy(wishText = it) }
                                 SettingsDivider()
-                                InstantPacketSwitch(sp, RedPacketSettings.KEY_WISH_RANDOM, "随机祝福语", "从模板中随机选择", false)
+                                InstantPacketSwitch(sp, PacketPreferences.KEY_WISH_RANDOM, "随机祝福语", "从模板中随机选择", false)
                             }
                         }
                     }
@@ -630,10 +631,10 @@ private fun RedPacketEditor(
                                 SettingsDivider()
                                 PacketChoice(
                                     title = "铃声模式",
-                                    summary = if (notifySoundMode == RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM) "从文件选择铃声" else "选择系统铃声",
+                                    summary = if (notifySoundMode == PacketPreferences.NOTIFY_SOUND_MODE_CUSTOM) "从文件选择铃声" else "选择系统铃声",
                                     options = optionItems(
-                                        "选择系统铃声" to RedPacketSettings.NOTIFY_SOUND_MODE_SYSTEM,
-                                        "从文件选择铃声" to RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM
+                                        "选择系统铃声" to PacketPreferences.NOTIFY_SOUND_MODE_SYSTEM,
+                                        "从文件选择铃声" to PacketPreferences.NOTIFY_SOUND_MODE_CUSTOM
                                     ),
                                     currentValue = notifySoundMode,
                                     onValueChanged = { mode ->
@@ -643,14 +644,14 @@ private fun RedPacketEditor(
                                         } else {
                                             val onPicked: (String) -> Unit = { uri ->
                                                 if (uri.isNotBlank()) {
-                                                    val storedUri = if (mode == RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM) {
+                                                    val storedUri = if (mode == PacketPreferences.NOTIFY_SOUND_MODE_CUSTOM) {
                                                         CustomNotificationRuntime.freezeRingtoneUri(context, uri)
                                                     } else {
                                                         uri
                                                     }
                                                     val saved = sp.edit()
-                                                        .putInt(RedPacketSettings.KEY_NOTIFY_SOUND_MODE, mode)
-                                                        .putString(RedPacketSettings.KEY_NOTIFY_SOUND_URI, storedUri)
+                                                        .putInt(PacketPreferences.KEY_NOTIFY_SOUND_MODE, mode)
+                                                        .putString(PacketPreferences.KEY_NOTIFY_SOUND_URI, storedUri)
                                                         .commit()
                                                     if (saved) {
                                                         notifySoundMode = mode
@@ -658,7 +659,7 @@ private fun RedPacketEditor(
                                                     } else Toast.makeText(context, "铃声保存失败", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
-                                            if (mode == RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM) {
+                                            if (mode == PacketPreferences.NOTIFY_SOUND_MODE_CUSTOM) {
                                                 RingtonePickerBridge.launchFile(activity, onPicked)
                                             } else {
                                                 RingtonePickerBridge.launchSystem(activity, notifySoundUri, onPicked)
@@ -670,7 +671,7 @@ private fun RedPacketEditor(
                                 InfoRow("当前铃声", ringtoneDisplayName(context, notifySoundUri, notifySoundMode))
                             }
                             SettingsDivider()
-                            InstantPacketSwitch(sp, RedPacketSettings.KEY_NOTIFY_VIBRATE_ENABLE, "通知震动", "开启后触发通知震动", false)
+                            InstantPacketSwitch(sp, PacketPreferences.KEY_NOTIFY_VIBRATE_ENABLE, "通知震动", "开启后触发通知震动", false)
                             SettingsDivider()
                             SettingsSwitch(draft.announceEnabled, "抢到红包播报", "抢到后用系统语音播报") {
                                 draft = draft.copy(announceEnabled = it)
@@ -720,9 +721,9 @@ private fun RedPacketEditor(
                     item { SettingsSectionTitle(text = "假红包兼容") }
                     item {
                         PacketSection {
-                            InstantPacketSwitch(sp, RedPacketSettings.KEY_FAKE_PACKET_ENABLE, "开启假红包", "发送假红包时修正请求和响应", false)
+                            InstantPacketSwitch(sp, PacketPreferences.KEY_FAKE_PACKET_ENABLE, "开启假红包", "发送假红包时修正请求和响应", false)
                             SettingsDivider()
-                            InstantPacketSwitch(sp, RedPacketSettings.KEY_FAKE_PACKET_RECEIVE_ENABLE, "领取假红包", "收到异常群 ID 红包时尝试修正", false)
+                            InstantPacketSwitch(sp, PacketPreferences.KEY_FAKE_PACKET_RECEIVE_ENABLE, "领取假红包", "收到异常群 ID 红包时尝试修正", false)
                         }
                     }
                     }

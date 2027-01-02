@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.binext.weavex.ui.content.*
 import h.Hchat.hooks.items.customnotify.CustomNotificationRuntime
 import h.Hchat.hooks.items.payment.core.*
+import h.Hchat.hooks.items.payment.core.RedPacketSettings as PacketPreferences
 import h.Hchat.preferences.HchatStorage
 import h.Hchat.ui.miuix.*
 import java.util.Locale
@@ -203,7 +204,7 @@ internal fun RedPacketTemplatePage(
     onSave: (RedPacketRuleTemplate) -> Unit,
     onDelete: () -> Unit
 ) {
-    val sp = remember { HchatStorage.preferences(context, RedPacketSettings.PREFS_NAME) }
+    val sp = remember { HchatStorage.preferences(context, PacketPreferences.PREFS_NAME) }
     var inheritFields by remember(request) { mutableStateOf(request.template.inheritFields) }
     var name by remember(request) { mutableStateOf(request.template.name) }
     var enabled by remember(request) { mutableStateOf(request.template.enabled) }
@@ -242,7 +243,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifySystemEnabled
             } else {
-                sp.getBoolean(RedPacketSettings.KEY_NOTIFY_SYSTEM_ENABLE, false)
+                sp.getBoolean(PacketPreferences.KEY_NOTIFY_SYSTEM_ENABLE, false)
             }
         )
     }
@@ -251,7 +252,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifyToastEnabled
             } else {
-                sp.getBoolean(RedPacketSettings.KEY_NOTIFY_TOAST_ENABLE, false)
+                sp.getBoolean(PacketPreferences.KEY_NOTIFY_TOAST_ENABLE, false)
             }
         )
     }
@@ -260,7 +261,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifySoundEnabled
             } else {
-                sp.getBoolean(RedPacketSettings.KEY_NOTIFY_SOUND_ENABLE, false)
+                sp.getBoolean(PacketPreferences.KEY_NOTIFY_SOUND_ENABLE, false)
             }
         )
     }
@@ -269,7 +270,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifySoundMode
             } else {
-                sp.getInt(RedPacketSettings.KEY_NOTIFY_SOUND_MODE, RedPacketSettings.NOTIFY_SOUND_MODE_SYSTEM)
+                sp.getInt(PacketPreferences.KEY_NOTIFY_SOUND_MODE, PacketPreferences.NOTIFY_SOUND_MODE_SYSTEM)
             }
         )
     }
@@ -278,7 +279,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifyVibrateEnabled
             } else {
-                sp.getBoolean(RedPacketSettings.KEY_NOTIFY_VIBRATE_ENABLE, false)
+                sp.getBoolean(PacketPreferences.KEY_NOTIFY_VIBRATE_ENABLE, false)
             }
         )
     }
@@ -287,7 +288,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifySoundUri
             } else {
-                sp.getString(RedPacketSettings.KEY_NOTIFY_SOUND_URI, "") ?: ""
+                sp.getString(PacketPreferences.KEY_NOTIFY_SOUND_URI, "") ?: ""
             }
         )
     }
@@ -296,7 +297,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifyText
             } else {
-                sp.getString(RedPacketSettings.KEY_NOTIFY_TEXT, "抢到红包 {amount} 元") ?: "抢到红包 {amount} 元"
+                sp.getString(PacketPreferences.KEY_NOTIFY_TEXT, "抢到红包 {amount} 元") ?: "抢到红包 {amount} 元"
             }
         )
     }
@@ -306,8 +307,8 @@ internal fun RedPacketTemplatePage(
                 request.template.notifyToastText
             } else {
                 sp.getString(
-                    RedPacketSettings.KEY_NOTIFY_TOAST_TEXT,
-                    sp.getString(RedPacketSettings.KEY_NOTIFY_TEXT, "抢到红包 {amount} 元") ?: "抢到红包 {amount} 元"
+                    PacketPreferences.KEY_NOTIFY_TOAST_TEXT,
+                    sp.getString(PacketPreferences.KEY_NOTIFY_TEXT, "抢到红包 {amount} 元") ?: "抢到红包 {amount} 元"
                 ) ?: "抢到红包 {amount} 元"
             }
         )
@@ -317,7 +318,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifyFailedSystemEnabled
             } else {
-                sp.getBoolean(RedPacketSettings.KEY_NOTIFY_FAILED_SYSTEM_ENABLE, false)
+                sp.getBoolean(PacketPreferences.KEY_NOTIFY_FAILED_SYSTEM_ENABLE, false)
             }
         )
     }
@@ -326,7 +327,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifyFailedToastEnabled
             } else {
-                sp.getBoolean(RedPacketSettings.KEY_NOTIFY_FAILED_TOAST_ENABLE, false)
+                sp.getBoolean(PacketPreferences.KEY_NOTIFY_FAILED_TOAST_ENABLE, false)
             }
         )
     }
@@ -335,7 +336,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.notifyFailedText
             } else {
-                sp.getString(RedPacketSettings.KEY_NOTIFY_FAILED_TEXT, "未抢到红包") ?: "未抢到红包"
+                sp.getString(PacketPreferences.KEY_NOTIFY_FAILED_TEXT, "未抢到红包") ?: "未抢到红包"
             }
         )
     }
@@ -345,8 +346,8 @@ internal fun RedPacketTemplatePage(
                 request.template.notifyFailedToastText
             } else {
                 sp.getString(
-                    RedPacketSettings.KEY_NOTIFY_FAILED_TOAST_TEXT,
-                    sp.getString(RedPacketSettings.KEY_NOTIFY_FAILED_TEXT, "未抢到红包") ?: "未抢到红包"
+                    PacketPreferences.KEY_NOTIFY_FAILED_TOAST_TEXT,
+                    sp.getString(PacketPreferences.KEY_NOTIFY_FAILED_TEXT, "未抢到红包") ?: "未抢到红包"
                 ) ?: "未抢到红包"
             }
         )
@@ -356,7 +357,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.announceEnabled
             } else {
-                sp.getBoolean(RedPacketSettings.KEY_ANNOUNCE_ENABLE, false)
+                sp.getBoolean(PacketPreferences.KEY_ANNOUNCE_ENABLE, false)
             }
         )
     }
@@ -365,7 +366,7 @@ internal fun RedPacketTemplatePage(
             if (request.template.notificationConfigured) {
                 request.template.announceText
             } else {
-                sp.getString(RedPacketSettings.KEY_ANNOUNCE_TEXT, "抢到红包 {amount} 元") ?: "抢到红包 {amount} 元"
+                sp.getString(PacketPreferences.KEY_ANNOUNCE_TEXT, "抢到红包 {amount} 元") ?: "抢到红包 {amount} 元"
             }
         )
     }
@@ -685,10 +686,10 @@ internal fun RedPacketTemplatePage(
                         SettingsDivider()
                         PacketChoice(
                             title = "铃声模式",
-                            summary = if (notifySoundMode == RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM) "从文件选择铃声" else "选择系统铃声",
+                            summary = if (notifySoundMode == PacketPreferences.NOTIFY_SOUND_MODE_CUSTOM) "从文件选择铃声" else "选择系统铃声",
                             options = optionItems(
-                                "选择系统铃声" to RedPacketSettings.NOTIFY_SOUND_MODE_SYSTEM,
-                                "从文件选择铃声" to RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM
+                                "选择系统铃声" to PacketPreferences.NOTIFY_SOUND_MODE_SYSTEM,
+                                "从文件选择铃声" to PacketPreferences.NOTIFY_SOUND_MODE_CUSTOM
                             ),
                             currentValue = notifySoundMode,
                             onValueChanged = {
@@ -704,14 +705,14 @@ internal fun RedPacketTemplatePage(
                             } else {
                                 val onPicked: (String) -> Unit = { uri ->
                                     if (uri.isNotBlank()) {
-                                        notifySoundUri = if (notifySoundMode == RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM) {
+                                        notifySoundUri = if (notifySoundMode == PacketPreferences.NOTIFY_SOUND_MODE_CUSTOM) {
                                             CustomNotificationRuntime.freezeRingtoneUri(context, uri)
                                         } else {
                                             uri
                                         }
                                     }
                                 }
-                                if (notifySoundMode == RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM) {
+                                if (notifySoundMode == PacketPreferences.NOTIFY_SOUND_MODE_CUSTOM) {
                                     RingtonePickerBridge.launchFile(activity, onPicked)
                                 } else {
                                     RingtonePickerBridge.launchSystem(activity, notifySoundUri, onPicked)
