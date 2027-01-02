@@ -36,13 +36,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.binext.weavex.ui.content.OutlinedTextField
+import com.binext.weavex.ui.content.WeColorField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -633,37 +632,6 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
     }
 
     @Composable
-    private fun ColorField(
-        label: String,
-        value: String,
-        onValueChange: (String) -> Unit,
-        modifier: Modifier = Modifier,
-    ) {
-        val parsedColor = remember(value) {
-            value.takeIf { it.isNotBlank() }?.let { runCatching { it.toColorInt() }.getOrNull() }
-        }
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(label) },
-            singleLine = true,
-            isError = value.isNotBlank() && parsedColor == null,
-            trailingIcon = parsedColor?.let { color ->
-                {
-                    Box(
-                        Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .background(ComposeColor(color))
-                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                    )
-                }
-            },
-            modifier = modifier,
-        )
-    }
-
-    @Composable
     private fun BubbleEditor(
         form: BubbleForm,
         onFormChange: (BubbleForm) -> Unit,
@@ -679,13 +647,13 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ColorField(
+            WeColorField(
                 label = "亮色模式",
                 value = form.foregroundLight,
                 onValueChange = { onFormChange(form.copy(foregroundLight = it)) },
                 modifier = Modifier.weight(1f),
             )
-            ColorField(
+            WeColorField(
                 label = "暗色模式",
                 value = form.foregroundDark,
                 onValueChange = { onFormChange(form.copy(foregroundDark = it)) },
@@ -702,13 +670,13 @@ object CustomMessageBubbles : ClickableFeature(), WeChatMessageViewApi.ICreateVi
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ColorField(
+            WeColorField(
                 label = "亮色模式",
                 value = form.backgroundLight,
                 onValueChange = { onFormChange(form.copy(backgroundLight = it)) },
                 modifier = Modifier.weight(1f),
             )
-            ColorField(
+            WeColorField(
                 label = "暗色模式",
                 value = form.backgroundDark,
                 onValueChange = { onFormChange(form.copy(backgroundDark = it)) },

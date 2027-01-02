@@ -17,4 +17,4 @@
 
 默认模板为 `$time | $type`。点击占位符可以插入时间 `$time`、相对时间 `$relativeTime`、消息类型 `$type`、本地 ID `$msgId`、服务端 ID `$msgSvrId` 或提及信息 `$mentionedUsers`。格式预览使用示例数据。
 
-模板使用 `$time` 时，填写可用的时间格式，例如 `yyyy/MM/dd HH:mm:ss` 或 `HH:mm`。字号为正整数，默认 11 sp。浅色和深色模式可分别设置颜色，支持 `gray`、`#RRGGBB` 和 `#AARRGGBB`，也可以点色块选色。
+模板使用 `$time` 时，填写可用的时间格式，例如 `yyyy/MM/dd HH:mm:ss` 或 `HH:mm`。字号为正整数，默认 11 sp。浅色和深色模式可分别设置颜色，可输入 `#RRGGBB` 或 `#AARRGGBB`，也可以点色块选色。旧颜色名称仍可读取，默认灰色显示为 `#FF888888`。

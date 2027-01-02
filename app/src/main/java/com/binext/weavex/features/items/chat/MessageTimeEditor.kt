@@ -164,7 +164,7 @@ internal fun MessageTimeEditor(
 @Composable
 private fun ColorError(mode: String) {
     Text(
-        "${mode}模式颜色无效，请输入 gray、#RRGGBB 或 #AARRGGBB",
+        "${mode}模式颜色无效，请输入 #RRGGBB 或 #AARRGGBB",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error,
     )

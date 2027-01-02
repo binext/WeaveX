@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -54,7 +55,7 @@ import androidx.compose.ui.graphics.Color as ComposeColor
  * swatch that opens [WeColorPickerDialog] when tapped.
  *
  * Accepts anything [toColorInt] understands (`#RRGGBB`, `#AARRGGBB`, `black`, `gray`, …) so existing
- * stored values keep working; picking a color always writes back uppercase `#AARRGGBB`.
+ * stored values keep working. Display named colors as ARGB without writing back on open.
  */
 @Composable
 fun WeColorField(
@@ -69,10 +70,19 @@ fun WeColorField(
         value.takeIf { it.isNotBlank() }?.let { runCatching { it.toColorInt() }.getOrNull() }
     }
 
+    // 旧色名只在展示时转换。编辑时保留半成品和光标，失焦后再统一显示。
+    var typedValue by remember { mutableStateOf<String?>(null) }
+    val displayValue = remember(value, parsedColor, typedValue) {
+        if (typedValue == value || parsedColor == null || value.startsWith("#")) value
+        else formatArgbHex(parsedColor)
+    }
     OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
+        value = displayValue,
+        onValueChange = {
+            typedValue = it
+            onValueChange(it)
+        },
+        modifier = modifier.onFocusChanged { if (!it.isFocused) typedValue = null },
         enabled = enabled,
         label = { Text(label) },
         singleLine = true,
