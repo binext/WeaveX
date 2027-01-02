@@ -3010,53 +3010,52 @@ internal fun FavoritePickerPage(
             )
         }
     ) {
-        ) {
-            item {
+        item {
+            SettingsCard {
+                InputRow("搜索", "标题 / 来源 / 标签", query) { query = it }
+                FavoritePickerFilterRow(selected = filter, onSelected = { filter = it })
+            }
+        }
+        item {
+            PickerSectionHeader(
+                text = if (backgroundLoading) {
+                    "${filter.label}收藏 · ${visible.size} 项 · 后台加载中（${favorites.size}）"
+                } else {
+                    "${filter.label}收藏 · ${visible.size} / ${favorites.size} 项"
+                }
+            )
+        }
+        when {
+            loading -> item { SettingsCard { EmptyText("正在载入收藏...") } }
+            error.isNotEmpty() -> item { SettingsCard { EmptyText(error) } }
+            visible.isEmpty() && !backgroundLoading -> item {
                 SettingsCard {
-                    InputRow("搜索", "标题 / 来源 / 标签", query) { query = it }
-                    FavoritePickerFilterRow(selected = filter, onSelected = { filter = it })
+                    EmptyText(if (query.isBlank()) "没有可选收藏" else "没有匹配收藏")
                 }
             }
-            item {
-                PickerSectionHeader(
-                    text = if (backgroundLoading) {
-                        "${filter.label}收藏 · ${visible.size} 项 · 后台加载中（${favorites.size}）"
-                    } else {
-                        "${filter.label}收藏 · ${visible.size} / ${favorites.size} 项"
-                    }
-                )
-            }
-            when {
-                loading -> item { SettingsCard { EmptyText("正在载入收藏...") } }
-                error.isNotEmpty() -> item { SettingsCard { EmptyText(error) } }
-                visible.isEmpty() && !backgroundLoading -> item {
-                    SettingsCard {
-                        EmptyText(if (query.isBlank()) "没有可选收藏" else "没有匹配收藏")
-                    }
-                }
-                visible.isEmpty() -> item { SettingsCard { EmptyText("正在后台查找收藏...") } }
-                else -> visible.forEach { favorite ->
-                    item {
-                        val id = favorite.localId.toString()
-                        FavoriteListCard(
-                            item = favorite,
-                            selected = selectedIds.contains(id),
-                            multiSelect = request.multiSelect,
-                            onPreview = { path -> preview = FavoriteMediaPreview(favorite, path) },
-                            onClick = {
-                                selectedIds = if (request.multiSelect) {
-                                    if (selectedIds.contains(id)) selectedIds - id else selectedIds + id
-                                } else {
-                                    setOf(id)
-                                }
+            visible.isEmpty() -> item { SettingsCard { EmptyText("正在后台查找收藏...") } }
+            else -> visible.forEach { favorite ->
+                item {
+                    val id = favorite.localId.toString()
+                    FavoriteListCard(
+                        item = favorite,
+                        selected = selectedIds.contains(id),
+                        multiSelect = request.multiSelect,
+                        onPreview = { path -> preview = FavoriteMediaPreview(favorite, path) },
+                        onClick = {
+                            selectedIds = if (request.multiSelect) {
+                                if (selectedIds.contains(id)) selectedIds - id else selectedIds + id
+                            } else {
+                                setOf(id)
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
-            if (backgroundLoading && visible.isNotEmpty()) {
-                item { SettingsCard { EmptyText("正在后台加载更多收藏...") } }
-            }
+        }
+        if (backgroundLoading && visible.isNotEmpty()) {
+            item { SettingsCard { EmptyText("正在后台加载更多收藏...") } }
+        }
     }
     preview?.let { media ->
         FavoriteMediaPreviewDialog(media = media, onClose = { preview = null })
