@@ -1,17 +1,23 @@
 # 第八批 8B · 群成员变动提醒
 
-2027-01-02 · 基线为 [dev.88 源码](https://github.com/binext/WeaveX/commit/dc3f2a11e4325bd60bedb85eb03b5e6e5a289db2)。[8A](phase8a-plan.md) 的两个表单已完成初测。这里保留多层全屏导航，分步统一内容区和操作反馈。下文区分现状、拟改动与验收目标。
+2027-01-02 · 基线为 [dev.88 源码](https://github.com/binext/WeaveX/commit/dc3f2a11e4325bd60bedb85eb03b5e6e5a289db2)。[8A](phase8a-plan.md) 的两个表单已完成初测。已按确认方案撤下独立全屏导航，改用同一设置弹窗。专项分支待真机验收。
 
-## 当前代码核对
+## 改造前核对
 
 - [功能入口](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupMemberChangeEntry.kt) 已去掉独立开关。[分类列表](../../app/src/main/java/com/binext/weavex/activity/settings/FeaturesPager.kt) 用 GroupNoticeState 展示退群、邀请详情、群内真实回复三种状态。读取失败有独立提示。沿用第七批结果。
 - [群聊管理](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupChatManage.kt) 的总配置与单群入口会改本地提醒。退群与邀请详情共用范围，从全部群切为指定群会同时影响两者。保留已有的共享范围提示，后续核对单群入口是否需补充影响说明。不把本地范围复制到回复监听群。
-- [当前编辑页](../../app/src/main/java/h/Hchat/ui/miuix/MiuixSettingsPageSections.kt) 的 GroupLeaveMonitorMiuixPage 已分为本地系统消息和群内自动回复。主页面保存写 41 项，其中监听群在选择器返回时也会立即写入。直接返回主页面不能撤销该次选择。模板、绑定、单群配置和删除操作也有各自的写入点。
+- [原编辑页](https://github.com/binext/WeaveX/blob/dc3f2a11e4325bd60bedb85eb03b5e6e5a289db2/app/src/main/java/h/Hchat/ui/miuix/MiuixSettingsPageSections.kt#L6428) 的 GroupLeaveMonitorMiuixPage 已分为本地系统消息和群内自动回复。主页面保存写 41 项，其中监听群在选择器返回时也会立即写入。直接返回主页面不能撤销该次选择。模板、绑定、单群配置和删除操作也有各自的写入点。
 - [运行逻辑](../../app/src/main/java/h/Hchat/hooks/items/groupleave/GroupLeaveMonitorRuntime.kt) 的 handleMemberReply 先检查真实回复开关和群是否在监听名单，再按模板或默认事件配置判断。绑定到已禁用模板的群不会自动沿用默认回复。删除模板解除绑定后可能重新采用默认规则。空监听名单不代表全部群。
 
-## 第一步建议
+## 实施结果
 
-继续使用现有全屏宿主、导航栈、选群器和固定底栏。沿用 WeaveX 的 SettingsSurfaces、分组卡片、整行开关与公共颜色输入。标题和次级说明使用不同的字号和颜色，相关说明只出现一次。8A 的滚动提示绑定弹窗正文，全屏列表暂不套用。
+[设置入口与主草稿](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeEditor.kt) 使用 showSettingsDialog。主表、提醒样式、默认回复、发送参数、监听群管理、模板列表、批量绑定、模板和单群编辑复用 [SettingsListPanel](../../app/src/main/java/com/binext/weavex/ui/content/SettingsListPanel.kt)。沿用 8A 的标题、分组、输入框、操作栏、双层箭头与渐隐，列表按内容收缩。删除旧全屏页面及转场。弹窗逐级返回，主表草稿和各层列表位置由上层持有。
+
+- [规则和模板](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeRules.kt) 的监听群与批量绑定按可见条目绘制。模板删除提示受影响的绑定数，单群删除增加确认。
+- [输入与占位符](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeFields.kt) 使用统一输入框和下拉菜单。链接颜色使用 WeColorField。保留 [媒体类型与顺序](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeMedia.kt)、文件选择桥、示例预览和原始变量。
+- [群聊与收藏选择器](../../app/src/main/java/h/Hchat/ui/miuix/RulePickerPanel.kt) 在弹窗内共用选择、筛选与搜索逻辑。其他入口继续使用原容器。确认框、颜色选择、媒体预览和系统文件选择器仍按各自交互打开。
+- [保存逻辑](../../app/src/main/java/com/binext/weavex/features/items/contacts/GroupNoticeDraft.kt) 对比 40 个主表字段，校验改动值并回读。发现同字段冲突时提示重新核对。主表不再重复提交监听群。名单兼容逗号和竖线，选群时保留尚未加载出的旧 ID。多键写入没有事务回滚保证。
+- 继续复用已有引擎注册、存储、选择器和媒体接口。未修改监控、消息发送、备份键和特性 ID。第七批分类入口的真实状态摘要保留。
 
 | 页面 | 操作与反馈 | 生效时机 |
 |---|---|---|
@@ -21,13 +27,13 @@
 | 选择监听群 | 选择变化时列出新增、移除和结果数量，明确立即生效。确认前不写，取消保持原名单。仅取消监听与删除群配置区分处理 | 单独确认，主页面不重复写入 |
 | 模板、单群配置和批量绑定 | 保留各自保存入口，提示独立生效。已保存的内容不受主页面返回影响 | 子页面独立提交 |
 
-主页面只提交变更字段。保存前比对进入时的值与当前存储，避免覆盖群聊管理等入口的新值。冲突或保存失败时保留草稿，提示重新核对。保存后更新基准。仅有已独立保存的变更时，退出不要误报草稿未保存。
+单群绑定和方式选项沿用即时写入，取消主表不会回退。具体见[使用说明](../../docs/features/contacts/group-chat-manage.md)。
 
-## 后续步骤
+## 检查结果
 
-1. 核对单群覆盖、模板删除影响的绑定数、批量绑定、默认事件与已禁用模板的区别。按实际生效来源显示状态，保留图片、语音、表情、视频、文件、收藏及顺序和延迟。
-2. 核对群聊管理总配置和单群入口的共享范围与文案，检查各入口返回后刷新。保留原键、默认值、备份路径和协议。分开提交页面与存储调整，不同步改动自动抢红包。
-3. 验收通过后再按相同组件和保存反馈评审 8C，自动抢红包的即时总开关需单独处理。
+- 使用 JDK 21、缓存依赖和当前功能基类进行 Kotlin 与 Compose 局部编译。范围含弹窗、编辑页、规则、公共组件以及从共用文件取出的两个选择器函数。未完整编译原有大型宿主文件，未构建 APK。
+- JVM 隔离偏好样例检查 13 项，覆盖未改动不写、旧名单、单独保存、外部冲突、颜色、延迟以及模拟写入失败。未操作真实群或发送消息。
+- 静态对照原主页面 41 个写入键，确认 40 个草稿字段和独立监听群名单全部对应，原全屏路由无引用。功能声明快照 324 项，退役资产源码扫描通过。真机复测后再推进 [8C 自动抢红包](phase8c-plan.md)。
 
 ## 验收与回退
 
