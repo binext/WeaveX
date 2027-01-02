@@ -378,6 +378,10 @@ import h.Hchat.hooks.items.payment.core.RedPacketRuleConfig
 import h.Hchat.hooks.items.payment.core.RedPacketRuleTemplate
 import h.Hchat.hooks.items.payment.core.RedPacketSettings
 import com.binext.weavex.features.items.payment.RedPacketSwitch
+import com.binext.weavex.features.items.payment.RedPacketDraft
+import com.binext.weavex.features.items.payment.RedPacketDraftStore
+import com.binext.weavex.features.items.payment.ScopedDelayDraft
+import com.binext.weavex.features.items.payment.scopedDelayDraft
 import com.binext.weavex.preferences.observePreferences
 import h.Hchat.hooks.items.payment.fakebalance.FakeWalletBalanceFeature
 import h.Hchat.hooks.items.payment.fakebalance.FakeWalletBalanceSettings
@@ -9311,25 +9315,6 @@ internal fun FakeScanCameraMiuixPage(
     }
 }
 
-private data class ScopedDelayDraft(
-    val mode: Int = -1,
-    val fixed: String = "0",
-    val min: String = "0",
-    val max: String = "0",
-    val inheritedMode: Int = 0
-) {
-    fun encode() = when (mode) {
-        RedPacketRuleConfig.DELAY_CUSTOM -> "$mode,$fixed,0,0"
-        RedPacketRuleConfig.DELAY_RANDOM -> "$mode,0,$min,$max"
-        else -> "$mode,0,0,0"
-    }
-    fun valid() = mode == -1 || RedPacketDefaultDelay.parse(encode()) != null
-}
-
-private fun scopedDelayDraft(raw: String, fallback: ScopedDelayDraft): ScopedDelayDraft {
-    val stored = RedPacketDefaultDelay.parse(raw) ?: return fallback.copy(mode = -1)
-    return ScopedDelayDraft(stored.mode, stored.fixed.toString(), stored.min.toString(), stored.max.toString())
-}
 
 @Composable
 private fun ScopedDelayRows(title: String, draft: ScopedDelayDraft, update: (ScopedDelayDraft) -> Unit) {
@@ -9376,48 +9361,7 @@ internal fun RedPacketMiuixPage(
     var defaultTemplateId by remember {
         mutableStateOf(sp.getString(RedPacketRuleConfig.KEY_DEFAULT_TEMPLATE_ID, "") ?: "")
     }
-    var keywords by remember { mutableStateOf(sp.getString(RedPacketSettings.KEY_KEYWORDS, "") ?: "") }
-    var keywordMode by remember { mutableStateOf(sp.getInt(RedPacketSettings.KEY_KW_MODE, 0)) }
-    var whitelist by remember { mutableStateOf(sp.getString(RedPacketSettings.KEY_WHITELIST, "") ?: "") }
-    var blacklist by remember { mutableStateOf(sp.getString(RedPacketSettings.KEY_BLACKLIST, "") ?: "") }
-    var listMode by remember { mutableStateOf(sp.getInt(RedPacketSettings.KEY_MODE, 0)) }
-    var wishText by remember { mutableStateOf(sp.getString(RedPacketSettings.KEY_WISH_TEXT, "谢谢老板") ?: "谢谢老板") }
-    var privateReplySteps by remember { mutableStateOf(loadGlobalRedPacketReplySteps(sp)) }
-    var groupReplySteps by remember { mutableStateOf(loadGlobalGroupRedPacketReplySteps(sp)) }
-    var notifyText by remember { mutableStateOf(sp.getString(RedPacketSettings.KEY_NOTIFY_TEXT, "抢到红包 {amount} 元") ?: "") }
-    var notifyToastText by remember {
-        mutableStateOf(
-            sp.getString(
-                RedPacketSettings.KEY_NOTIFY_TOAST_TEXT,
-                sp.getString(RedPacketSettings.KEY_NOTIFY_TEXT, "抢到红包 {amount} 元") ?: "抢到红包 {amount} 元"
-            ) ?: ""
-        )
-    }
-    var failText by remember { mutableStateOf(sp.getString(RedPacketSettings.KEY_NOTIFY_FAILED_TEXT, "未抢到红包") ?: "") }
-    var failToastText by remember {
-        mutableStateOf(
-            sp.getString(
-                RedPacketSettings.KEY_NOTIFY_FAILED_TOAST_TEXT,
-                sp.getString(RedPacketSettings.KEY_NOTIFY_FAILED_TEXT, "未抢到红包") ?: "未抢到红包"
-            ) ?: ""
-        )
-    }
-    var announceText by remember { mutableStateOf(sp.getString(RedPacketSettings.KEY_ANNOUNCE_TEXT, "抢到红包 {amount} 元") ?: "") }
-    var timeFormat by remember {
-        mutableStateOf(
-            PaymentTemplateTimeFormatter.normalizePattern(
-                sp.getString(RedPacketSettings.KEY_TIME_FORMAT, RedPacketSettings.DEFAULT_TIME_FORMAT)
-            )
-        )
-    }
-    var wishEnabled by remember { mutableStateOf(sp.getBoolean(RedPacketSettings.KEY_WISH_ENABLE, false)) }
-    var replyEnabled by remember { mutableStateOf(sp.getBoolean(RedPacketSettings.KEY_REPLY_ENABLE, false)) }
-    var notifySystemEnabled by remember { mutableStateOf(sp.getBoolean(RedPacketSettings.KEY_NOTIFY_SYSTEM_ENABLE, false)) }
-    var notifyToastEnabled by remember { mutableStateOf(sp.getBoolean(RedPacketSettings.KEY_NOTIFY_TOAST_ENABLE, false)) }
-    var notifySoundEnabled by remember { mutableStateOf(sp.getBoolean(RedPacketSettings.KEY_NOTIFY_SOUND_ENABLE, false)) }
-    var announceEnabled by remember { mutableStateOf(sp.getBoolean(RedPacketSettings.KEY_ANNOUNCE_ENABLE, false)) }
-    var notifyFailedSystemEnabled by remember { mutableStateOf(sp.getBoolean(RedPacketSettings.KEY_NOTIFY_FAILED_SYSTEM_ENABLE, false)) }
-    var notifyFailedToastEnabled by remember { mutableStateOf(sp.getBoolean(RedPacketSettings.KEY_NOTIFY_FAILED_TOAST_ENABLE, false)) }
+    var draft by remember { mutableStateOf(RedPacketDraft.read(sp)) }
     var notifySoundUri by remember { mutableStateOf(sp.getString(RedPacketSettings.KEY_NOTIFY_SOUND_URI, "") ?: "") }
     var notifySoundMode by remember {
         mutableStateOf(sp.getInt(
@@ -9432,6 +9376,7 @@ internal fun RedPacketMiuixPage(
     val delayFallback = ScopedDelayDraft(-1, effectiveDefault.delayMs.toString(), effectiveDefault.randomMinMs.toString(), effectiveDefault.randomMaxMs.toString(), effectiveDefault.delayMode)
     var privateDelay by remember { mutableStateOf(scopedDelayDraft(sp.getString(RedPacketDefaultDelay.PRIVATE_KEY, "").orEmpty(), delayFallback)) }
     var groupDelay by remember { mutableStateOf(scopedDelayDraft(sp.getString(RedPacketDefaultDelay.GROUP_KEY, "").orEmpty(), delayFallback)) }
+    val store = remember(sp) { RedPacketDraftStore(sp, draft.values(privateDelay, groupDelay)) }
     var picker by remember { mutableStateOf<ContactPickerRequest?>(null) }
     var bindingPicker by remember { mutableStateOf<MessageBlockContactPickerRequest?>(null) }
     var optionPicker by remember { mutableStateOf<OptionPickerRequest?>(null) }
@@ -9731,10 +9676,10 @@ internal fun RedPacketMiuixPage(
                 RedPacketReplyStepsPage(
                     context = context,
                     title = if (group) "群红包回复" else "私聊红包回复",
-                    initialSteps = if (group) groupReplySteps else privateReplySteps,
+                    initialSteps = if (group) draft.groupReplySteps else draft.privateReplySteps,
                     onBack = { editingReplyStepsForGroup = null },
                     onSave = { steps ->
-                        if (group) groupReplySteps = steps else privateReplySteps = steps
+                        if (group) draft = draft.copy(groupReplySteps = steps) else draft = draft.copy(privateReplySteps = steps)
                         editingReplyStepsForGroup = null
                         Toast.makeText(context, "回复步骤已更新", Toast.LENGTH_SHORT).show()
                     }
@@ -9753,63 +9698,13 @@ internal fun RedPacketMiuixPage(
                         Toast.makeText(context, "请检查私聊或群聊延迟范围", Toast.LENGTH_SHORT).show()
                         return@save
                     }
-                    if (!PaymentTemplateTimeFormatter.isValidPattern(timeFormat)) {
+                    if (!PaymentTemplateTimeFormatter.isValidPattern(draft.timeFormat)) {
                         Toast.makeText(context, "时间格式无效", Toast.LENGTH_SHORT).show()
                         return@save
                     }
-                    val normalizedTimeFormat = PaymentTemplateTimeFormatter.normalizePattern(timeFormat)
-                    val cleanPrivateReplySteps = cleanRedPacketReplySteps(privateReplySteps)
-                    val cleanGroupReplySteps = cleanRedPacketReplySteps(groupReplySteps)
-                    val firstReply = cleanPrivateReplySteps.firstOrNull()
-                    val firstReplyText = firstReply?.content.orEmpty()
-                    val firstReplyMode = firstReply?.mode ?: RedPacketRuleConfig.REPLY_OFF
-                    val firstReplyDelayMs = firstReply?.delayMs?.coerceAtLeast(0L) ?: 0L
-                    sp.edit()
-                        .putBoolean(RedPacketSettings.KEY_WISH_ENABLE, wishEnabled)
-                        .putBoolean(RedPacketSettings.KEY_REPLY_ENABLE, replyEnabled)
-                        .putBoolean(RedPacketSettings.KEY_NOTIFY_SYSTEM_ENABLE, notifySystemEnabled)
-                        .putBoolean(RedPacketSettings.KEY_NOTIFY_TOAST_ENABLE, notifyToastEnabled)
-                        .putBoolean(RedPacketSettings.KEY_NOTIFY_SOUND_ENABLE, notifySoundEnabled)
-                        .putBoolean(RedPacketSettings.KEY_ANNOUNCE_ENABLE, announceEnabled)
-                        .putBoolean(RedPacketSettings.KEY_NOTIFY_FAILED_SYSTEM_ENABLE, notifyFailedSystemEnabled)
-                        .putBoolean(RedPacketSettings.KEY_NOTIFY_FAILED_TOAST_ENABLE, notifyFailedToastEnabled)
-                        .putInt(RedPacketSettings.KEY_MODE, listMode)
-                        .putInt(RedPacketSettings.KEY_KW_MODE, keywordMode)
-                        .putString(RedPacketSettings.KEY_KEYWORDS, if (keywordMode == 0) "" else keywords)
-                        .putString(RedPacketSettings.KEY_WHITELIST, whitelist)
-                        .putString(RedPacketSettings.KEY_BLACKLIST, blacklist)
-                        .putString(RedPacketSettings.KEY_WISH_TEXT, wishText)
-                        .putInt(RedPacketSettings.KEY_REPLY_TYPE, firstReplyMode)
-                        .putString(RedPacketSettings.KEY_REPLY_TEMPLATES, if (redPacketReplyUsesText(firstReplyMode)) firstReplyText else "")
-                        .putString(RedPacketSettings.KEY_REPLY_TEXT, if (redPacketReplyUsesText(firstReplyMode)) firstTemplate(firstReplyText) else "")
-                        .putString(
-                            RedPacketSettings.KEY_REPLY_MEDIA_PATHS,
-                            if (firstReplyMode != RedPacketRuleConfig.REPLY_OFF && !redPacketReplyUsesText(firstReplyMode)) {
-                                firstReplyText.trim()
-                            } else {
-                                ""
-                            }
-                        )
-                        .putString(RedPacketSettings.KEY_REPLY_ITEMS, RedPacketRuleConfig.encodeReplySteps(cleanPrivateReplySteps))
-                        .putString(RedPacketSettings.KEY_REPLY_GROUP_ITEMS, RedPacketRuleConfig.encodeReplySteps(cleanGroupReplySteps))
-                        .putString(RedPacketSettings.KEY_NOTIFY_TEXT, notifyText)
-                        .putString(RedPacketSettings.KEY_NOTIFY_TOAST_TEXT, notifyToastText)
-                        .putString(RedPacketSettings.KEY_NOTIFY_FAILED_TEXT, failText)
-                        .putString(RedPacketSettings.KEY_NOTIFY_FAILED_TOAST_TEXT, failToastText)
-                        .putString(RedPacketSettings.KEY_ANNOUNCE_TEXT, announceText)
-                        .putString(RedPacketSettings.KEY_TIME_FORMAT, normalizedTimeFormat)
-                        .putString(RedPacketSettings.KEY_NOTIFY_SOUND_URI, notifySoundUri.trim())
-                        .putString(RedPacketDefaultDelay.PRIVATE_KEY, if (privateDelay.mode == -1) "" else privateDelay.encode())
-                        .putString(RedPacketDefaultDelay.GROUP_KEY, if (groupDelay.mode == -1) "" else groupDelay.encode())
-                        .putInt(RedPacketSettings.KEY_REPLY_DELAY_VALUE, (firstReplyDelayMs / 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                        .putInt(RedPacketSettings.KEY_REPLY_DELAY_UNIT, 1)
-                        .putBoolean(RedPacketSettings.KEY_REPLY_CUSTOM_ENABLE, firstReplyDelayMs > 0L)
-                        .putBoolean(RedPacketSettings.KEY_REPLY_RANDOM, firstReply?.random ?: false)
-                        .apply()
-                    privateReplySteps = cleanPrivateReplySteps
-                    groupReplySteps = cleanGroupReplySteps
-                    timeFormat = normalizedTimeFormat
-                    Toast.makeText(context, "设置已保存", Toast.LENGTH_SHORT).show()
+                    val error = store.save(draft.values(privateDelay, groupDelay))
+                    if (error == null) onBack()
+                    else Toast.makeText(context, error, Toast.LENGTH_LONG).show()
                 },
                 secondaryText = "返回",
                 onSecondaryClick = { if (advancedTitle != null) closeAdvanced() else onBack() }
@@ -9864,9 +9759,9 @@ internal fun RedPacketMiuixPage(
                         InsetDivider()
                         ScopedDelayRows("群聊红包延迟", groupDelay) { groupDelay = it }
                         InsetDivider()
-                        SelectRow("过滤与限制", if (listMode == 0) "全部领取范围" else "已配置名单") { showFilters = true }
+                        SelectRow("过滤与限制", if (draft.listMode == 0) "全部领取范围" else "已配置名单") { showFilters = true }
                         InsetDivider()
-                        SelectRow("领取后回复", if (effectiveDefault.replyMode != RedPacketRuleConfig.REPLY_OFF || replyEnabled) "已配置" else "未配置") { showReplies = true }
+                        SelectRow("领取后回复", if (effectiveDefault.replyMode != RedPacketRuleConfig.REPLY_OFF || draft.replyEnabled) "已配置" else "未配置") { showReplies = true }
                         InsetDivider()
                         SelectRow("通知与播报", "领取结果、铃声与播报") { showNotifications = true }
                     }
@@ -9889,47 +9784,47 @@ internal fun RedPacketMiuixPage(
                 SettingsCard {
                     PopupOptionRow(
                         title = "过滤模式",
-                        summary = when (listMode) { 1 -> "白名单"; 2 -> "黑名单"; else -> "全部抢" },
+                        summary = when (draft.listMode) { 1 -> "白名单"; 2 -> "黑名单"; else -> "全部抢" },
                         options = optionItems("全部抢" to 0, "白名单（只抢指定人）" to 1, "黑名单（不抢指定人）" to 2),
-                        currentValue = listMode,
-                        onValueChanged = { listMode = it }
+                        currentValue = draft.listMode,
+                        onValueChanged = { draft = draft.copy(listMode = it) }
                     )
                     InsetDivider()
                     PopupOptionRow(
                         title = "关键词过滤",
-                        summary = when (keywordMode) { 1 -> "只抢关键词"; 2 -> "屏蔽关键词"; else -> "无限制" },
+                        summary = when (draft.keywordMode) { 1 -> "只抢关键词"; 2 -> "屏蔽关键词"; else -> "无限制" },
                         options = optionItems("无限制" to 0, "只抢含关键词的" to 1, "屏蔽含关键词的" to 2),
-                        currentValue = keywordMode,
+                        currentValue = draft.keywordMode,
                         onValueChanged = {
-                            keywordMode = it
-                            if (it == 0) keywords = ""
+                            draft = draft.copy(keywordMode = it)
+                            if (it == 0) draft = draft.copy(keywords = "")
                         }
                     )
-                    if (keywordMode != 0) {
+                    if (draft.keywordMode != 0) {
                         InsetDivider()
-                        InputRow("关键词列表", "多个关键词用 | 分隔", keywords) { keywords = it }
+                        InputRow("关键词列表", "多个关键词用 | 分隔", draft.keywords) { draft = draft.copy(keywords = it) }
                     }
-                    if (listMode == 1) {
+                    if (draft.listMode == 1) {
                         InsetDivider()
-                        ActionRow("白名单", autoReplySelectedIdSummary(whitelist)) {
+                        ActionRow("白名单", autoReplySelectedIdSummary(draft.whitelist)) {
                             picker = ContactPickerRequest(
                                 title = "选择白名单",
                                 mode = ContactPickerMode.BOTH,
                                 multiSelect = true,
-                                existingValue = whitelist,
-                                onValue = { whitelist = it },
+                                existingValue = draft.whitelist,
+                                onValue = { draft = draft.copy(whitelist = it) },
                                 enableLabels = true
                             )
                         }
-                    } else if (listMode == 2) {
+                    } else if (draft.listMode == 2) {
                         InsetDivider()
-                        ActionRow("黑名单", autoReplySelectedIdSummary(blacklist)) {
+                        ActionRow("黑名单", autoReplySelectedIdSummary(draft.blacklist)) {
                             picker = ContactPickerRequest(
                                 title = "选择黑名单",
                                 mode = ContactPickerMode.BOTH,
                                 multiSelect = true,
-                                existingValue = blacklist,
-                                onValue = { blacklist = it },
+                                existingValue = draft.blacklist,
+                                onValue = { draft = draft.copy(blacklist = it) },
                                 enableLabels = true
                             )
                         }
@@ -9945,19 +9840,19 @@ internal fun RedPacketMiuixPage(
                     InputRow(
                         "时间变量格式",
                         "用于 {time}，例如 yyyy-MM-dd HH:mm:ss",
-                        timeFormat
-                    ) { timeFormat = it }
+                        draft.timeFormat
+                    ) { draft = draft.copy(timeFormat = it) }
                 }
             }
             item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "自动祝福") }
             item {
                 SettingsCard {
-                    SwitchRow(wishEnabled, "自动发送祝福语", "抢到红包后发送祝福语") {
-                        wishEnabled = it
+                    SwitchRow(draft.wishEnabled, "自动发送祝福语", "抢到红包后发送祝福语") {
+                        draft = draft.copy(wishEnabled = it)
                     }
-                    if (wishEnabled) {
+                    if (draft.wishEnabled) {
                         InsetDivider()
-                        InputRow("祝福语内容", "抢到红包后发送的文字", wishText) { wishText = it }
+                        InputRow("祝福语内容", "抢到红包后发送的文字", draft.wishText) { draft = draft.copy(wishText = it) }
                         InsetDivider()
                         SwitchRow(sp, RedPacketSettings.KEY_WISH_RANDOM, "随机祝福语", "从模板中随机选择", false)
                     }
@@ -9966,20 +9861,20 @@ internal fun RedPacketMiuixPage(
             item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "自动回复") }
             item {
                 SettingsCard {
-                    SwitchRow(replyEnabled, "抢到后自动回复", "发送到红包所在会话") {
-                        replyEnabled = it
+                    SwitchRow(draft.replyEnabled, "抢到后自动回复", "发送到红包所在会话") {
+                        draft = draft.copy(replyEnabled = it)
                     }
-                    if (replyEnabled) {
+                    if (draft.replyEnabled) {
                         InsetDivider()
                         SelectRow(
                             title = "私聊红包回复",
-                            summary = describeRedPacketReplySteps(privateReplySteps),
+                            summary = describeRedPacketReplySteps(draft.privateReplySteps),
                             onClick = { editingReplyStepsForGroup = false }
                         )
                         InsetDivider()
                         SelectRow(
                             title = "群红包回复",
-                            summary = describeRedPacketReplySteps(groupReplySteps),
+                            summary = describeRedPacketReplySteps(draft.groupReplySteps),
                             onClick = { editingReplyStepsForGroup = true }
                         )
                     }
@@ -9991,56 +9886,48 @@ internal fun RedPacketMiuixPage(
             item { SmallTitle(modifier = Modifier.padding(top = 10.dp), text = "通知提醒") }
             item {
                 SettingsCard {
-                    SwitchRow(notifySystemEnabled, "通知栏提醒", "抢到红包时提醒") {
-                        notifySystemEnabled = it
+                    SwitchRow(draft.notifySystemEnabled, "通知栏提醒", "抢到红包时提醒") {
+                        draft = draft.copy(notifySystemEnabled = it)
                     }
-                    if (notifySystemEnabled) {
+                    if (draft.notifySystemEnabled) {
                         InsetDivider()
                         VariableInputRow(
                             title = "通知栏文案",
                             summary = "支持下方变量",
-                            value = notifyText,
+                            value = draft.notifyText,
                             variables = redPacketTemplateVariables,
-                            onValueChange = { notifyText = it }
+                            onValueChange = { draft = draft.copy(notifyText = it) }
                         )
                     }
                     InsetDivider()
-                    SwitchRow(notifyToastEnabled, "浮窗提醒", "抢到红包时短暂提示") {
-                        notifyToastEnabled = it
+                    SwitchRow(draft.notifyToastEnabled, "浮窗提醒", "抢到红包时短暂提示") {
+                        draft = draft.copy(notifyToastEnabled = it)
                     }
-                    if (notifyToastEnabled) {
+                    if (draft.notifyToastEnabled) {
                         InsetDivider()
                         VariableInputRow(
                             title = "浮窗文案",
                             summary = "支持下方变量",
-                            value = notifyToastText,
+                            value = draft.notifyToastText,
                             variables = redPacketTemplateVariables,
-                            onValueChange = { notifyToastText = it }
+                            onValueChange = { draft = draft.copy(notifyToastText = it) }
                         )
                     }
                     InsetDivider()
-                    SwitchRow(notifySoundEnabled, "通知铃声", "开启后播放通知铃声") {
-                        notifySoundEnabled = it
+                    SwitchRow(draft.notifySoundEnabled, "通知铃声", "开启后播放通知铃声") {
+                        draft = draft.copy(notifySoundEnabled = it)
                     }
-                    if (notifySoundEnabled) {
+                    if (draft.notifySoundEnabled) {
                         InsetDivider()
-                        OptionRow(
-                            sp = sp,
-                            key = RedPacketSettings.KEY_NOTIFY_SOUND_MODE,
+                        PopupOptionRow(
                             title = "铃声模式",
+                            summary = if (notifySoundMode == RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM) "从文件选择铃声" else "选择系统铃声",
                             options = optionItems(
                                 "选择系统铃声" to RedPacketSettings.NOTIFY_SOUND_MODE_SYSTEM,
                                 "从文件选择铃声" to RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM
                             ),
-                            defaultValue = RedPacketSettings.NOTIFY_SOUND_MODE_SYSTEM,
+                            currentValue = notifySoundMode,
                             onValueChanged = { mode ->
-                                notifySoundMode = mode
-                                notifySoundUri = ""
-                                sp.edit()
-                                    .putInt(RedPacketSettings.KEY_NOTIFY_SOUND_MODE, mode)
-                                    .putString(RedPacketSettings.KEY_NOTIFY_SOUND_URI, "")
-                                    .apply()
-                                optionPicker = null
                                 val activity = context as? Activity
                                 if (activity == null) {
                                     Toast.makeText(context, "当前页面无法打开铃声选择器", Toast.LENGTH_SHORT).show()
@@ -10052,11 +9939,14 @@ internal fun RedPacketMiuixPage(
                                             } else {
                                                 uri
                                             }
-                                            notifySoundUri = storedUri
-                                            sp.edit()
+                                            val saved = sp.edit()
                                                 .putInt(RedPacketSettings.KEY_NOTIFY_SOUND_MODE, mode)
                                                 .putString(RedPacketSettings.KEY_NOTIFY_SOUND_URI, storedUri)
-                                                .apply()
+                                                .commit()
+                                            if (saved) {
+                                                notifySoundMode = mode
+                                                notifySoundUri = storedUri
+                                            } else Toast.makeText(context, "铃声保存失败", Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                     if (mode == RedPacketSettings.NOTIFY_SOUND_MODE_CUSTOM) {
@@ -10073,45 +9963,45 @@ internal fun RedPacketMiuixPage(
                     InsetDivider()
                     SwitchRow(sp, RedPacketSettings.KEY_NOTIFY_VIBRATE_ENABLE, "通知震动", "开启后触发通知震动", false)
                     InsetDivider()
-                    SwitchRow(announceEnabled, "抢到红包播报", "抢到后用系统语音播报") {
-                        announceEnabled = it
+                    SwitchRow(draft.announceEnabled, "抢到红包播报", "抢到后用系统语音播报") {
+                        draft = draft.copy(announceEnabled = it)
                     }
-                    if (announceEnabled) {
+                    if (draft.announceEnabled) {
                         InsetDivider()
                         VariableInputRow(
                             title = "播报文案",
                             summary = "支持下方变量",
-                            value = announceText,
+                            value = draft.announceText,
                             variables = redPacketTemplateVariables,
-                            onValueChange = { announceText = it }
+                            onValueChange = { draft = draft.copy(announceText = it) }
                         )
                     }
                     InsetDivider()
-                    SwitchRow(notifyFailedSystemEnabled, "未抢到提醒", "未抢到红包时通知") {
-                        notifyFailedSystemEnabled = it
+                    SwitchRow(draft.notifyFailedSystemEnabled, "未抢到提醒", "未抢到红包时通知") {
+                        draft = draft.copy(notifyFailedSystemEnabled = it)
                     }
-                    if (notifyFailedSystemEnabled) {
+                    if (draft.notifyFailedSystemEnabled) {
                         InsetDivider()
                         VariableInputRow(
                             title = "未抢到通知栏文案",
                             summary = "支持下方变量",
-                            value = failText,
+                            value = draft.failText,
                             variables = redPacketTemplateVariables,
-                            onValueChange = { failText = it }
+                            onValueChange = { draft = draft.copy(failText = it) }
                         )
                     }
                     InsetDivider()
-                    SwitchRow(notifyFailedToastEnabled, "未抢到浮窗", "未抢到红包时短暂提示") {
-                        notifyFailedToastEnabled = it
+                    SwitchRow(draft.notifyFailedToastEnabled, "未抢到浮窗", "未抢到红包时短暂提示") {
+                        draft = draft.copy(notifyFailedToastEnabled = it)
                     }
-                    if (notifyFailedToastEnabled) {
+                    if (draft.notifyFailedToastEnabled) {
                         InsetDivider()
                         VariableInputRow(
                             title = "未抢到浮窗文案",
                             summary = "支持下方变量",
-                            value = failToastText,
+                            value = draft.failToastText,
                             variables = redPacketTemplateVariables,
-                            onValueChange = { failToastText = it }
+                            onValueChange = { draft = draft.copy(failToastText = it) }
                         )
                     }
                 }
