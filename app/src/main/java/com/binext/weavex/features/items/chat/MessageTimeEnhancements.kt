@@ -172,7 +172,7 @@ object MessageTimeEnhancements : ClickableFeature(),
         val text = getFormattedText(msgInfo)
         val context = time.context
         val center = isAlwaysCentered || msgInfo.type?.isSystem == true
-        val gravity = when {
+        val enhancedGravity = when {
             center -> Gravity.CENTER_HORIZONTAL
             msgInfo.isSelfSender -> Gravity.END
             else -> Gravity.START
@@ -184,10 +184,11 @@ object MessageTimeEnhancements : ClickableFeature(),
         val verticalPaddingPx = (2 * density).toInt()
 
         if (keep) {
-            val extra = TextView(context).apply {
+            val extra = nativeRows.obtain(time).apply {
                 isSaveEnabled = false
                 this.text = text
-                this.gravity = gravity
+                textAlignment = View.TEXT_ALIGNMENT_GRAVITY
+                gravity = enhancedGravity
                 setTextColor(parsedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, this@MessageTimeEnhancements.textSize.toFloat())
                 val edge = if (center) 0 else edgeMarginPx
@@ -210,7 +211,6 @@ object MessageTimeEnhancements : ClickableFeature(),
         if (lp != null) {
             val newMarginStart: Int
             val newMarginEnd: Int
-            val newGravity: Int
             var rulesChanged = false
             val rules = lp.getRules()
             fun hasRule(rule: Int) = rule != 0 && rules[rule] != 0
@@ -220,7 +220,6 @@ object MessageTimeEnhancements : ClickableFeature(),
                 if (hasRule(RelativeLayout.ALIGN_PARENT_END)) { lp.removeRule(RelativeLayout.ALIGN_PARENT_END); rulesChanged = true }
                 newMarginStart = 0
                 newMarginEnd = 0
-                newGravity = Gravity.CENTER_HORIZONTAL
             } else {
                 if (hasRule(RelativeLayout.CENTER_HORIZONTAL)) { lp.removeRule(RelativeLayout.CENTER_HORIZONTAL); rulesChanged = true }
                 if (msgInfo.isSelfSender) {
@@ -228,23 +227,21 @@ object MessageTimeEnhancements : ClickableFeature(),
                     if (!hasRule(RelativeLayout.ALIGN_PARENT_END)) { lp.addRule(RelativeLayout.ALIGN_PARENT_END, -1); rulesChanged = true }
                     newMarginEnd = edgeMarginPx
                     newMarginStart = 0
-                    newGravity = Gravity.END
                 } else {
                     if (hasRule(RelativeLayout.ALIGN_PARENT_END)) { lp.removeRule(RelativeLayout.ALIGN_PARENT_END); rulesChanged = true }
                     if (!hasRule(RelativeLayout.ALIGN_PARENT_START)) { lp.addRule(RelativeLayout.ALIGN_PARENT_START, -1); rulesChanged = true }
                     newMarginStart = edgeMarginPx
                     newMarginEnd = 0
-                    newGravity = Gravity.START
                 }
             }
             // 只有规则/边距/重力真的变了才写回；setter 每次都会 requestLayout，
             // 无条件写回会让 bind 后的 RecyclerView 反复重排、滚动位置漂移。
             if (rulesChanged || lp.marginStart != newMarginStart || lp.marginEnd != newMarginEnd ||
-                time.gravity != newGravity
+                time.gravity != enhancedGravity
             ) {
                 lp.marginStart = newMarginStart
                 lp.marginEnd = newMarginEnd
-                time.gravity = newGravity
+                time.gravity = enhancedGravity
                 time.layoutParams = lp
             }
         }

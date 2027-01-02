@@ -84,7 +84,7 @@ internal fun MessageTimeEditor(
         onCancel = onCancel,
         canSave = valid,
         onSave = {
-            if (valid && size != null) onSave(draft.copy(template = template.text, size = size))
+            if (valid) onSave(draft.copy(template = template.text, size = size))
         },
     ) {
         AppearanceSettingsSection("显示方式") {

@@ -15,7 +15,15 @@ internal class NativeTimeRows {
     // 子控件持有父布局，不能让 map 的值经由 parent 强引用 key。
     private val rows = WeakHashMap<TextView, WeakReference<TextView>>()
 
+    private val spare = WeakHashMap<TextView, WeakReference<TextView>>()
+
+    fun obtain(native: TextView): TextView {
+        detach(native)
+        return spare.remove(native)?.get()?.takeIf { it.parent == null } ?: TextView(native.context)
+    }
+
     fun attach(native: TextView, row: TextView): Boolean {
+        if (native in rows) detach(native)
         val parent = native.parent as? ViewGroup ?: return false
         when (parent) {
             is LinearLayout -> {
@@ -64,7 +72,12 @@ internal class NativeTimeRows {
             below(parent, row.id).forEach { anchor(it, native.id) }
         }
         parent.removeView(row)
+        row.text = null
+        spare[native] = WeakReference(row)
     }
 
-    fun clear() = rows.keys.toList().forEach(::detach)
+    fun clear() {
+        rows.keys.toList().forEach(::detach)
+        spare.clear()
+    }
 }
