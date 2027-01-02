@@ -57,6 +57,13 @@
 - WeChat decompiled sources: ~/coding/wechat_8074
 - Decrypted WeChat main database: ./decrypted_wechat.db
 
+## 提交与验收
+
+- 提交作者使用 `binext`。标题采用 `类型(模块): 中文摘要`，例如 `fix(chat): 修正语音时长输入校验`。复杂改动在正文写明原因、兼容范围和验证情况。
+- 从最新远端 dev 建专项分支。按独立功能或修复拆分提交，相关检查与文档随同提交。先提交并同步专项分支，再编译，编译修复另行提交。
+- 区分静态检查、构建通过与真机验收。记录实际版本、主号或分身、覆盖或全新安装、已测项目和未测范围。
+- 按 [VERSIONING.md](VERSIONING.md) 整理历史。专项验收后经确认再合入 dev，正式发布单独确认。
+
 ## CI
 
 - GitHub Actions: builds on push to `dev` / `master`; day-to-day changes on dev
