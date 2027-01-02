@@ -16,7 +16,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.binext.weavex.ui.content.*
-import com.binext.weavex.ui.utils.showSettingsDialog
 import h.Hchat.hooks.items.groupleave.GroupLeaveMonitorSettings
 import h.Hchat.hooks.items.membertitle.MemberTitleStore
 import h.Hchat.hooks.items.payment.core.RedPacketRuleConfig
@@ -35,24 +34,7 @@ private sealed class GroupLeaveRoute {
 }
 
 internal fun showGroupNoticeSettings(host: Context) {
-    // 文件选择器需要宿主 Activity，不能把弹窗的主题包装 Context 当作宿主。
-    showSettingsDialog(host) {
-        val back = remember { SettingsBackHandlerRegistry() }
-        DisposableEffect(back) {
-            navigateBack = back::handle
-            onDispose {
-                navigateBack = null
-                back.clear()
-            }
-        }
-        CompositionLocalProvider(
-            LocalSettingsBackHandlerRegistry provides back,
-            LocalPanelPicker provides true,
-            LocalWcxRuleStyle provides true,
-        ) {
-            HchatMiuixTheme(host) { GroupNoticeEditor(host, onDismiss) }
-        }
-    }
+    showRuleSettings(host) { close -> GroupNoticeEditor(host, close) }
 }
 
 @Composable

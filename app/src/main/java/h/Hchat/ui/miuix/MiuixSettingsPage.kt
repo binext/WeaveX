@@ -1004,6 +1004,10 @@ object MiuixSettingsPage {
         val provider = UIRegistry.get().getAllProviders()
             .firstOrNull { it.featureId() == featureId }
             ?: return false
+        if (featureId == AutoRedPacketFeature.ID) {
+            com.binext.weavex.features.items.payment.showRedPacketSettings(context)
+            return true
+        }
         if (featureId == GroupLeaveMonitorFeature.ID) {
             com.binext.weavex.features.items.contacts.showGroupNoticeSettings(context)
             return true
@@ -1036,7 +1040,6 @@ object MiuixSettingsPage {
         val hostTag = SettingsPageHostTag(floatingAgent)
         val owner = EmbeddedComposeOwner()
         // WCX 直接打开功能时导航栈只有初始页，不会触发 NavDisplay 的入栈动画。
-        val animateRuleEntry = (initialPage as? DetailPage.Feature)?.provider?.featureId() == AutoRedPacketFeature.ID
         val detailBackStack = navBackStackOf(SettingsNavKey(initialPage))
         fun currentDetail(): DetailPage? = (detailBackStack.lastOrNull() as? SettingsNavKey)?.page
         fun openDetail(page: DetailPage?) {
@@ -1050,7 +1053,6 @@ object MiuixSettingsPage {
         var invokedBackCallback: android.window.OnBackInvokedCallback? = null
         var consumingBack = false
         var closed = false
-        var closing = false
         fun unhookActivityBack() {
             activityBackHooks.forEach {
                 try {
@@ -1127,48 +1129,20 @@ object MiuixSettingsPage {
         }
         // 用户退出与强制清理分离：只给已启用入场动画的规则页补齐反向动画。
         // 外部替换、宿主销毁、异常及 detach 仍直接调用 closePage，避免残留浮层与返回 Hook。
-        fun requestClosePage() {
-            if (closed || closing) return
-            if (!animateRuleEntry || !android.animation.ValueAnimator.areAnimatorsEnabled() ||
-                activity.isFinishing || activity.isDestroyed || !page.isAttachedToWindow ||
-                page.width <= 0 || !page.hasWindowFocus()
-            ) {
-                closePage()
-                return
-            }
-            val contentView = page.findViewById<ComposeView>(android.R.id.content)
-            if (contentView == null) {
-                closePage()
-                return
-            }
-            closing = true
-            page.animate().cancel()
-            // 保持全屏宿主覆盖整个触控区域，只移动内容；退场时不能点穿到下面的微信界面。
-            val startX = page.translationX
-            page.translationX = 0f
-            page.setBackgroundColor(AndroidColor.TRANSPARENT)
-            contentView.translationX = startX
-            page.clearFocus()
-            hideImeNow()
-            contentView.animate().translationX(page.width.toFloat()).setDuration(220L)
-                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
-                .withEndAction { closePage() }.start()
-        }
-
         /**
          * 出栈；栈只剩一层时直接关闭浮层。
          * 页面内「返回」按钮之前直接调无脑出栈，直接打开详情页（栈=1）时出栈无动作，
          * 表现就是点了返回什么都不发生。安全语义统一放在这里，避免漏改调用点。
          */
         fun popDetail() {
-            if (closed || closing) return
+            if (closed) return
             if (detailBackStack.size > 1) {
                 // 页面切换前先收键盘：详情页里的输入框仍持有焦点，切页后焦点落回宿主，
                 // 输入法会被重新唤起。
                 hideImeNow()
                 detailBackStack.removeLastOrNull()
             } else {
-                requestClosePage()
+                closePage()
             }
         }
         /**
@@ -1177,10 +1151,10 @@ object MiuixSettingsPage {
          * 页面内按钮之前直接调 popDetail()，栈只有一层时什么都不做——点了没反应、退不出去。
          */
         fun backOrClose() {
-            if (detailBackStack.size > 1) popDetail() else requestClosePage()
+            if (detailBackStack.size > 1) popDetail() else closePage()
         }
         fun handleBack() {
-            if (consumingBack || closed || closing) return
+            if (consumingBack || closed) return
             consumingBack = true
             WeLogger.i(
                 TAG_WCX,
@@ -1196,7 +1170,7 @@ object MiuixSettingsPage {
                 // Agent / Manager 等入口）。之前这里只判断「栈顶是否为 null」，
                 // 直接打开详情页时栈顶非 null，会走进 popDetail 却什么都不做，
                 // 表现就是点返回和侧滑都退不出去。
-                requestClosePage()
+                closePage()
             }
             // 不依赖 page.post：页面被移除后 post 可能不执行，consumingBack 会卡在 true，
             // 后续所有返回事件都会被吞掉（表现就是彻底退不出去）。
@@ -1298,7 +1272,7 @@ object MiuixSettingsPage {
         page = object : FrameLayout(activity) {
             override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
                 // 退出过程中不再把点击交给正在退场的保存或编辑控件。
-                return if (closing || closed) true else super.dispatchTouchEvent(event)
+                return if (closed) true else super.dispatchTouchEvent(event)
             }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -1373,7 +1347,7 @@ object MiuixSettingsPage {
                             modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background),
                             transition = NavTransitions.MiuixDefault,
                             onBack = {
-                                if (detailBackStack.size > 1) popDetail() else requestClosePage()
+                                if (detailBackStack.size > 1) popDetail() else closePage()
                             }
                         ) {
                             entry<SettingsNavKey> { route ->
@@ -1447,22 +1421,8 @@ object MiuixSettingsPage {
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
             )
-            if (animateRuleEntry && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                // 首帧前移出屏幕，布局完成后从右进入，避免先闪现完整页面。
-                page.translationX = decor.width.takeIf { it > 0 }?.toFloat()
-                    ?: activity.resources.displayMetrics.widthPixels.toFloat()
-            }
             decor.addView(page)
             composeView.createComposition()
-            if (animateRuleEntry && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                androidx.core.view.OneShotPreDrawListener.add(page) {
-                    if (!closed && !closing) {
-                        page.animate().translationX(0f).setDuration(240L)
-                            .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
-                            .start()
-                    }
-                }
-            }
         } catch (throwable: Throwable) {
             closePage()
             h.Hchat.utils.HLog.e(
@@ -3622,17 +3582,6 @@ internal sealed class MomentsPostNotificationRoute {
     data class ContactPicker(val request: ContactPickerRequest) : MomentsPostNotificationRoute()
 }
 
-internal sealed class RedPacketRoute {
-    object Main : RedPacketRoute()
-    object TemplateManager : RedPacketRoute()
-    object ListManager : RedPacketRoute()
-    object ReplySteps : RedPacketRoute()
-    data class TemplateEditor(val request: RedPacketTemplateEditorRequest) : RedPacketRoute()
-    data class BindingEditor(val request: RedPacketBindingEditorRequest) : RedPacketRoute()
-    data class ContactPicker(val request: ContactPickerRequest) : RedPacketRoute()
-    data class RuleContactPicker(val request: MessageBlockContactPickerRequest) : RedPacketRoute()
-    data class OptionPicker(val request: OptionPickerRequest) : RedPacketRoute()
-}
 
 internal sealed class AutoTransferRoute {
     object Main : AutoTransferRoute()
@@ -3814,18 +3763,6 @@ internal fun FeatureSubRoute.depth(): Int = when (this) {
     FeatureSubRoute.Main -> 0
     is FeatureSubRoute.ContactPicker,
     is FeatureSubRoute.OptionPicker -> 1
-}
-
-internal fun RedPacketRoute.depth(): Int = when (this) {
-    RedPacketRoute.Main -> 0
-    RedPacketRoute.TemplateManager,
-    RedPacketRoute.ListManager,
-    RedPacketRoute.ReplySteps,
-    is RedPacketRoute.ContactPicker,
-    is RedPacketRoute.OptionPicker -> 1
-    is RedPacketRoute.TemplateEditor,
-    is RedPacketRoute.BindingEditor,
-    is RedPacketRoute.RuleContactPicker -> 2
 }
 
 internal fun AutoTransferRoute.depth(): Int = when (this) {
@@ -4135,7 +4072,10 @@ internal fun FeatureSettingsPage(
     onBack: () -> Unit,
 ) {
     when (provider.featureId()) {
-        AutoRedPacketFeature.ID -> WcxRulePage { RedPacketMiuixPage(context, provider, onBack) }
+        AutoRedPacketFeature.ID -> LaunchedEffect(provider) {
+            onBack()
+            com.binext.weavex.features.items.payment.showRedPacketSettings(context)
+        }
         AutoGiftFeature.ID -> GiftMiuixPage(context, provider, onBack)
         AutoTransferFeature.ID -> AutoTransferMiuixPage(context, provider, onBack)
         FakeWalletBalanceFeature.ID -> FakeWalletBalanceMiuixPage(context, provider, onBack)
