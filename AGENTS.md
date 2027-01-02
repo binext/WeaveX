@@ -33,6 +33,7 @@
   `GenerateMethodHashesTask`)
 - DEX-resolved targets DSL: `val methodTarget by dexMethod()` `val classTarget by dexClass()` delegate → `methodTarget.hookBefore { ... }`, `val method: Method = methodTarget.method`, `val clazz = classTarget.clazz`
 - UI: Jetpack Compose + Material 3, dialogs written using `showComposeDialog` and `AlertDialogContent`
+- 新增或改造设置颜色输入框时复用 `WeColorField`。默认显示十六进制色值，保留透明度与旧色名兼容。打开、取消不得改写旧配置。
 - Config: MMKV via `WePrefs`
 - Logging: via `WeLogger`
 
