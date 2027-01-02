@@ -2,6 +2,8 @@
 
 见[第七批验收记录](phase7-acceptance.md)，其中列出了已测范围与设备复测项。
 
+下一阶段见[第八批 8A 设置编辑方案](phase8a-plan.md)，当前仅供评审。
+
 ## 维护约定
 
 - 在 `libs/common/annotation-scanner` 的 `FeatureIds.kt` 中分配技术 ID，在 `FeatureCatalog.kt` 记录执行顺序、历史名称、历史类和当前实现。执行顺序独立于页面排序。退役的 ID、名称和类名保留在禁用集合中。
