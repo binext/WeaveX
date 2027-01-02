@@ -1,6 +1,7 @@
 package com.binext.weavex.ui.content
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,11 +34,15 @@ internal fun SettingsEditor(
         } else Modifier,
         reserveFooter = true,
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                content = content,
-            )
+            val scroll = rememberScrollState()
+            Box(Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    content = content,
+                )
+                SettingsScrollHint(scroll)
+            }
         },
         dismissButton = { TextButton(onClick = onCancel) { Text("取消") } },
         confirmButton = { Button(onClick = onSave, enabled = canSave) { Text("保存") } },
