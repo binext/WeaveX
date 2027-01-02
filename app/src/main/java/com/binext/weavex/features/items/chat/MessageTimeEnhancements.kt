@@ -1,14 +1,7 @@
 package com.binext.weavex.features.items.chat
 
 import com.binext.weavex.ui.content.WeColorField
-import android.annotation.SuppressLint
 import android.graphics.Color
-import android.text.Layout
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.AbsoluteSizeSpan
-import android.text.style.AlignmentSpan
-import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -68,11 +61,6 @@ object MessageTimeEnhancements : ClickableFeature(),
     private var keepNative by prefOption("msg_time_keep_native", false)
     private class Original(time: TextView) {
         val text = time.text
-        val maxLines = time.maxLines
-        val maxHeight = time.maxHeight
-        val transformation = time.transformationMethod
-        val horizontal = if (android.os.Build.VERSION.SDK_INT >= 29) time.isHorizontallyScrollable
-            else transformation is android.text.method.SingleLineTransformationMethod
         val colors = time.textColors
         val size = time.textSize
         val visibility = time.visibility
@@ -82,10 +70,6 @@ object MessageTimeEnhancements : ClickableFeature(),
         val layout = (time.layoutParams as? RelativeLayout.LayoutParams)?.let { RelativeLayout.LayoutParams(it) }
 
         fun restore(time: TextView) {
-            if (horizontal) time.setHorizontallyScrolling(true)
-            if (time.transformationMethod !== transformation) time.transformationMethod = transformation
-            if (maxLines >= 0 && time.maxLines != maxLines) time.maxLines = maxLines
-            if (maxHeight >= 0 && time.maxHeight != maxHeight) time.maxHeight = maxHeight
             time.text = text
             time.visibility = visibility
             time.setTextColor(colors)
@@ -96,6 +80,7 @@ object MessageTimeEnhancements : ClickableFeature(),
         }
     }
 
+    private val nativeRows = NativeTimeRows()
     private val originals = java.util.WeakHashMap<TextView, Original>()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -105,13 +90,14 @@ object MessageTimeEnhancements : ClickableFeature(),
     }?.get() as? TextView
 
     override fun beforeBind(view: View) {
-        if (originals.isEmpty()) return
         val time = timeView(view.tag ?: return) ?: return
+        nativeRows.detach(time)
         originals.remove(time)?.restore(time)
     }
 
     private fun refreshTimes() {
         main.post {
+            nativeRows.clear()
             originals.toMap().forEach { (view, original) -> original.restore(view) }
             originals.clear()
             if (isActive) WeChatMessageViewApi.findBoundViews { true }.forEach { (view, message) ->
@@ -142,7 +128,8 @@ object MessageTimeEnhancements : ClickableFeature(),
         var result = displayFormat
 
         if (result.contains($$"$time")) {
-            val timeStr = formatEpoch(msgInfo.createTime, timeFormat)
+            val timeStr = runCatching { formatEpoch(msgInfo.createTime, timeFormat) }
+                .getOrElse { formatEpoch(msgInfo.createTime, includeDate = true) }
             result = result.replace($$"$time", timeStr)
         }
 
@@ -201,7 +188,6 @@ object MessageTimeEnhancements : ClickableFeature(),
         return result
     }
 
-    @SuppressLint("SetTextI18n")
     override fun onCreateView(
         param: XC_MethodHook.MethodHookParam,
         view: View
@@ -211,55 +197,42 @@ object MessageTimeEnhancements : ClickableFeature(),
 
     private fun decorate(view: View, msgInfo: MessageInfo) {
         val time = timeView(view.tag ?: return) ?: return
-        val preserve = keepNative && time.isVisible && time.text.isNotBlank()
-        if (preserve && !isAlwaysVisible) return
-        if (!isAlwaysVisible && !time.isVisible) return
+        val every = isAlwaysVisible
+        val keep = keepNative
+        if (!every && (keep || !time.isVisible)) return
         val text = getFormattedText(msgInfo)
-        val original = originals.getOrPut(time) { Original(time) }
         val context = time.context
-
-        if (isAlwaysVisible) time.visibility = View.VISIBLE
-
-        if (preserve) {
-            // 微信复用同一个时间控件。只从绑定时的快照取原文，避免重复追加。
-            if (original.horizontal) time.setHorizontallyScrolling(false)
-            time.transformationMethod = null
-            time.maxLines = Int.MAX_VALUE
-            time.text = SpannableStringBuilder(original.text).apply {
-                val end = length
-                append('\n')
-                append(text)
-                val flags = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                setSpan(AbsoluteSizeSpan(original.size.toInt()), 0, end, flags)
-                setSpan(ForegroundColorSpan(time.currentTextColor), 0, end, flags)
-                setSpan(AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER), 0, end + 1, flags)
-            }
-        } else {
-            time.text = text
+        val center = isAlwaysCentered || msgInfo.type?.isSystem == true
+        val gravity = when {
+            center -> Gravity.CENTER_HORIZONTAL
+            msgInfo.isSelfSender -> Gravity.END
+            else -> Gravity.START
         }
-
-        // Dynamic text color configuration based on system theme
         val rawColor = if (context.isDarkMode) textColorDark else textColorLight
         val parsedColor = runCatching { rawColor.toColorInt() }.getOrElse { Color.GRAY }
+        val density = context.resources.displayMetrics.density
+        val edgeMarginPx = (12 * density).toInt()
+        val verticalPaddingPx = (2 * density).toInt()
+
+        if (keep) {
+            val extra = TextView(context).apply {
+                isSaveEnabled = false
+                this.text = text
+                this.gravity = gravity
+                setTextColor(parsedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, this@MessageTimeEnhancements.textSize.toFloat())
+                val edge = if (center) 0 else edgeMarginPx
+                setPaddingRelative(edge, verticalPaddingPx, edge, verticalPaddingPx)
+            }
+            if (nativeRows.attach(time, extra) || time.isVisible) return
+            // 未识别的布局只允许复用被微信隐藏的空位。
+        }
+
+        originals.getOrPut(time) { Original(time) }
+        if (every) time.visibility = View.VISIBLE
+        time.text = text
         time.setTextColor(parsedColor)
-
         time.setTextSize(TypedValue.COMPLEX_UNIT_SP, textSize.toFloat())
-
-        // 1. Convert 12dp to pixels dynamically so it matches standard screen-edge spacing
-        val edgeMarginPx = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            12f,
-            context.resources.displayMetrics
-        ).toInt()
-
-        // 2. Make the paddings above and below the time smaller (2dp)
-        val verticalPaddingPx = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            2f,
-            context.resources.displayMetrics
-        ).toInt()
-        // 每条消息 bind 都无条件 setPadding 会触发 requestLayout，
-        // 而这里是在 onBindView(after) 里调用，改高度会让列表滚动锚点在测量后漂移。
         if (time.paddingTop != verticalPaddingPx || time.paddingBottom != verticalPaddingPx) {
             time.setPadding(time.paddingLeft, verticalPaddingPx, time.paddingRight, verticalPaddingPx)
         }
@@ -272,7 +245,7 @@ object MessageTimeEnhancements : ClickableFeature(),
             var rulesChanged = false
             val rules = lp.getRules()
             fun hasRule(rule: Int) = rule != 0 && rules[rule] != 0
-            if (isAlwaysCentered || msgInfo.type?.isSystem == true) {
+            if (center) {
                 if (!hasRule(RelativeLayout.CENTER_HORIZONTAL)) { lp.addRule(RelativeLayout.CENTER_HORIZONTAL, -1); rulesChanged = true }
                 if (hasRule(RelativeLayout.ALIGN_PARENT_START)) { lp.removeRule(RelativeLayout.ALIGN_PARENT_START); rulesChanged = true }
                 if (hasRule(RelativeLayout.ALIGN_PARENT_END)) { lp.removeRule(RelativeLayout.ALIGN_PARENT_END); rulesChanged = true }
