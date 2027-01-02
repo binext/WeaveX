@@ -31,7 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
-import com.composables.icons.materialsymbols.outlined.Expand_more
+import com.composables.icons.materialsymbols.outlined.Keyboard_double_arrow_down
 import kotlinx.coroutines.launch
 
 /** 每次保留约两成上下文，最后一段直接到达底部。 */
@@ -105,7 +105,7 @@ internal fun BoxScope.SettingsScrollHint(scroll: ScrollState) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = MaterialSymbols.Outlined.Expand_more,
+                    imageVector = MaterialSymbols.Outlined.Keyboard_double_arrow_down,
                     contentDescription = if (showArrow) "查看下方设置" else null,
                     tint = SettingsSurfaces.secondary(),
                     modifier = Modifier.size(20.dp).graphicsLayer {
